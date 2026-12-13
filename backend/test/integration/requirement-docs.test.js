@@ -1,5 +1,5 @@
 // 0.7.0 P1-a 需求文档接口 /api/fde/requirement-docs
-// 规则: ① docNo 项目内递增, LEGACY 每项目一份 ② 只有五条迁移, 其余 400 STATE_INVALID ③ 提交人≠批准人(403)、驳回必须带意见(422)
+// 规则: ① docNo 项目内递增, LEGACY 每项目一份 ② 只有五条迁移, 其余 400 STATE_INVALID ③ 提交人≠批准人(403; 0.7.3 起 ADMIN / 项目负责人可自批, 见 requirement-docs-self-approve.test.js)、驳回必须带意见(422)
 //       ④ 只有 DRAFT/REJECTED 能改, APPROVED 改 → 409 ⑤ extract 数 = 表格数据行数, 没章节 → 422 NO_FUNCTION_TABLE
 //       ⑥ 评论无删除, resolved 只能置真/假 ⑦ 状态变化写 audit_log
 // 自建两个项目 + 四个账号(PM=项目经理, PM2=另一个项目经理(成员), BOSS=ADMIN, ENG=不在项目里的工程师), after 里全删
@@ -331,10 +331,11 @@ describe('需求文档 P1-a', () => {
     assert.equal(String(statusAudits[5].userId), BOSS.id)
   })
 
-  test('③ 提交人不能自己批(403 SELF_APPROVAL_FORBIDDEN), 换人 200; 驳回不带意见 422', async () => {
-    const d = await mkMd()
-    await api(PM.token).post(`${R}/${d.id}/submit`)
-    const self = await api(PM.token).post(`${R}/${d.id}/approve`)
+  test('③ 非 ADMIN / 非项目负责人的提交人不能自己批(403 SELF_APPROVAL_FORBIDDEN), 换人 200; 驳回不带意见 422', async () => {
+    // PM2 是 MANAGER 角色、项目成员, 但不是 P 的 managerId → 不能自批
+    const d = await mkMd(PM2)
+    await api(PM2.token).post(`${R}/${d.id}/submit`)
+    const self = await api(PM2.token).post(`${R}/${d.id}/approve`)
     assert.equal(self.status, 403)
     assert.equal(self.raw.error, 'SELF_APPROVAL_FORBIDDEN')
     assert.equal(self.code, 8302)
@@ -344,16 +345,14 @@ describe('需求文档 P1-a', () => {
     const blank = await api(BOSS.token).post(`${R}/${d.id}/reject`, { comment: '   ' })
     assert.equal(blank.status, 422)
     assert.equal((await prisma.requirementDoc.findUnique({ where: { id: BigInt(d.id) } })).status, 'PENDING_REVIEW', '失败的操作不改状态')
-    const ok = await api(PM2.token).post(`${R}/${d.id}/approve`)
+    const ok = await api(PM.token).post(`${R}/${d.id}/approve`)
     assert.equal(ok.status, 200, ok.message)
     assert.equal(ok.data.status, 'APPROVED')
+    assert.equal(ok.data.approval.selfApproved, false)
 
-    // ADMIN 自己提交也不能自己批
+    // 0.7.3 起 ADMIN 自己提交可以自己批(自批矩阵见 requirement-docs-self-approve.test.js); 这里只留撤回 / 无权限点两条
     const d2 = await mkMd(BOSS)
     await api(BOSS.token).post(`${R}/${d2.id}/submit`)
-    const bossSelf = await api(BOSS.token).post(`${R}/${d2.id}/approve`)
-    assert.equal(bossSelf.status, 403)
-    assert.equal(bossSelf.raw.error, 'SELF_APPROVAL_FORBIDDEN')
     // 只有提交人能撤回
     const notSubmitter = await api(PM.token).post(`${R}/${d2.id}/revoke`)
     assert.equal(notSubmitter.status, 403)

@@ -10,7 +10,7 @@ import path from 'path'
 import { PDFParse } from 'pdf-parse'
 import { Prisma } from '@prisma/client'
 import prisma from '../../lib/prisma.js'
-import { internalAuth, requirePermission, buildScopeWhere } from '../../lib/auth.js'
+import { internalAuth, requirePermission, buildScopeWhere, getRoleName } from '../../lib/auth.js'
 import { buildScopedWhere } from '../../lib/scopedQuery.js'
 import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename } from '../../lib/storage.js'
 import { logInternalAction } from '../../lib/audit.js'
@@ -18,7 +18,8 @@ import { docxToMarkdown } from '../../services/docxMarkdown.js'
 import {
   DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, parseFunctions,
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
-  PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody
+  PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody,
+  selfApproveBasis, selfApproveSummary
 } from '../../services/requirementDocs.js'
 
 const router = express.Router()
@@ -62,6 +63,12 @@ async function loadDoc(req, idRaw = req.params.id) {
   const doc = id ? await prisma.requirementDoc.findFirst({ where: { id, deletedAt: null } }) : null
   if (!doc || !(await scopedProject(req.user, doc.projectId))) throw new DocError('NOT_FOUND', '需求文档不存在或无权访问')
   return doc
+}
+
+/** 0.7.3 当前用户对这份文档的自批依据(ADMIN / 本项目负责人 / 总经理); 空数组 = 不能自批 */
+async function viewerSelfApproveBasis(req, doc) {
+  const project = await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+  return selfApproveBasis({ role: req.user.role, roleName: getRoleName(req.user.role), userId: uid(req), managerId: project?.managerId })
 }
 
 async function userNames(ids) {
@@ -210,7 +217,7 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
           ...docView(d, names),
           functionCount: countMap.get(String(d.id)) || 0,
           doneCount: doneMap.get(String(d.id)) || 0,
-          lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion } : null
+          lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion, selfApproved: a.selfApproved } : null
         }
       }),
       total: docs.length
@@ -349,11 +356,12 @@ async function projectTeam(projectId) {
 /** GET /:id 详情: contentMd、原件下载地址、功能清单、评论数、审批轨迹 */
 router.get('/:id', requirePermission('project.view'), wrap('detail', async (req, res) => {
   const doc = await loadDoc(req)
-  const [functions, commentCount, openCommentCount, approvals] = await Promise.all([
+  const [functions, commentCount, openCommentCount, approvals, selfBasis] = await Promise.all([
     listFunctions(doc.id),
     prisma.docComment.count({ where: { docId: doc.id } }),
     prisma.docComment.count({ where: { docId: doc.id, resolvedAt: null } }),
-    prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] })
+    prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] }),
+    viewerSelfApproveBasis(req, doc)
   ])
   const names = await userNames([doc.createdBy, doc.submittedBy])
   res.json({
@@ -363,7 +371,9 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
       contentMd: doc.contentMd,
       functions, functionCount: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions),
       commentCount, openCommentCount,
-      approvals: approvals.map(a => ({ id: a.id, docVersion: a.docVersion, action: a.action, operatorId: a.operatorId, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment }))
+      approvals: approvals.map(a => ({ id: a.id, docVersion: a.docVersion, action: a.action, operatorId: a.operatorId, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, selfApproved: a.selfApproved })),
+      // 0.7.3 当前用户能否批准自己提交的文档(前端据此显示「批准（自批）」); basis 见 selfApproveBasis
+      viewerSelfApprove: { allowed: selfBasis.length > 0, basis: selfBasis }
     }
   })
 }))
@@ -405,13 +415,15 @@ router.put('/:id', requirePermission('task.edit'), wrap('update', async (req, re
 
 /**
  * 走一次状态迁移: CAS 更新状态 + 写 doc_approval + 写 audit。
- * check(doc) 在状态校验通过后做额外校验(自审批 / 仅提交人撤回)
+ * check(doc) 在状态校验通过后做额外校验(自审批 / 仅提交人撤回), 可 async;
+ * 返回 { selfApproved, selfApproveBasis } 时记入 doc_approval.selfApproved 与审计 summary
  */
 async function transition(req, action, { comment = null, check } = {}) {
   const doc = await loadDoc(req)
   const to = nextStatus(action, doc.status)
   if (!to) throw new DocError('STATE_INVALID', `当前状态 ${doc.status} 不能执行「${action}」`, { status: doc.status })
-  if (check) check(doc)
+  const extra = (check && await check(doc)) || {}
+  const selfApproved = !!extra.selfApproved
   const me = await prisma.user.findUnique({ where: { id: uid(req) }, select: { name: true, username: true } })
   const now = new Date()
   const data = { status: to }
@@ -421,14 +433,17 @@ async function transition(req, action, { comment = null, check } = {}) {
     const r = await tx.requirementDoc.updateMany({ where: { id: doc.id, status: doc.status, deletedAt: null }, data })
     if (!r.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新', { status: doc.status })
     return tx.docApproval.create({
-      data: { docId: doc.id, docVersion: doc.version, action, operatorId: uid(req), operatorName: (me?.name || me?.username || '').slice(0, 100), decidedAt: now, comment }
+      data: { docId: doc.id, docVersion: doc.version, action, operatorId: uid(req), operatorName: (me?.name || me?.username || '').slice(0, 100), decidedAt: now, comment, selfApproved }
     })
   })
   await logInternalAction(req, `REQDOC_${action}`, {
     resourceType: 'requirement_doc', resourceId: doc.id,
-    details: { from: doc.status, to, version: doc.version, approvalId: String(approval.id), ...(comment ? { comment } : {}) }
+    details: {
+      from: doc.status, to, version: doc.version, approvalId: String(approval.id), ...(comment ? { comment } : {}),
+      ...(selfApproved ? { selfApproved: true, selfApproveBasis: extra.selfApproveBasis, summary: selfApproveSummary(extra.selfApproveBasis) } : {})
+    }
   })
-  return { id: doc.id, docNo: doc.docNo, version: doc.version, status: to, approval: { id: approval.id, action, operatorName: approval.operatorName, decidedAt: approval.decidedAt, comment } }
+  return { id: doc.id, docNo: doc.docNo, version: doc.version, status: to, approval: { id: approval.id, action, operatorName: approval.operatorName, decidedAt: approval.decidedAt, comment, selfApproved } }
 }
 
 const optComment = body => {
@@ -441,16 +456,23 @@ router.post('/:id/submit', requirePermission('task.create'), wrap('submit', asyn
   res.json({ code: 0, data: await transition(req, 'SUBMIT', { comment: optComment(req.body) }) })
 }))
 
-/** POST /:id/approve PENDING_REVIEW → APPROVED; 提交人不能自己批(403 SELF_APPROVAL_FORBIDDEN) */
+/**
+ * POST /:id/approve PENDING_REVIEW → APPROVED
+ * 0.7.3 提交人批自己的: ADMIN / 本项目负责人 / 总经理 放行并记 selfApproved=true(审计 summary「自批（…）」);
+ * 其余角色仍 403 SELF_APPROVAL_FORBIDDEN(覆盖需求文档 v1.3 §4.6, 老板 2026-12-13 口径)
+ */
 router.post('/:id/approve', requirePermission('milestone.manage'), wrap('approve', async (req, res) => {
   res.json({
     code: 0,
     data: await transition(req, 'APPROVE', {
       comment: optComment(req.body),
-      check: doc => {
-        if (doc.submittedBy != null && String(doc.submittedBy) === String(uid(req))) {
+      check: async doc => {
+        if (doc.submittedBy == null || String(doc.submittedBy) !== String(uid(req))) return null
+        const basis = await viewerSelfApproveBasis(req, doc)
+        if (!basis.length) {
           throw new DocError('SELF_APPROVAL_FORBIDDEN', '同一个人不能既提交又批准, 请由项目负责人或老板审批')
         }
+        return { selfApproved: true, selfApproveBasis: basis }
       }
     })
   })

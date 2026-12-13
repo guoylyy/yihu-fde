@@ -86,13 +86,15 @@ const same = (a, b) => a != null && b != null && String(a) === String(b)
  *   编辑   = DRAFT/REJECTED 且(创建人或 ADMIN)
  *   提交   = DRAFT/REJECTED 且创建人
  *   批准/驳回 = PENDING_REVIEW 且(项目负责人或 ADMIN)且有 milestone.manage 且不是提交人
+ *              0.7.3: 能自批的人(ADMIN / 本项目负责人 / 总经理)是提交人也给, selfApprove=true → 按钮显示「批准（自批）」
  *   撤回   = PENDING_REVIEW 且提交人
  *   拆解/确认入库(重新解析 / 确认入库) = 有 task.create 且 DRAFT/REJECTED(0.7.0 P1-b2: 批准后只读, 评审中也不动功能清单)
  *   editLocked = APPROVED 且本来有编辑资格: 仍给「编辑」按钮, 点了提示走新版本(新版本流程未上线)
  * @param {object} doc  详情(status/createdBy/submittedBy/originalUrl)
- * @param {object} ctx  { userId, role, managerId, can }
+ * @param {object} ctx  { userId, role, managerId, can, canSelfApprove }
+ *   canSelfApprove: 后端详情 viewerSelfApprove.allowed(权威); 没给时按 ADMIN 或本项目负责人兜底
  */
-export function docActions(doc, { userId, role, managerId, can = () => false } = {}) {
+export function docActions(doc, { userId, role, managerId, can = () => false, canSelfApprove } = {}) {
   if (!doc) return {}
   const isAdmin = role === 'ADMIN'
   const isCreator = same(doc.createdBy, userId)
@@ -100,7 +102,8 @@ export function docActions(doc, { userId, role, managerId, can = () => false } =
   const isManager = same(managerId, userId)
   const editable = EDITABLE_STATUSES.includes(doc.status)
   const pending = doc.status === 'PENDING_REVIEW'
-  const reviewer = (isAdmin || isManager) && can('milestone.manage') && !isSubmitter
+  const selfApprover = typeof canSelfApprove === 'boolean' ? canSelfApprove : (isAdmin || isManager)
+  const reviewer = (isAdmin || isManager || selfApprover) && can('milestone.manage') && (!isSubmitter || selfApprover)
   return {
     edit: editable && (isCreator || isAdmin) && can('task.edit'),
     submit: editable && isCreator && can('task.create'),
@@ -113,8 +116,10 @@ export function docActions(doc, { userId, role, managerId, can = () => false } =
     editLocked: doc.status === 'APPROVED' && (isCreator || isAdmin) && can('task.edit'),
     // 0.7.0 P2-a 功能清单排序 / 粗排计划: 草稿 / 已驳回 / 已批准都能排(评审中冻结, LEGACY 只读), 要 task.edit
     arrange: ARRANGE_STATUSES.includes(doc.status) && can('task.edit'),
-    // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白
-    waitingReview: pending && isSubmitter
+    // 0.7.3 提交人自己就能批: 批准按钮写「批准（自批）」, 下方说明会记入审批轨迹
+    selfApprove: pending && reviewer && isSubmitter,
+    // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白(能自批的人改看自批说明)
+    waitingReview: pending && isSubmitter && !reviewer
   }
 }
 

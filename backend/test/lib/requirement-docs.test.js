@@ -3,7 +3,8 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   extractFunctions, parseFunctions, mapHeader, NO_FUNCTION_SUGGESTION, nextStatus, TRANSITIONS, DOC_STATUSES, normalizePriority, splitRow, DocError,
-  acceptanceToJson, acceptanceToText, buildExportMarkdown, approvalTrailLine, formatDocNo, parseDocNo, completionRate
+  acceptanceToJson, acceptanceToText, buildExportMarkdown, approvalTrailLine, formatDocNo, parseDocNo, completionRate,
+  selfApproveBasis, selfApproveSummary
 } from '../../src/services/requirementDocs.js'
 import { htmlToMarkdown } from '../../src/services/docxMarkdown.js'
 
@@ -457,5 +458,37 @@ describe('其他纯函数', () => {
     assert.ok(md.includes('共 2 条，已解决 1 条，未解决 1 条。'))
     assert.ok(md.includes('［LINE 12］赵六'))
     assert.equal(approvalTrailLine([]), '暂无审批记录')
+  })
+})
+
+describe('0.7.3 自批口径 selfApproveBasis', () => {
+  test('ADMIN 可自批(不论是否项目负责人)', () => {
+    assert.deepEqual(selfApproveBasis({ role: 'ADMIN', userId: 1n, managerId: 9n }), ['ADMIN'])
+    assert.deepEqual(selfApproveBasis({ role: 'ADMIN', userId: 9n, managerId: 9n }), ['ADMIN', 'PROJECT_MANAGER'])
+  })
+  test('项目负责人 = project.managerId 指向本人(任意角色), id 字符串 / BigInt 混用也认', () => {
+    assert.deepEqual(selfApproveBasis({ role: 'MANAGER', userId: '42', managerId: 42n }), ['PROJECT_MANAGER'])
+    assert.deepEqual(selfApproveBasis({ role: 'FDE_ENGINEER', userId: 42n, managerId: '42' }), ['PROJECT_MANAGER'])
+  })
+  test('总经理: 角色码 GENERAL_MANAGER 或后台角色名「总经理」', () => {
+    assert.deepEqual(selfApproveBasis({ role: 'GENERAL_MANAGER', userId: 1n, managerId: 2n }), ['GENERAL_MANAGER'])
+    assert.deepEqual(selfApproveBasis({ role: 'GM_CUSTOM', roleName: ' 总经理 ', userId: 1n, managerId: 2n }), ['GENERAL_MANAGER'])
+  })
+  test('其余角色 / 非本项目负责人 / 项目无负责人 → 不能自批', () => {
+    assert.deepEqual(selfApproveBasis({ role: 'MANAGER', roleName: '项目经理', userId: 1n, managerId: 2n }), [])
+    assert.deepEqual(selfApproveBasis({ role: 'FDE_ENGINEER', userId: 1n, managerId: null }), [])
+    assert.deepEqual(selfApproveBasis({ role: 'SALES', roleName: '商务', userId: 1n }), [])
+    assert.deepEqual(selfApproveBasis(), [])
+  })
+  test('审计 summary 与导出轨迹标记', () => {
+    assert.equal(selfApproveSummary(['ADMIN']), '自批（ADMIN）')
+    assert.equal(selfApproveSummary(['ADMIN', 'PROJECT_MANAGER']), '自批（ADMIN / 项目负责人）')
+    const at = new Date('2026-12-13T02:00:00Z')
+    const line = approvalTrailLine([
+      { docVersion: 1, operatorName: '王', action: 'SUBMIT', decidedAt: at, selfApproved: false },
+      { docVersion: 1, operatorName: '王', action: 'APPROVE', decidedAt: at, selfApproved: true }
+    ])
+    assert.match(line, /王 提交（/)
+    assert.match(line, /王 批准（自批）（/)
   })
 })

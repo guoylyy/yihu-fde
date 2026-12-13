@@ -32,23 +32,45 @@ test('草稿: 创建人能编辑 / 提交; 别人不能; ADMIN 能编辑但不�
   assert.equal(docActions(doc({ status: 'REJECTED' }), ctx()).submit, true, '驳回后可再提交')
 })
 
-test('待评审: 项目负责人 / ADMIN 能批准驳回, 但提交人自己不能; 撤回只给提交人', () => {
+test('待评审: 项目负责人 / ADMIN 能批准驳回; 撤回只给提交人', () => {
   const pending = doc({ status: 'PENDING_REVIEW', submittedBy: '10' })
   const mgr = docActions(pending, ctx({ userId: '20', role: 'MANAGER' }))
   assert.equal(mgr.approve, true)
   assert.equal(mgr.reject, true)
   assert.equal(mgr.revoke, false)
+  assert.equal(mgr.selfApprove, false, '批别人的不算自批')
   const admin = docActions(pending, ctx({ userId: '1', role: 'ADMIN' }))
   assert.equal(admin.approve, true)
-  const self = docActions(pending, ctx({ userId: '10', role: 'ADMIN' }))
-  assert.equal(self.approve, false, '提交人即便是 ADMIN 也不能自批')
-  assert.equal(self.revoke, true)
-  assert.equal(self.waitingReview, true)
-  assert.equal(self.edit || self.submit, false, '评审中不能改不能再提交')
+  const engSelf = docActions(pending, ctx({ userId: '10', role: 'FDE_ENGINEER' }))
+  assert.equal(engSelf.approve, false, '工程师提交人不能自批')
+  assert.equal(engSelf.revoke, true)
+  assert.equal(engSelf.waitingReview, true)
+  assert.equal(engSelf.edit || engSelf.submit, false, '评审中不能改不能再提交')
   const otherMgr = docActions(pending, ctx({ userId: '21', role: 'MANAGER' }))
   assert.equal(otherMgr.approve, false, '不是本项目负责人的 MANAGER 不显示')
   const noPerm = docActions(pending, ctx({ userId: '20', role: 'FDE_ENGINEER', can: p => p !== 'milestone.manage' }))
   assert.equal(noPerm.approve, false, '负责人但没有 milestone.manage(后端会 403)也不显示')
+})
+
+test('0.7.3 自批: ADMIN / 本项目负责人提交后自己能批(按钮标自批), 撤回照旧; 商务 / 工程师不能; 后端 canSelfApprove 优先', () => {
+  const mine = over => doc({ status: 'PENDING_REVIEW', createdBy: over.userId, submittedBy: over.userId })
+  const admin = docActions(mine({ userId: '1' }), ctx({ userId: '1', role: 'ADMIN' }))
+  assert.equal(admin.approve, true)
+  assert.equal(admin.reject, true)
+  assert.equal(admin.selfApprove, true)
+  assert.equal(admin.revoke, true, '撤回不受影响')
+  assert.equal(admin.waitingReview, false, '能自批就不显示「等人评审」')
+  const lead = docActions(mine({ userId: '20' }), ctx({ userId: '20', role: 'MANAGER' }))
+  assert.equal(lead.selfApprove, true)
+  const biz = docActions(mine({ userId: '21' }), ctx({ userId: '21', role: 'MANAGER' }))
+  assert.equal(biz.approve, false, '非本项目负责人的 MANAGER(商务) 不能自批')
+  assert.equal(biz.waitingReview, true)
+  const gm = docActions(mine({ userId: '30' }), ctx({ userId: '30', role: 'GENERAL_MANAGER', canSelfApprove: true }))
+  assert.equal(gm.approve && gm.selfApprove, true, '总经理: 以后端 viewerSelfApprove 为准')
+  const denied = docActions(mine({ userId: '1' }), ctx({ userId: '1', role: 'ADMIN', canSelfApprove: false }))
+  assert.equal(denied.approve, false, '后端说不行就不给')
+  const noPerm = docActions(mine({ userId: '20' }), ctx({ userId: '20', role: 'MANAGER', can: p => p !== 'milestone.manage' }))
+  assert.equal(noPerm.approve, false, '没有 milestone.manage 不显示')
 })
 
 test('已批准: 只读 —— 只剩下载 / 导出, 没有重新解析 / 确认入库; 原件有地址才给下载; LEGACY 不拆解', () => {
@@ -250,4 +272,17 @@ test('三个页面模板能编译', () => {
   for (const f of ['views/admin/reqdocs/RequirementDocs.vue', 'views/admin/reqdocs/RequirementDocDetail.vue', 'views/admin/reqdocs/ReqDocEditorDialog.vue', 'views/admin/reqdocs/ReqDocCommentBox.vue']) {
     assert.equal(typeof compileView(f), 'function', f)
   }
+})
+
+test('0.7.3 详情页接线: 自批按钮 / 说明 / 轨迹「自批」标记, 文案对得上', () => {
+  const src = read('views/admin/reqdocs/RequirementDocDetail.vue')
+  assert.match(src, /acts\.approve && acts\.selfApprove/)
+  assert.match(src, /reqdoc\.btn_approve_self/)
+  assert.match(src, /data-test="rdd-self-hint"/)
+  assert.match(src, /a\.selfApproved/)
+  assert.match(src, /viewerSelfApprove/)
+  const zh = load('zh-CN.json').reqdoc
+  assert.equal(zh.btn_approve_self, '批准（自批）')
+  assert.equal(zh.self_approve_hint, '你是管理员或本项目负责人，批准会记入审批轨迹并标记为自批')
+  assert.equal(zh.self_approved_tag, '自批')
 })

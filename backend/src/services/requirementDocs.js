@@ -57,6 +57,29 @@ export function nextStatus(action, from) {
   return t.to
 }
 
+/**
+ * 0.7.3 自批口径(老板 2026-12-13, 覆盖需求文档 v1.3 §4.6「同一个人不能既提交又批准」):
+ * 管理员(ADMIN) / 本项目负责人(project.managerId = 本人) / 总经理 满足其一, 就能批准自己提交的需求文档;
+ * 其余角色仍 403 SELF_APPROVAL_FORBIDDEN。总经理在 FDE 里没有内置角色, 认角色码 GENERAL_MANAGER 或后台角色名「总经理」。
+ * 返回自批依据(空数组 = 不能自批): ['ADMIN' | 'PROJECT_MANAGER' | 'GENERAL_MANAGER', ...]
+ */
+export const SELF_APPROVE_GM_CODES = ['GENERAL_MANAGER']
+export const SELF_APPROVE_GM_NAMES = ['总经理']
+export const SELF_APPROVE_BASIS_LABELS = { ADMIN: 'ADMIN', PROJECT_MANAGER: '项目负责人', GENERAL_MANAGER: '总经理' }
+
+export function selfApproveBasis({ role, roleName, userId, managerId } = {}) {
+  const basis = []
+  if (role === 'ADMIN') basis.push('ADMIN')
+  if (managerId != null && userId != null && String(managerId) === String(userId)) basis.push('PROJECT_MANAGER')
+  if (SELF_APPROVE_GM_CODES.includes(role) || SELF_APPROVE_GM_NAMES.includes(String(roleName || '').trim())) basis.push('GENERAL_MANAGER')
+  return basis
+}
+
+/** 审计 summary: 「自批（ADMIN / 项目负责人）」 */
+export function selfApproveSummary(basis) {
+  return `自批（${basis.map(b => SELF_APPROVE_BASIS_LABELS[b] || b).join(' / ')}）`
+}
+
 export const ACTION_LABELS = { SUBMIT: '提交', APPROVE: '批准', REJECT: '驳回', REVOKE: '撤回' }
 export const STATUS_LABELS = { LEGACY: '历史', DRAFT: '草稿', PENDING_REVIEW: '待评审', APPROVED: '已批准', REJECTED: '已驳回' }
 
@@ -507,7 +530,8 @@ export function approvalTrailLine(approvals) {
   if (!approvals.length) return '暂无审批记录'
   return approvals.map(a => {
     const c = a.comment ? `：「${a.comment.replace(/\s+/g, ' ')}」` : ''
-    return `v${a.docVersion} ${a.operatorName} ${ACTION_LABELS[a.action] || a.action}（${fmt(a.decidedAt)}）${c}`
+    const self = a.selfApproved ? '（自批）' : ''
+    return `v${a.docVersion} ${a.operatorName} ${ACTION_LABELS[a.action] || a.action}${self}（${fmt(a.decidedAt)}）${c}`
   }).join(' → ')
 }
 

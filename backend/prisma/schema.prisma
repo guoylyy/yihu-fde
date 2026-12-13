@@ -1901,6 +1901,8 @@ model DocApproval {
   operatorName String   @map("operator_name") @db.VarChar(100)
   decidedAt    DateTime @default(now()) @map("decided_at")
   comment      String?  @db.Text
+  // 0.7.3 自批留痕: 提交人自己批准(仅 ADMIN / 项目负责人 / 总经理可自批)时为 true
+  selfApproved Boolean  @default(false) @map("self_approved")
 
   @@index([docId])
   @@map("doc_approval")

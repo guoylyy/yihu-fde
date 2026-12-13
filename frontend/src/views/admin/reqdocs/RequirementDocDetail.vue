@@ -25,10 +25,11 @@
             <span class="rdd-people">
               <span>{{ $t('reqdoc.created_by', { name: doc.createdByName || '—' }) }}</span>
               <span v-if="doc.submittedByName">{{ $t('reqdoc.submitted_by', { name: doc.submittedByName, time: fmtTime(doc.submittedAt) }) }}</span>
-              <span v-if="lastDecision" data-test="rdd-decider">{{ $t(lastDecision.action === 'APPROVE' ? 'reqdoc.approved_by' : 'reqdoc.rejected_by', { name: lastDecision.operatorName, time: fmtTime(lastDecision.decidedAt) }) }}</span>
+              <span v-if="lastDecision" data-test="rdd-decider">{{ $t(lastDecision.action === 'APPROVE' ? 'reqdoc.approved_by' : 'reqdoc.rejected_by', { name: lastDecision.operatorName, time: fmtTime(lastDecision.decidedAt) }) }}<template v-if="lastDecision.selfApproved">{{ $t('reqdoc.self_approved_suffix') }}</template></span>
             </span>
           </div>
           <div v-if="acts.waitingReview" class="rdd-wait">{{ $t('reqdoc.waiting_review') }}</div>
+          <div v-if="acts.selfApprove" class="rdd-self-hint" data-test="rdd-self-hint">{{ $t('reqdoc.self_approve_hint') }}</div>
           <div v-if="doc.status === 'REJECTED' && lastDecision?.comment" class="rdd-reject-note">「{{ lastDecision.comment }}」</div>
           <div v-if="doc.status === 'APPROVED'" class="rdd-readonly" data-test="rdd-readonly">{{ $t('reqdoc.approved_readonly') }}</div>
         </div>
@@ -36,7 +37,10 @@
           <el-button v-if="acts.edit" :icon="Edit" data-test="rdd-edit" @click="editOpen = true">{{ $t('reqdoc.btn_edit') }}</el-button>
           <el-button v-else-if="acts.editLocked" :icon="Edit" data-test="rdd-edit-locked" @click="explainNewVersion">{{ $t('reqdoc.btn_edit') }}</el-button>
           <el-button v-if="acts.submit" type="primary" data-test="rdd-submit" :loading="busy === 'submit'" @click="doSubmit">{{ $t('reqdoc.btn_submit') }}</el-button>
-          <el-button v-if="acts.approve" type="success" data-test="rdd-approve" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve') }}</el-button>
+          <el-tooltip v-if="acts.approve && acts.selfApprove" :content="$t('reqdoc.self_approve_hint')" placement="bottom">
+            <el-button type="success" data-test="rdd-approve" data-self="1" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve_self') }}</el-button>
+          </el-tooltip>
+          <el-button v-else-if="acts.approve" type="success" data-test="rdd-approve" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve') }}</el-button>
           <el-button v-if="acts.reject" type="danger" plain data-test="rdd-reject" :loading="busy === 'reject'" @click="doReject">{{ $t('reqdoc.btn_reject') }}</el-button>
           <el-button v-if="acts.revoke" data-test="rdd-revoke" :loading="busy === 'revoke'" @click="doRevoke">{{ $t('reqdoc.btn_revoke') }}</el-button>
           <a v-if="acts.download" :href="doc.originalUrl" target="_blank" rel="noopener" :download="doc.originalName || ''" class="rdd-link-btn" data-test="rdd-download">
@@ -269,7 +273,10 @@
                   v-for="a in doc.approvals" :key="a.id" :timestamp="fmtTime(a.decidedAt)" :type="ACTION_DOT[a.action]" placement="top"
                   data-test="rdd-trail-item"
                 >
-                  <div class="rdd-trail-line">{{ $t('reqdoc.approval_line', { name: a.operatorName || '—', v: a.docVersion, action: $t(actionKey(a.action)) }) }}</div>
+                  <div class="rdd-trail-line">
+                    {{ $t('reqdoc.approval_line', { name: a.operatorName || '—', v: a.docVersion, action: $t(actionKey(a.action)) }) }}
+                    <el-tag v-if="a.selfApproved" size="small" type="warning" effect="plain" class="rdd-self-tag" data-test="rdd-trail-self">{{ $t('reqdoc.self_approved_tag') }}</el-tag>
+                  </div>
                   <div v-if="a.comment" class="rdd-trail-comment">{{ a.comment }}</div>
                 </el-timeline-item>
               </el-timeline>
@@ -403,7 +410,10 @@ const isPdf = computed(() => doc.value?.docType === 'PDF' && !!doc.value?.origin
 const showTocColumn = computed(() => !isPdf.value && width.value >= 1280)
 const contentHtml = computed(() => (doc.value?.contentMd ? renderSafeMarkdown(doc.value.contentMd) : ''))
 const lastDecision = computed(() => [...(doc.value?.approvals || [])].reverse().find(a => a.action === 'APPROVE' || a.action === 'REJECT') || null)
-const acts = computed(() => docActions(doc.value, { userId: me?.id, role: me?.role, managerId: project.value?.managerId, can }))
+const acts = computed(() => docActions(doc.value, {
+  userId: me?.id, role: me?.role, managerId: project.value?.managerId, can,
+  canSelfApprove: doc.value?.viewerSelfApprove ? !!doc.value.viewerSelfApprove.allowed : undefined
+}))
 const fnStats = computed(() => functionStats(doc.value?.functions || []))
 const arranging = computed(() => !drafts.value && !!acts.value.arrange)
 const backTo = computed(() => ({ path: '/admin/requirement-docs', query: doc.value ? { projectId: String(doc.value.projectId) } : {} }))
@@ -526,7 +536,10 @@ async function doSubmit() {
 async function doApprove() {
   let comment = ''
   try {
-    const r = await ElMessageBox.prompt($t('reqdoc.approve_prompt'), $t('reqdoc.btn_approve'), { inputType: 'textarea', confirmButtonText: $t('reqdoc.btn_approve') })
+    const self = !!acts.value.selfApprove
+    const btn = $t(self ? 'reqdoc.btn_approve_self' : 'reqdoc.btn_approve')
+    const msg = self ? `${$t('reqdoc.self_approve_hint')} ${$t('reqdoc.approve_prompt')}` : $t('reqdoc.approve_prompt')
+    const r = await ElMessageBox.prompt(msg, btn, { inputType: 'textarea', confirmButtonText: btn })
     comment = r.value || ''
   } catch { return }
   run('approve', () => fde.requirementDocs.approve(doc.value.id, comment.trim()), 'reqdoc.done_approve')
@@ -1053,6 +1066,8 @@ onBeforeUnmount(() => {
 .rdd-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rdd-people { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 6px; font-size: 12px; color: #8a847a; }
 .rdd-wait { margin-top: 8px; font-size: 12px; color: #b3771e; }
+.rdd-self-hint { margin-top: 8px; font-size: 12px; color: #67708a; overflow-wrap: anywhere; }
+.rdd-self-tag { margin-left: 6px; vertical-align: 1px; }
 .rdd-readonly { margin-top: 8px; font-size: 12px; color: #2e7d4f; }
 .rdd-reject-note { margin-top: 8px; font-size: 13px; color: #c0392b; overflow-wrap: anywhere; }
 .rdd-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 50%; }
