@@ -334,3 +334,24 @@ export function buildExportMarkdown(doc, { functions, approvals, comments }) {
   }
   return out.join('\n') + '\n'
 }
+
+// ---------------- 0.7.0 P2-b 标注(需求 4.5): 选中正文 → 单色高亮, 只标不评论 ----------------
+export const ANNOTATION_QUOTE_MAX = 1000
+
+/**
+ * POST /:id/annotations 的请求体 → {quote, startOffset, endOffset, anchorRef}; 不合法抛 DocError(VALIDATION)。
+ * 偏移 = 渲染后正文纯文字(textContent)里的字符区间 [start, end), quote 是这段原文(原样存, 偏移对不上时前端按它重新找),
+ * 所以 end - start 必须等于 quote 的长度; anchorRef 沿用行级评论的锚点(源文行号 / 段落标题), 只作回跳兜底
+ */
+export function parseAnnotationBody(body) {
+  const b = body && typeof body === 'object' ? body : {}
+  const quote = typeof b.quote === 'string' ? b.quote : ''
+  if (!quote.trim()) throw new DocError('VALIDATION', 'quote(选中的原文)不能为空')
+  if (quote.length > ANNOTATION_QUOTE_MAX) throw new DocError('VALIDATION', `一次最多标 ${ANNOTATION_QUOTE_MAX} 字`)
+  const s = b.startOffset
+  const e = b.endOffset
+  if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s) throw new DocError('VALIDATION', 'startOffset / endOffset 必须是整数且 0 ≤ start < end')
+  if (e - s !== quote.length) throw new DocError('VALIDATION', 'endOffset - startOffset 必须等于 quote 的长度')
+  const anchorRef = b.anchorRef == null || b.anchorRef === '' ? null : String(b.anchorRef).trim().slice(0, 255) || null
+  return { quote, startOffset: s, endOffset: e, anchorRef }
+}

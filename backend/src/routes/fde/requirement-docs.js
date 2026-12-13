@@ -18,7 +18,7 @@ import { docxToMarkdown } from '../../services/docxMarkdown.js'
 import {
   DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, extractFunctions,
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
-  PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds
+  PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody
 } from '../../services/requirementDocs.js'
 
 const router = express.Router()
@@ -276,6 +276,39 @@ router.post('/comments/:id/resolve', requirePermission('project.view'), wrap('re
   const names = await userNames([updated.authorId, updated.resolvedBy, ...mentionIds(updated)])
   res.json({ code: 0, data: commentView(updated, names) })
 }))
+
+// ---------------- 0.7.0 P2-b 标注解决(放在 /:id 系列之前) ----------------
+
+/** POST /annotations/:id/resolve {resolved?: true|false(缺省 true)} —— 已解决不删, 只置 resolved_at; 每次变化写 audit */
+router.post('/annotations/:id/resolve', requirePermission('project.view'), wrap('annotation-resolve', async (req, res) => {
+  const id = toBigInt(req.params.id)
+  const a = id ? await prisma.docAnnotation.findUnique({ where: { id } }) : null
+  if (!a) throw new DocError('NOT_FOUND', '标注不存在')
+  const doc = await loadDoc(req, a.docId)
+  const raw = req.body?.resolved
+  if (raw !== undefined && typeof raw !== 'boolean') throw new DocError('VALIDATION', 'resolved 必须是 true 或 false')
+  const resolved = raw !== false
+  const updated = await prisma.docAnnotation.update({
+    where: { id },
+    data: resolved ? { resolvedAt: a.resolvedAt || new Date(), resolvedBy: a.resolvedBy || uid(req) } : { resolvedAt: null, resolvedBy: null }
+  })
+  if (!!a.resolvedAt !== resolved) {
+    await logInternalAction(req, resolved ? 'REQDOC_ANNOTATION_RESOLVE' : 'REQDOC_ANNOTATION_REOPEN', {
+      resourceType: 'doc_annotation', resourceId: id, details: { docId: String(a.docId), resolved }
+    })
+  }
+  res.json({ code: 0, data: annotationView(updated, doc, await userNames([updated.authorId, updated.resolvedBy])) })
+}))
+
+function annotationView(a, doc, names) {
+  return {
+    id: a.id, docId: a.docId, docVersion: a.docVersion, stale: a.docVersion !== doc.version,
+    anchorRef: a.anchorRef, quote: a.quote, startOffset: a.startOffset, endOffset: a.endOffset,
+    authorId: a.authorId, authorName: names.get(String(a.authorId)) || null, createdAt: a.createdAt,
+    resolved: !!a.resolvedAt, resolvedAt: a.resolvedAt, resolvedBy: a.resolvedBy,
+    resolvedByName: a.resolvedBy ? names.get(String(a.resolvedBy)) || null : null
+  }
+}
 
 const mentionIds = c => (Array.isArray(c.mentionedUserIds) ? c.mentionedUserIds.map(String) : [])
 
@@ -679,6 +712,34 @@ router.get('/:id/comments', requirePermission('project.view'), wrap('comments', 
   const list = await prisma.docComment.findMany({ where: { docId: doc.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
   const names = await userNames(list.flatMap(c => [c.authorId, c.resolvedBy, ...mentionIds(c)]))
   res.json({ code: 0, data: { list: list.map(c => commentView(c, names)), total: list.length, openCount: list.filter(c => !c.resolvedAt).length } })
+}))
+
+// ---------------- 0.7.0 P2-b 标注(只标不评论) ----------------
+
+/**
+ * POST /:id/annotations {quote, startOffset, endOffset, anchorRef?} 看得到文档的人都能标(同评论);
+ * 只标有正文的文档(PDF 没抽出文字的 400); 记当前版本号, 版本变了前端按 quote 重新定位
+ */
+router.post('/:id/annotations', requirePermission('project.view'), wrap('annotate', async (req, res) => {
+  const doc = await loadDoc(req)
+  if (!doc.contentMd || !doc.contentMd.trim()) throw new DocError('VALIDATION', '这份文档没有可标注的正文')
+  const b = parseAnnotationBody(req.body)
+  const a = await prisma.docAnnotation.create({
+    data: { docId: doc.id, docVersion: doc.version, anchorRef: b.anchorRef, quote: b.quote, startOffset: b.startOffset, endOffset: b.endOffset, authorId: uid(req) }
+  })
+  await logInternalAction(req, 'REQDOC_ANNOTATION_CREATE', {
+    resourceType: 'doc_annotation', resourceId: a.id,
+    details: { docId: String(doc.id), docVersion: doc.version, startOffset: b.startOffset, endOffset: b.endOffset, quote: b.quote.slice(0, 100) }
+  })
+  res.json({ code: 0, data: annotationView(a, doc, await userNames([a.authorId])) })
+}))
+
+/** GET /:id/annotations 按正文位置排(同位置先标的在前); 含已解决的(前端决定显示与否) */
+router.get('/:id/annotations', requirePermission('project.view'), wrap('annotations', async (req, res) => {
+  const doc = await loadDoc(req)
+  const list = await prisma.docAnnotation.findMany({ where: { docId: doc.id }, orderBy: [{ startOffset: 'asc' }, { id: 'asc' }] })
+  const names = await userNames(list.flatMap(a => [a.authorId, a.resolvedBy]))
+  res.json({ code: 0, data: { list: list.map(a => annotationView(a, doc, names)), total: list.length, openCount: list.filter(a => !a.resolvedAt).length } })
 }))
 
 // ---------------- 导出 ----------------

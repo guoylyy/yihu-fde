@@ -1936,3 +1936,23 @@ model ProjectSummary {
   @@unique([projectId, period])
   @@map("project_summary")
 }
+
+// 0.7.0 P2-b 需求文档标注(需求 4.5): 选中正文 → 单色高亮, 只标不评论。
+// 定位: start/end_offset = 渲染后正文纯文字(textContent)里的字符区间, quote = 选中的原文(偏移对不上时按原文再找);
+// anchor_ref 沿用行级评论的锚点口径(源文行号 / 段落标题), 只作回跳兜底。已解决不删, resolved_at 置值
+model DocAnnotation {
+  id          BigInt    @id @default(autoincrement())
+  docId       BigInt    @map("doc_id")
+  docVersion  Int       @map("doc_version")
+  anchorRef   String?   @map("anchor_ref") @db.VarChar(255)
+  quote       String    @db.VarChar(1000)
+  startOffset Int       @map("start_offset")
+  endOffset   Int       @map("end_offset")
+  authorId    BigInt    @map("author_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  resolvedAt  DateTime? @map("resolved_at")
+  resolvedBy  BigInt?   @map("resolved_by")
+
+  @@index([docId])
+  @@map("doc_annotation")
+}
