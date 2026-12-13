@@ -135,13 +135,10 @@ test('路由: /admin/delivery(project.view) + /delivery 短地址; /admin/milest
   assert.match(ms, /\/admin\/requirement-docs/)
 })
 
-test('导航: 交付组「功能」后是「交付视图」, 按 project.view 显示; 标题与高亮', () => {
-  const items = buildNav({ can: () => true, role: 'ADMIN' }).find(g => g.key === 'delivery').items
-  const i = items.findIndex(x => x.path === '/admin/delivery')
-  assert.equal(items[i - 1].path, '/admin/tasks')
-  assert.equal(items[i].title, 'nav.delivery_views')
-  const none = buildNav({ can: p => p !== 'project.view', role: 'MANAGER' }).flatMap(g => g.items.map(x => x.path))
-  assert.ok(!none.includes('/admin/delivery'))
+test('导航: 0.7.0 P2-b 导航最终形态里没有「交付视图」(地址照常可用, 项目详情「交付」栏复用); 标题与高亮', () => {
+  const all = buildNav({ can: () => true, role: 'ADMIN' }).flatMap(g => g.items.map(x => x.path))
+  assert.ok(!all.includes('/admin/delivery'), '不占菜单')
+  assert.match(read('router/index.js'), /path: 'delivery', name: 'AdminDelivery'/, '路由保留')
   assert.equal(activeMenuPath('/admin/delivery'), '/admin/delivery')
   assert.match(read('views/admin/AdminLayout.vue'), /'\/admin\/delivery': \$t\('nav\.delivery_views'\)/)
 })

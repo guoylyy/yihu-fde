@@ -24,10 +24,11 @@
         <el-button size="small" text @click="mermaidVisible = true" :disabled="!data">Mermaid</el-button>
         <el-button size="small" :icon="Refresh" :loading="loading" @click="load">{{ $t('common.refresh') }}</el-button>
         <el-button v-if="canAi" size="small" type="warning" plain @click="aiVisible = true">{{ $t('roadmapView.ai_assistant') }}</el-button>
-        <el-badge :value="runningCount" :hidden="!runningCount" type="primary">
+        <!-- 0.7.0 P2-b 派工下线: 「机器人」「派工」入口摘掉(接口与运行记录保留), 开关在 retired/retiredModules.js -->
+        <el-badge v-if="!HIDDEN_ENTRIES.dispatch" :value="runningCount" :hidden="!runningCount" type="primary">
           <el-button size="small" plain @click="robotsVisible = true">{{ $t('roadmapView.robots') }}</el-button>
         </el-badge>
-        <el-button v-if="canEdit" size="small" type="success" @click="dispatchVisible = true">{{ $t('roadmapView.dispatch') }}</el-button>
+        <el-button v-if="canEdit && !HIDDEN_ENTRIES.dispatch" size="small" type="success" @click="dispatchVisible = true">{{ $t('roadmapView.dispatch') }}</el-button>
         <el-button v-if="canEdit" size="small" type="primary" plain @click="$emit('create-task', { milestoneId: milestoneId && milestoneId !== 'none' ? milestoneId : '' })">{{ $t('roadmapView.task') }}</el-button>
       </div>
     </div>
@@ -94,6 +95,7 @@ import RoadmapSidebar from './RoadmapSidebar.vue'
 import RoadmapAiPanel from './RoadmapAiPanel.vue'
 import DispatchDialog from './DispatchDialog.vue'
 import RobotsDrawer from './RobotsDrawer.vue'
+import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'
 import { STATUS_LABELS, STATUS_TYPES, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone, draftToGhost } from './roadmapUtils.js'
 
 const props = defineProps({

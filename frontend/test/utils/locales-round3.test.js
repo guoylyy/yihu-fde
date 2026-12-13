@@ -20,7 +20,7 @@ test('任务实际工时 / 工时页提示文案两种语言都有', () => {
     const [a, b] = k.split('.')
     assert.ok(zh[a][b] && en[a][b], k)
   }
-  assert.match(zh.timesheets.legacy_banner, /按周汇总、报工与审批、导出月报/)
-  assert.doesNotMatch(zh.timesheets.legacy_banner, /仅保留历史记录/, '0.5.2: 工时页不是废页')
-  assert.doesNotMatch(en.timesheets.legacy_banner, /historical records only/)
+  // 0.7.0 P2-b 工时降级(需求 6.4): 菜单摘掉, 页顶提示「工时已并入功能, 此处仅查看历史」(取代 0.5.2 的「按周汇总 / 报工」说法)
+  assert.match(zh.timesheets.legacy_banner, /^工时已并入@:\{'term\.feature'\}.*此处仅查看历史。$/)
+  assert.match(en.timesheets.legacy_banner, /for viewing history only/)
 })

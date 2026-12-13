@@ -59,7 +59,7 @@
         </div>
         <div class="rm-actions" v-if="canEdit">
           <el-button v-if="['PENDING', 'RUNNING'].includes(run.status)" size="small" type="danger" plain @click="$emit('cancel-run', run)">{{ $t('common.cancel_run') }}</el-button>
-          <el-button v-if="['FAILED', 'CANCELLED'].includes(run.status) && !isDone(t.status)" size="small" type="primary" plain @click="$emit('redispatch-run', run)">{{ $t('common.redispatch') }}</el-button>
+          <el-button v-if="!HIDDEN_ENTRIES.dispatch && ['FAILED', 'CANCELLED'].includes(run.status) && !isDone(t.status)" size="small" type="primary" plain @click="$emit('redispatch-run', run)">{{ $t('common.redispatch') }}</el-button>
         </div>
       </div>
       <div v-if="t.blocked" class="rm-blocked-box">{{ $t('roadmapSidebar.blocked_by_unfinished_prerequisites', { p0: t.blockedBy.length }) }}<div v-for="id in t.blockedBy" :key="id" class="rm-mini">#{{ id }} {{ nodeTitle(id) }}</div></div>
@@ -131,6 +131,7 @@
 import { computed, ref, watch } from 'vue'
 import { STATUS_LABELS, STATUS_TYPES, PRIORITY_LABELS, PRIORITY_TYPES, MS_STATUS_LABELS, MS_STATUS_TYPES, DEP_TYPE_LABELS, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone } from './roadmapUtils.js'
 import { fde } from '@/api/index.js'
+import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 派工下线: 不再「重新派工」
 
 const props = defineProps({
   selection: { type: Object, default: null },   // { kind: 'task'|'edge'|'milestone', data }

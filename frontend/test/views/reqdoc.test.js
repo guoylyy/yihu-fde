@@ -167,10 +167,10 @@ test('在线新建模板: 第四节功能清单表格能被后端解析器认出
 })
 
 // ---------------- 导航 / 路由 / 项目详情 ----------------
-test('导航: 交付组「项目管理」后是「需求文档」(Document 图标), 任务显示名改「功能」, 路由不动', () => {
+test('导航: 项目交付组「需求文档」(Document 图标)排在「项目管理」前(0.7.0 P2-b 最终形态), 任务显示名改「功能」, 路由不动', () => {
   const delivery = buildNav({ can: allow, role: 'ADMIN' }).find(g => g.key === 'delivery')
   const i = delivery.items.findIndex(x => x.path === '/admin/projects')
-  assert.deepEqual(delivery.items[i + 1], { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document' })
+  assert.deepEqual(delivery.items[i - 1], { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document' })
   const tasks = delivery.items.find(x => x.path === '/admin/tasks')
   assert.equal(tasks.title, 'nav.functions')
   const noView = buildNav({ can: p => p !== 'project.view', role: 'MANAGER' }).flatMap(g => g.items.map(x => x.path))

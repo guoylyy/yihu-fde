@@ -1,123 +1,156 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse } from '@vue/compiler-sfc'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS, NAV_GROUPS } from '../../src/views/admin/navMenu.js'
+import { RETIRED_MODULES, HIDDEN_ENTRIES, wantsLegacy, NOTIFICATIONS_FULL_LIST } from '../../src/views/admin/retired/retiredModules.js'
 
-// 0.5.0 侧栏五组: 今日 / 团队 / 交付 / 经验 / 设置
+// 0.7.0 P2-b 导航最终形态(需求第八节, docs/UI-MAP.md):
+//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 客户 · 知识库 · 开发上手) / 设置
 const allow = () => true
 const paths = (g) => g.items.map(i => i.path)
 const byKey = (groups) => Object.fromEntries(groups.map(g => [g.key, g]))
+const read = rel => readFileSync(new URL(`../../src/${rel}`, import.meta.url), 'utf8')
+const load = f => JSON.parse(readFileSync(new URL(`../../src/locales/${f}`, import.meta.url), 'utf8'))
 
-test('ADMIN 看到五组, 团队 4 项(工时最后)、交付 7 项(0.7.0 +需求文档 / +交付视图; 精简第二轮去掉项目 OKR / 每日总结 / 决策记录)、经验 3 项(创意中心排第一)', () => {
+const FINAL_DELIVERY = ['/admin/ideas', '/admin/okr', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/customers', '/admin/knowledge', '/admin/onboarding']
+const FINAL_CONFIG = ['/admin/engineers', '/admin/engineer-profiles', '/admin/users', '/admin/roles', '/admin/teams', '/admin/role-permissions', '/admin/settings']
+// 下线 / 不在最终形态里的入口: 菜单里一个都不能有
+const RETIRED_PATHS = ['/admin/assets', '/admin/skills', '/admin/dispatch', '/admin/notifications', '/admin/timesheets']
+const NOT_IN_FINAL = ['/admin/team/members', '/admin/team/skills', '/admin/delivery', '/admin/experience', '/admin/conversations']
+
+test('菜单项集合(最终形态): 我的工作台 / 项目交付 8 项(顺序固定) / 设置 —— ADMIN 全权限', () => {
   const groups = buildNav({ can: allow, role: 'ADMIN' })
-  assert.deepEqual(groups.map(g => g.key), ['today', 'team', 'delivery', 'experience', 'config'])
+  assert.deepEqual(groups.map(g => g.key), ['today', 'delivery', 'config'])
+  assert.deepEqual(groups.map(g => g.title), ['nav.today', 'nav.delivery', 'nav.settings'])
   const g = byKey(groups)
   assert.deepEqual(paths(g.today), ['/admin/workbench'])
-  assert.equal(g.today.index, null, '今日是一级菜单项, 不是分组')
-  assert.deepEqual(paths(g.team), ['/admin/team/members', '/admin/okr', '/admin/team/skills', '/admin/timesheets'])
-  assert.deepEqual(paths(g.delivery), ['/admin/projects', '/admin/requirement-docs', '/admin/tasks', '/admin/delivery', '/admin/customers', '/admin/knowledge', '/admin/onboarding'])
-  assert.deepEqual(paths(g.experience), ['/admin/ideas', '/admin/experience', '/admin/conversations'])
-  const second = ['team', 'delivery', 'experience'].reduce((n, k) => n + g[k].items.length, 0)
-  assert.equal(second, 14, `业务二级菜单 14 项(精简第二轮 -4: 负载 / 项目 OKR / 每日总结 / 决策记录; 0.7.0 +1 需求文档 +1 交付视图), 实际 ${second}`)
+  assert.equal(g.today.index, null, '我的工作台是一级菜单项, 不是分组')
+  assert.deepEqual(paths(g.delivery), FINAL_DELIVERY)
+  assert.deepEqual(g.delivery.items.map(i => i.title), ['common.ideas', 'okr.menu', 'nav.requirement_docs', 'common.projects', 'nav.functions', 'common.customers', 'common.knowledge_base', 'common.developer_onboarding'])
+  assert.deepEqual(paths(g.config), FINAL_CONFIG)
+  const all = new Set(groups.flatMap(paths))
+  assert.deepEqual([...all].sort(), ['/admin/workbench', ...FINAL_DELIVERY, ...FINAL_CONFIG].sort(), '菜单项集合恰好是最终形态')
 })
 
-test('0.5.2 工时放回团队组, 排最后(成员/周 OKR/能力矩阵/工时), 按 timesheet.view 显示', () => {
-  for (const role of ['ADMIN', 'MANAGER', 'FDE_ENGINEER']) {
-    const team = byKey(buildNav({ can: allow, role })).team
-    assert.equal(paths(team).at(-1), '/admin/timesheets', role)
-    assert.ok(!buildNav({ can: allow, role }).flatMap(paths).includes('/admin/assets'), '资产库并进经验库页内切换, 不单独占菜单')
+test('菜单显示名: 我的工作台 / 项目交付 / 设置; 项目交付组里的名字(两种语言都有)', () => {
+  const zh = load('zh-CN.json')
+  const en = load('en.json')
+  assert.equal(zh.nav.my_today, '我的工作台')
+  assert.equal(zh.nav.delivery, '项目交付')
+  assert.equal(zh.nav.settings, '设置')
+  assert.deepEqual([zh.common.ideas, zh.okr.menu, zh.nav.requirement_docs, zh.common.projects, zh.nav.functions, zh.common.customers, zh.common.knowledge_base, zh.common.developer_onboarding],
+    ['创意中心', '周 OKR', '需求文档', '项目管理', '功能', '客户管理', '知识库', '开发上手'])
+  assert.equal(en.nav.my_today, 'My workbench')
+  assert.equal(en.nav.delivery, 'Project delivery')
+})
+
+test('下线六项(资产 / 技能 / 派工 / 通知 / 工时 + 想法另见 UI-MAP)与不在最终形态里的页面: 任何角色任何权限的菜单里都没有', () => {
+  for (const role of ['ADMIN', 'MANAGER', 'FDE_ENGINEER', 'TEAM_LEAD']) {
+    const all = buildNav({ can: allow, role }).flatMap(paths)
+    for (const p of [...RETIRED_PATHS, ...NOT_IN_FINAL]) assert.ok(!all.includes(p), `${role} 菜单里不该有 ${p}`)
   }
-  const admin = byKey(buildNav({ can: allow, role: 'ADMIN' })).team
-  assert.equal(paths(admin).indexOf('/admin/timesheets'), 3)
-  const item = admin.items[3]
-  assert.equal(item.title, 'common.hours')
-  assert.equal(item.icon, 'Timer')
-  const noTs = buildNav({ can: p => p !== 'timesheet.view', role: 'ADMIN' }).flatMap(paths)
-  assert.ok(!noTs.includes('/admin/timesheets'), '没有 timesheet.view 不显示')
-  const layout = readFileSync(new URL('../../src/views/admin/AdminLayout.vue', import.meta.url), 'utf8')
-  assert.match(layout, /const NAV_ICONS = \{[^}]*\bTimer\b/, 'Timer 图标已注册')
 })
 
-test('没有 team.view 的工程师: 团队组只有能力矩阵(0.6.4), 落地页仍是我的今日', () => {
-  const engineerPerms = new Set(['projects', 'project.view', 'knowledge', 'idea.view', 'asset.view'])
-  const groups = buildNav({ can: p => engineerPerms.has(p), role: 'FDE_ENGINEER' })
-  const keys = groups.map(g => g.key)
-  // 0.6.4 能力矩阵人人可见: 团队组只剩这一项(成员 / 周 OKR / 工时仍按权限)
-  assert.deepEqual(paths(byKey(groups).team), ['/admin/team/skills'])
-  assert.ok(!keys.includes('config'), '没有设置类权限时设置组整组不出现')
-  assert.deepEqual(paths(byKey(groups).today), ['/admin/workbench'])
-  assert.ok(paths(byKey(groups).delivery).includes('/admin/tasks'), '工程师兜底能看到任务')
-  assert.deepEqual(paths(byKey(groups).experience), ['/admin/ideas', '/admin/experience', '/admin/conversations'])
+test('可见性: 周 OKR 只给 ADMIN 且 okr 模块开着; 没有设置类权限时设置组整组不出现; 工程师兜底能看到功能', () => {
+  const mgr = buildNav({ can: allow, role: 'MANAGER' }).flatMap(paths)
+  assert.ok(!mgr.includes('/admin/okr'))
+  const noOkr = buildNav({ can: allow, role: 'ADMIN', moduleEnabled: m => m !== 'okr' }).flatMap(paths)
+  assert.ok(!noOkr.includes('/admin/okr'))
+  const engineerPerms = new Set(['projects', 'project.view', 'knowledge', 'idea.view'])
+  const eng = byKey(buildNav({ can: p => engineerPerms.has(p), role: 'FDE_ENGINEER' }))
+  assert.deepEqual(Object.keys(eng), ['today', 'delivery'])
+  assert.deepEqual(paths(eng.delivery), ['/admin/ideas', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/knowledge', '/admin/onboarding'])
+  const bare = byKey(buildNav({ can: () => false, role: 'FDE_ENGINEER' }))
+  assert.deepEqual(paths(bare.delivery), ['/admin/tasks', '/admin/onboarding'])
 })
 
-test('组长(team.view)看到团队组成员/能力矩阵, 不出现周 OKR; 负载 / 承诺 vs 交付已下线', () => {
-  const lead = byKey(buildNav({ can: p => p === 'team.view', role: 'TEAM_LEAD' }))
-  assert.deepEqual(paths(lead.team), ['/admin/team/members', '/admin/team/skills'])
-  const admin = buildNav({ can: allow, role: 'ADMIN' }).flatMap(paths)
-  assert.ok(!admin.includes('/admin/team/load') && !admin.includes('/admin/team/promise'))
-  assert.equal(activeMenuPath('/admin/team/promise'), '/admin/team/promise', '不再特判高亮到负载')
-  assert.equal(activeMenuPath('/admin/team/members/36'), '/admin/team/members')
-})
-
-test('OKR 模块关掉时团队组不出现周 OKR', () => {
-  const g = byKey(buildNav({ can: allow, role: 'ADMIN', moduleEnabled: m => m !== 'okr' }))
-  assert.ok(!paths(g.team).includes('/admin/okr'))
-})
-
-test('默认展开所有分组; 详情/子页高亮所属菜单, 资产库高亮经验库', () => {
-  assert.deepEqual(DEFAULT_OPENEDS, Object.values(NAV_GROUPS))
-  assert.equal(activeMenuPath('/admin/assets'), '/admin/experience')
-  assert.equal(activeMenuPath('/admin/assets/some-slug'), '/admin/experience')
-  assert.equal(activeMenuPath('/admin/conversations/12'), '/admin/conversations')
+test('默认展开两个分组; 详情 / 子页高亮所属菜单; 下线页不高亮任何菜单项', () => {
+  assert.deepEqual(NAV_GROUPS, { delivery: 'biz', config: 'base-config' })
+  assert.deepEqual(DEFAULT_OPENEDS, ['biz', 'base-config'])
   assert.equal(activeMenuPath('/admin/projects/3'), '/admin/projects')
+  assert.equal(activeMenuPath('/admin/projects/3/summary'), '/admin/projects')
+  assert.equal(activeMenuPath('/admin/requirement-docs/12'), '/admin/requirement-docs')
   assert.equal(activeMenuPath('/admin/okr/team'), '/admin/okr')
-  assert.equal(activeMenuPath('/admin/timesheets'), '/admin/timesheets')
-  assert.equal(activeMenuPath('/admin/timesheets/12'), '/admin/timesheets')
+  assert.equal(activeMenuPath('/admin/okr/person/3'), '/admin/okr')
+  assert.equal(activeMenuPath('/admin/knowledge/5'), '/admin/knowledge')
+  for (const p of ['/admin/timesheets', '/admin/notifications', '/admin/skills', '/admin/dispatch']) assert.equal(activeMenuPath(p), p)
+  const menuPaths = new Set(buildNav({ can: allow, role: 'ADMIN' }).flatMap(paths))
+  assert.ok(!menuPaths.has(activeMenuPath('/admin/assets/some-slug')), '资产详情不再高亮经验库')
 })
 
-test('AdminLayout: 桌面与手机菜单都从 navGroups 渲染, 保留默认展开与 unique-opened=false, 不再硬编码工时菜单', () => {
-  const layout = parse(readFileSync(new URL('../../src/views/admin/AdminLayout.vue', import.meta.url), 'utf8')).descriptor
+test('AdminLayout: 桌面与手机抽屉都从 navGroups 渲染; 不硬编码下线菜单; 铃铛保留, 「查看全部」去完整通知列表', () => {
+  const src = read('views/admin/AdminLayout.vue')
+  const layout = parse(src).descriptor
   const tpl = layout.template.content
   assert.equal((tpl.match(/v-for="g in navGroups"/g) || []).length, 2, '桌面侧栏 + 手机抽屉')
   assert.equal((tpl.match(/:unique-opened="false"/g) || []).length, 2)
   assert.equal((tpl.match(/:default-openeds="DEFAULT_OPENEDS"/g) || []).length, 2)
-  assert.doesNotMatch(tpl, /index="\/admin\/timesheets"/)
+  for (const p of RETIRED_PATHS) assert.ok(!tpl.includes(`index="${p}"`), p)
+  assert.match(tpl, /<Bell \/>/, '顶栏铃铛还在')
   assert.match(layout.scriptSetup.content, /buildNav\(\{ can, moduleEnabled, role: user\.value\?\.role \}\)/)
+  assert.match(layout.scriptSetup.content, /router\.push\(NOTIFICATIONS_FULL_LIST\)/)
+  assert.deepEqual(NOTIFICATIONS_FULL_LIST, { path: '/admin/notifications', query: { legacy: '1' } })
+  assert.doesNotMatch(src, /\b(Timer|Collection|ChatLineSquare)\b/, '下线菜单的图标不再引入')
 })
 
-test('精简第二轮: 项目 OKR / 每日总结 / 决策记录 / 负载 不再出现; 路由和页面文件都删了, 图标不再注册', async () => {
-  const { existsSync } = await import('node:fs')
-  for (const role of ['ADMIN', 'MANAGER', 'FDE_ENGINEER', 'TEAM_LEAD']) {
-    const all = buildNav({ can: allow, role }).flatMap(paths)
-    for (const p of ['/admin/okr/projects', '/admin/okr/daily', '/admin/okr/decisions', '/admin/team/load', '/admin/team/promise']) {
-      assert.ok(!all.includes(p), `${role} ${p}`)
-    }
+test('下线模块直连: 路由保留, 落 RetiredModule 提示页「已并入 XX」, 不 404; 旧页面文件不删; ?legacy=1 才开旧页面', () => {
+  const router = read('router/index.js')
+  const route = p => router.split('\n').find(l => l.includes(`{ path: '${p}',`)) + router.split(`{ path: '${p}',`)[1]?.split('\n')[1]
+  const cases = { assets: 'assets', 'assets/:slug': 'assets', skills: 'skills', dispatch: 'dispatch', notifications: 'notifications' }
+  for (const [p, key] of Object.entries(cases)) {
+    const r = route(p)
+    assert.match(r, /retired\/RetiredModule\.vue/, `${p} 落提示页`)
+    assert.match(r, new RegExp(`retired: '${key}'`), p)
+    assert.ok(router.indexOf(`{ path: '${p}',`) < router.indexOf("path: ':pathMatch(.*)*'"), `${p} 在兜底前`)
   }
-  // 子页高亮: 只剩通用前缀(/admin/okr/team、/admin/okr/person/3 → 周 OKR)
-  assert.equal(activeMenuPath('/admin/okr/person/3'), '/admin/okr')
-  assert.equal(activeMenuPath('/admin/okr/history'), '/admin/okr')
-  const nav = readFileSync(new URL('../../src/views/admin/navMenu.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(nav.slice(nav.indexOf('export function activeMenuPath')), /okr\/projects|okr\/daily|okr\/decisions|team\/promise|team\/load/)
-  const router = readFileSync(new URL('../../src/router/index.js', import.meta.url), 'utf8')
+  for (const [p, file] of [['assets', 'Assets.vue'], ['assets/:slug', 'AssetDetail.vue'], ['skills', 'Skills.vue'], ['notifications', 'Notifications.vue']]) {
+    assert.match(route(p), new RegExp(`legacy: \\(\\) => import\\('@/views/admin/${file.replace('.', '\\.')}'\\)`), p)
+    assert.ok(existsSync(new URL(`../../src/views/admin/${file}`, import.meta.url)), `${file} 保留`)
+  }
+  assert.match(router, /from\.query\?\.legacy === '1' && from\.meta\?\.retired && to\.meta\?\.retired === from\.meta\.retired/, '旧页面里的站内跳转带上 legacy')
+  // 工时: 不走提示页, 路由照旧直达
+  assert.match(router, /path: 'timesheets', name: 'AdminTimesheets', component: \(\) => import\('@\/views\/admin\/Timesheets\.vue'\)/)
+  // 想法 / 创意中心保留(导航最终形态里有)
+  assert.match(router, /path: 'ideas', name: 'AdminIdeas', component: \(\) => import\('@\/views\/admin\/Ideas\.vue'\)/)
+
+  assert.deepEqual(Object.keys(RETIRED_MODULES).sort(), ['assets', 'dispatch', 'notifications', 'skills'])
+  assert.equal(RETIRED_MODULES.assets.to, '/admin/knowledge')
+  assert.equal(RETIRED_MODULES.dispatch.to, '/admin/tasks')
+  assert.equal(RETIRED_MODULES.dispatch.legacy, false, '派工没有旧页面')
+  assert.equal(RETIRED_MODULES.notifications.to, null, '通知去处是铃铛, 不是一个页面')
+  assert.ok(wantsLegacy({ legacy: '1' }) && !wantsLegacy({}) && !wantsLegacy({ legacy: 'true' }))
+  const zh = load('zh-CN.json').retired
+  const en = load('en.json').retired
+  for (const k of Object.keys(zh)) assert.ok(en[k], `en 缺 retired.${k}`)
+  assert.equal(zh.title, '「{name}」已并入{into}')
+})
+
+test('下线入口: 项目规划的「机器人」「派工」、重新派工、项目详情资产栏、功能详情的资产推荐、经验页资产切换都摘掉; 工时页只看历史', () => {
+  assert.deepEqual(HIDDEN_ENTRIES, { dispatch: true, assets: true })
+  const rv = read('components/admin/roadmap/RoadmapView.vue')
+  assert.match(rv, /<el-badge v-if="!HIDDEN_ENTRIES\.dispatch"[^>]*>\s*<el-button[^>]*robotsVisible = true/)
+  assert.match(rv, /<el-button v-if="canEdit && !HIDDEN_ENTRIES\.dispatch"[^>]*dispatchVisible = true/)
+  assert.match(read('components/admin/roadmap/RoadmapSidebar.vue'), /v-if="!HIDDEN_ENTRIES\.dispatch && \['FAILED', 'CANCELLED'\]/)
+  assert.match(read('views/admin/AdminProjectDetail.vue'), /can\('asset\.view'\) && !HIDDEN_ENTRIES\.assets \? \[\{ name: 'assets'/)
+  assert.match(read('components/admin/TaskDetailDialog.vue'), /v-if="!HIDDEN_ENTRIES\.assets && task\.suggestedAssets\?\.length"/)
+  assert.match(read('components/devlog/ExperienceTabs.vue'), /v-if="can\('asset\.view'\) && !HIDDEN_ENTRIES\.assets"/)
+  const ts = read('views/admin/Timesheets.vue')
+  assert.match(ts, /data-test="timesheets-legacy"/)
+  assert.match(ts, /v-if="can\('timesheet\.create'\) && !TIMESHEETS_READONLY"/)
+  assert.match(ts, /const TIMESHEETS_READONLY = true/)
+  // 功能详情仍能改实际工时(写 actualHours)
+  const td = read('components/admin/TaskDetailDialog.vue')
+  assert.match(td, /data-test="detail-actual-hours"/)
+  assert.match(td, /fde\.tasks\.update\(task\.value\.id, \{ actualHours: next \}\)/)
+})
+
+test('精简第二轮下线的页面仍是删掉的(项目 OKR / 每日总结 / 决策记录 / 负载 / 承诺 vs 交付)', () => {
+  const router = read('router/index.js')
   for (const p of ['okr/projects', 'okr/daily', 'okr/decisions', 'team/load', 'team/promise']) {
     assert.ok(!router.includes(`path: '${p}'`), `路由 ${p} 已删`)
   }
-  for (const f of ['views/okr/ProjectOkr.vue', 'views/okr/DailySummary.vue', 'views/okr/OkrDecisions.vue', 'components/okr/OkrDecisionDialog.vue',
-    'views/admin/team/TeamLoad.vue', 'views/admin/team/TeamPromise.vue', 'components/okr/OkrRiskPanel.vue']) {
+  for (const f of ['views/okr/ProjectOkr.vue', 'views/okr/DailySummary.vue', 'views/okr/OkrDecisions.vue', 'views/admin/team/TeamLoad.vue', 'views/admin/team/TeamPromise.vue']) {
     assert.ok(!existsSync(new URL(`../../src/${f}`, import.meta.url)), `${f} 已删`)
-  }
-  for (const f of ['components/okr/OkrRiskBars.vue', 'components/okr/OkrExportMenu.vue', 'components/okr/OkrWeekBar.vue', 'views/okr/okrUtils.js']) {
-    assert.ok(existsSync(new URL(`../../src/${f}`, import.meta.url)), `${f} 保留`)
-  }
-  const layout = readFileSync(new URL('../../src/views/admin/AdminLayout.vue', import.meta.url), 'utf8')
-  assert.doesNotMatch(layout, /\b(TrendCharts|Flag|Notebook|Stamp)\b/, '下线菜单的图标不再引入')
-  assert.doesNotMatch(layout, /team\/load|team\/promise/)
-})
-
-test('0.6.4 能力矩阵对所有登录角色都显示, 不再要 team.view', () => {
-  for (const role of ['FDE_ENGINEER', 'MANAGER', 'TEAM_LEAD', 'ADMIN']) {
-    const all = buildNav({ can: () => false, role }).flatMap(paths)
-    assert.ok(all.includes('/admin/team/skills'), role)
   }
 })

@@ -17,7 +17,7 @@
         :unique-opened="false"
         class="menu"
       >
-        <!-- 0.5.0 导航五组(今日/团队/交付/经验/设置): 菜单数据单一来源 navMenu.js, 手机抽屉同一份 -->
+        <!-- 0.7.0 P2-b 导航最终形态(我的工作台 / 项目交付 / 设置): 菜单数据单一来源 navMenu.js, 手机抽屉同一份 -->
         <template v-for="g in navGroups" :key="g.key">
           <template v-if="!g.index">
             <el-menu-item v-for="it in g.items" :key="it.path" :index="it.path">
@@ -37,7 +37,7 @@
             </el-menu-item>
           </el-sub-menu>
         </template>
-        <!-- AI 助手入口在右上角(.header-right), 不占侧栏; 工时 0.5.2 起回到团队组末尾(navMenu.js) -->
+        <!-- AI 助手入口在右上角(.header-right), 不占侧栏; 工时 0.7.0 P2-b 起不进菜单(功能详情填实际工时) -->
       </el-menu>
     </el-aside>
     <!-- sidebar 为 fixed 脱离文档流, content-wrap 用 margin-left 让位 -->
@@ -182,9 +182,11 @@
 import { $t } from '@/i18n'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick, Collection, ChatLineSquare, Timer } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick } from '@element-plus/icons-vue'
+// 0.7.0 P2-b 铃铛「查看全部」去完整通知列表(通知菜单已摘, 直连 /admin/notifications 是「已并入顶栏铃铛」提示页)
+import { NOTIFICATIONS_FULL_LIST } from './retired/retiredModules.js'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS } from './navMenu.js'
-const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Collection, ChatLineSquare, Timer }
+const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim }
 import { fde } from '@/api/index.js'
 import LangSwitch from '@/components/common/LangSwitch.vue'
 import { can as permCan, refreshMyPermissions, clearMyPermissions } from '@/api/permissions.js'
@@ -359,7 +361,7 @@ function handleNotif(n) {
 
 function goNotif() {
   notifVisible.value = false
-  router.push('/admin/notifications')
+  router.push(NOTIFICATIONS_FULL_LIST)
 }
 
 function relativeTime(iso) {

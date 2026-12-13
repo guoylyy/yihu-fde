@@ -1278,6 +1278,7 @@ import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
 import { fde, formatDate } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
+import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'
 // 非首屏 Tab 的组件按需加载(进展含图表库), 打开对应 Tab 时才下载
 const ProgressDashboard = defineAsyncComponent(() => import('@/components/admin/ProgressDashboard.vue'))   // v2.0.5(#406-409)
 const ProjectAssetsPanel = defineAsyncComponent(() => import('@/components/admin/assets/ProjectAssetsPanel.vue'))
@@ -1319,7 +1320,8 @@ const pdNavItems = computed(() => [
   { name: 'progress', label: $t('projectDetail.progress_stats'), icon: TrendCharts },
   { name: 'repositories', label: $t('projectDetail.code_repositories_2'), icon: FolderOpened, count: project.value?.repositories?.length || 0 },
   { name: 'knowledge', label: $t('common.knowledge_base'), icon: Collection, count: kb.list.length },
-  ...(can('asset.view') ? [{ name: 'assets', label: $t('common.assets'), icon: Files }] : []),
+  // 0.7.0 P2-b 资产下线: 栏目入口摘掉(?tab=assets 直达仍能看历史)
+  ...(can('asset.view') && !HIDDEN_ENTRIES.assets ? [{ name: 'assets', label: $t('common.assets'), icon: Files }] : []),
 ])
 // 全局侧栏收缩时画布宽度变了, 让路径图重新 fit
 function onGlobalSidebarToggle() { nextTick(() => setTimeout(() => roadmapRef.value?.refit?.(), 200)) }

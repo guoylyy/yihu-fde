@@ -85,7 +85,7 @@ const routes = [
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
       { path: 'engineer-profiles', name: 'AdminEngineerProfiles', component: () => import('@/views/admin/EngineerProfiles.vue'),
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
-      // 0.5.0 工时降级成任务字段: 菜单已摘, 路由保留(旧链接不 404), 页内提示只剩历史记录
+      // 工时降级成功能字段(0.5.0 起; 0.7.0 P2-b 菜单再次摘掉): 路由保留可直达, 页顶提示「工时已并入功能, 此处仅查看历史」
       { path: 'timesheets', name: 'AdminTimesheets', component: () => import('@/views/admin/Timesheets.vue'),
         meta: { requiredPerm: 'timesheet.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 交付物模块已下线, 旧入口跳项目列表
@@ -97,10 +97,11 @@ const routes = [
       { path: 'ideas', name: 'AdminIdeas', component: () => import('@/views/admin/Ideas.vue'),
         meta: { requiredPerm: 'idea.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // v2.7(#1140): 项目资产库
-      { path: 'assets', name: 'AdminAssets', component: () => import('@/views/admin/Assets.vue'),
-        meta: { requiredPerm: 'asset.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
-      { path: 'assets/:slug', name: 'AdminAssetDetail', component: () => import('@/views/admin/AssetDetail.vue'),
-        meta: { requiredPerm: 'asset.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.7.0 P2-b 资产下线(入口隐藏, 接口与数据保留): 直连落「已并入知识库」提示页, ?legacy=1 打开旧页面看历史
+      { path: 'assets', name: 'AdminAssets', component: () => import('@/views/admin/retired/RetiredModule.vue'),
+        meta: { requiredPerm: 'asset.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'], retired: 'assets', legacy: () => import('@/views/admin/Assets.vue') } },
+      { path: 'assets/:slug', name: 'AdminAssetDetail', component: () => import('@/views/admin/retired/RetiredModule.vue'),
+        meta: { requiredPerm: 'asset.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'], retired: 'assets', legacy: () => import('@/views/admin/AssetDetail.vue') } },
       { path: 'knowledge/edit/:id', name: 'AdminKnowledgeEdit', component: () => import('@/views/admin/KnowledgeEdit.vue'),
         meta: { requiredPerm: 'knowledge.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 知识库博客化: 独立阅读页(旧 ?open=<id> 在列表页自动跳转到这里)
@@ -110,8 +111,11 @@ const routes = [
         meta: { requiredPerm: 'audit.list', requiredRoles: ['ADMIN'] } },
       { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/Users.vue'),
         meta: { requiredPerm: 'user.view', requiredRoles: ['ADMIN'] } },
-      { path: 'skills', name: 'AdminSkills', component: () => import('@/views/admin/Skills.vue'),
-        meta: { requiredPerm: 'skill.manage', requiredRoles: ['ADMIN', 'MANAGER'] } },
+      // 0.7.0 P2-b 技能下线: 直连落「已并入知识库」提示页, ?legacy=1 打开旧页面
+      { path: 'skills', name: 'AdminSkills', component: () => import('@/views/admin/retired/RetiredModule.vue'),
+        meta: { requiredPerm: 'skill.manage', requiredRoles: ['ADMIN', 'MANAGER'], retired: 'skills', legacy: () => import('@/views/admin/Skills.vue') } },
+      // 0.7.0 P2-b 派工下线: 原先没有独立页(入口是项目规划里的「派工」「机器人」按钮, 已摘), 留个地址落提示页「已并入功能」
+      { path: 'dispatch', name: 'AdminDispatchRetired', component: () => import('@/views/admin/retired/RetiredModule.vue'), meta: { retired: 'dispatch' } },
       { path: 'profile', name: 'AdminProfile', component: () => import('@/views/admin/Profile.vue'),
         meta: { requiredPerm: 'me.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // Agent 协作: 员工注册自己的 Agent(专属 Key), 所有内部角色可用; ADMIN 页内可切全员目录
@@ -130,8 +134,9 @@ const routes = [
         meta: { requiredPerm: 'system.manage', requiredRoles: ['ADMIN'] } },
       // 大模型配置已并入系统设置
       { path: 'llm-configs', redirect: { path: '/admin/settings', query: { tab: 'llm' } } },
-      { path: 'notifications', name: 'AdminNotifications', component: () => import('@/views/admin/Notifications.vue'),
-        meta: { requiredPerm: 'me.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.7.0 P2-b 通知菜单下线, 顶栏铃铛保留: 直连落「已并入顶栏铃铛」提示页; 铃铛「查看全部」带 ?legacy=1 打开完整列表
+      { path: 'notifications', name: 'AdminNotifications', component: () => import('@/views/admin/retired/RetiredModule.vue'),
+        meta: { requiredPerm: 'me.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'], retired: 'notifications', legacy: () => import('@/views/admin/Notifications.vue') } },
       // 基础配置 · 角色权限配置（仅 ADMIN, 与后端 rolePermission.manage 一致）
       { path: 'role-permissions', name: 'AdminRolePermissions', component: () => import('@/views/admin/RolePermissions.vue'),
         meta: { requiredPerm: 'rolePermission.manage', requiredRoles: ['ADMIN'] } },
@@ -167,6 +172,10 @@ const router = createRouter({
 import { resolveGuard, shouldRedirectToLogin } from './guards.js'
 import { can } from '@/api/permissions.js'
 router.beforeEach((to, from, next) => {
+  // 0.7.0 P2-b 下线模块的旧页面(?legacy=1)里点链接去同一模块的别的页(资产列表 → 资产详情), 带上 legacy, 不被弹回提示页
+  if (from.query?.legacy === '1' && from.meta?.retired && to.meta?.retired === from.meta.retired && to.query?.legacy !== '1') {
+    return next({ path: to.path, query: { ...to.query, legacy: '1' }, hash: to.hash })
+  }
   // 没有公开前台: 除了后台和使用文档, 其余地址一律进后台登录
   if (shouldRedirectToLogin(to.path, false)) {
     return next({ path: '/admin/login' })

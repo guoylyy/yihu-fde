@@ -1,12 +1,12 @@
 <template>
   <div class="timesheets-page">
-    <!-- 0.5.0 工时降级: 菜单已摘, 页面与接口保留给历史数据 -->
+    <!-- 工时降级(0.5.0; 0.7.0 P2-b 菜单再摘): 页面与接口保留, 只看历史; 新工时在功能详情里填「实际工时」 -->
     <el-alert type="info" :closable="false" show-icon class="legacy-banner" data-test="timesheets-legacy"
       :title="$t('timesheets.legacy_banner')" />
     <div class="page-header">
       <h2 class="page-title">{{ $t('common.hours') }}</h2>
       <p class="hint">{{ $t('timesheets.entries_hours_matching_filters', { p0: pagination.total, p1: totalHours }) }}</p>
-      <el-button v-if="can('timesheet.create')" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>{{ $t('timesheets.log_hours') }}</el-button>
+      <el-button v-if="can('timesheet.create') && !TIMESHEETS_READONLY" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>{{ $t('timesheets.log_hours') }}</el-button>
       <el-button type="success" @click="exportExcel"><el-icon><Download /></el-icon>{{ $t('timesheets.export_monthly_report') }}</el-button>
       <!-- v2.1.7(#495): 报工任务关联覆盖率观察(审批人/管理员) -->
       <el-button v-if="can('timesheet.approve')" @click="openCoverage">{{ $t('timesheets.link_coverage') }}</el-button>
@@ -250,6 +250,8 @@ import { Plus, Download, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fde, formatDate } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
+// 0.7.0 P2-b 工时并入功能: 这里只看历史, 不再从这里报新工时(接口保留)
+const TIMESHEETS_READONLY = true
 
 const route = useRoute()
 

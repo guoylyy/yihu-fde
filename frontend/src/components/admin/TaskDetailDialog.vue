@@ -71,7 +71,7 @@
             </el-col>
           </el-row>
           <!-- v2.7(#1140): 可复用资产 —— 开工前先看看我们是不是已经做过 -->
-          <div v-if="task.suggestedAssets?.length" class="asset-suggest">
+          <div v-if="!HIDDEN_ENTRIES.assets && task.suggestedAssets?.length" class="asset-suggest">
             <div class="info-label">{{ $t('taskDetailDialog.assets_that_might_help') }}</div>
             <div v-for="a in task.suggestedAssets" :key="a.id" class="asset-sug-row">
               <el-tag size="small" effect="plain" :type="a.maturity >= 'L2' ? 'success' : 'info'">{{ a.maturity }}</el-tag>
@@ -180,6 +180,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { fde } from '@/api/index.js'
+import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 资产下线: 不再推「可能用得上的资产」
 import { can } from '@/api/permissions.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
 
