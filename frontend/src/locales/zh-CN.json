@@ -2802,7 +2802,8 @@
     "conversations": "会话",
     "settings": "设置",
     "requirement_docs": "需求文档",
-    "functions": "功能"
+    "functions": "功能",
+    "delivery_views": "交付视图"
   },
   "today": {
     "okr_week": "本周 OKR",
@@ -3158,6 +3159,78 @@
     "select_tip_mobile": "提示：长按选中文字后点「评论」，或点标题旁的 💬 评论整节。",
     "comments_open_title": "{n} 条未解决",
     "send_shortcut": "Ctrl/⌘+Enter 发送"
+  },
+  "delivery": {
+    "title": "交付视图",
+    "subtitle": "这个项目这个月交付了哪些@:{'term.feature'}：完成只按交付流水算，不按完成时间回算。",
+    "tab": {
+      "today": "今日",
+      "week": "本周",
+      "month": "本月"
+    },
+    "back": {
+      "today": "回到今天",
+      "week": "回到本周",
+      "month": "回到本月"
+    },
+    "prev": "上一段",
+    "next": "下一段",
+    "all_projects": "全部项目",
+    "export": "导出清单",
+    "export_csv": "CSV（Excel 直接打开）",
+    "export_md": "Markdown",
+    "exported": "已导出 {name}（{n} 行）",
+    "export_failed": "导出失败：{msg}",
+    "load_failed": "加载失败：{msg}",
+    "today": {
+      "completed": "今日完成",
+      "inProgress": "进行中",
+      "blocked": "阻塞",
+      "empty_completed": "这一天没有完成的@:{'term.feature'}",
+      "empty_inProgress": "没有进行中的@:{'term.feature'}",
+      "empty_blocked": "没有阻塞，挺好"
+    },
+    "stat": {
+      "completed": "完成",
+      "planned": "计划",
+      "planned_done": "计划内完成",
+      "rate": "完成率",
+      "delayed": "延期"
+    },
+    "by_assignee": "按负责人",
+    "by_doc": "按@:{'term.reqdoc'}",
+    "unfinished": "计划未完成",
+    "no_unfinished": "计划内的@:{'term.features'}都完成了",
+    "completed_list": "完成清单",
+    "no_completed_week": "这周还没有完成的@:{'term.feature'}",
+    "no_completed_month": "这个月还没有完成的@:{'term.feature'}",
+    "no_month_items": "这个月没有计划或完成的@:{'term.feature'}",
+    "delayed": "延期",
+    "no_delayed": "没有延期",
+    "delay": {
+      "LATE": "晚交 {n} 天",
+      "OVERDUE": "逾期 {n} 天"
+    },
+    "reason": {
+      "BLOCKED": "阻塞",
+      "IN_PROGRESS": "进行中",
+      "REWORK": "返工",
+      "NOT_STARTED": "未开始"
+    },
+    "overdue": "已过截止日",
+    "due": "截止 {d}",
+    "no_doc": "未关联@:{'term.reqdoc'}",
+    "unassigned": "未指派",
+    "basis_completed": "完成 = 交付流水里「完成」事件落在该区间的@:{'term.features'}（同一@:{'term.feature'}只算一次），不按完成时间字段回算。",
+    "basis_planned": "计划 = 截止日落在该区间，或粗排档（本周 / 下周 / 本月，相对当前）落在该区间。",
+    "ms_retired_go": "去@:{'term.reqdoc'}",
+    "pd_tab": "交付",
+    "pd_reqdocs": "@:{'term.reqdoc'}",
+    "pd_reqdocs_new": "新建@:{'term.reqdoc'}",
+    "pd_reqdocs_all": "在列表页打开",
+    "pd_reqdocs_empty": "本项目还没有@:{'term.reqdoc'}",
+    "pd_reqdocs_legacy_hint": "「历史」文档由迁移前的旧数据自动生成，只读。",
+    "pd_reqdocs_fn": "{done}/{total} 个@:{'term.feature'}"
   },
   "term": {
     "feature": "功能",

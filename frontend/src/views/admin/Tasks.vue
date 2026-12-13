@@ -126,6 +126,7 @@
               <div class="head-left">
                 <el-tag :type="priorityType(t.priority)" size="small" effect="dark">{{ priorityLabel(t.priority) }}</el-tag>
                 <span class="task-no">#{{ t.id }}</span>
+                        <el-tag v-if="t.status === 'BLOCKED'" type="danger" size="small" effect="light" data-test="card-blocked">{{ taskStatusLabel('BLOCKED') }}</el-tag>
               </div>
               <!-- 1.2.7: 带上项目名, 只看编号会疑惑 -->
               <span class="task-project" :title="`${t.project?.code || ''} ${t.project?.name || ''}`">{{ t.project?.name || t.project?.code }}</span>
@@ -306,7 +307,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { taskStatusLabel } from '@/utils/labels.js'
+import { taskStatusLabel, boardLaneOf } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -349,7 +350,7 @@ const myCount = computed(() => list.value.filter(t => t.assigneeId && String(t.a
 const currentUserId = ref(null)
 const groups = computed(() => {
   const g = {}
-  for (const c of columns) g[c.status] = list.value.filter(t => t.status === c.status)
+  for (const c of columns) g[c.status] = list.value.filter(t => boardLaneOf(t.status) === c.status)
   return g
 })
 

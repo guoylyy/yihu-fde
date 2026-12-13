@@ -9,17 +9,17 @@ const allow = () => true
 const paths = (g) => g.items.map(i => i.path)
 const byKey = (groups) => Object.fromEntries(groups.map(g => [g.key, g]))
 
-test('ADMIN 看到五组, 团队 4 项(工时最后)、交付 6 项(0.7.0 +需求文档; 精简第二轮去掉项目 OKR / 每日总结 / 决策记录)、经验 3 项(创意中心排第一)', () => {
+test('ADMIN 看到五组, 团队 4 项(工时最后)、交付 7 项(0.7.0 +需求文档 / +交付视图; 精简第二轮去掉项目 OKR / 每日总结 / 决策记录)、经验 3 项(创意中心排第一)', () => {
   const groups = buildNav({ can: allow, role: 'ADMIN' })
   assert.deepEqual(groups.map(g => g.key), ['today', 'team', 'delivery', 'experience', 'config'])
   const g = byKey(groups)
   assert.deepEqual(paths(g.today), ['/admin/workbench'])
   assert.equal(g.today.index, null, '今日是一级菜单项, 不是分组')
   assert.deepEqual(paths(g.team), ['/admin/team/members', '/admin/okr', '/admin/team/skills', '/admin/timesheets'])
-  assert.deepEqual(paths(g.delivery), ['/admin/projects', '/admin/requirement-docs', '/admin/tasks', '/admin/customers', '/admin/knowledge', '/admin/onboarding'])
+  assert.deepEqual(paths(g.delivery), ['/admin/projects', '/admin/requirement-docs', '/admin/tasks', '/admin/delivery', '/admin/customers', '/admin/knowledge', '/admin/onboarding'])
   assert.deepEqual(paths(g.experience), ['/admin/ideas', '/admin/experience', '/admin/conversations'])
   const second = ['team', 'delivery', 'experience'].reduce((n, k) => n + g[k].items.length, 0)
-  assert.equal(second, 13, `业务二级菜单 13 项(精简第二轮 -4: 负载 / 项目 OKR / 每日总结 / 决策记录; 0.7.0 +1 需求文档), 实际 ${second}`)
+  assert.equal(second, 14, `业务二级菜单 14 项(精简第二轮 -4: 负载 / 项目 OKR / 每日总结 / 决策记录; 0.7.0 +1 需求文档 +1 交付视图), 实际 ${second}`)
 })
 
 test('0.5.2 工时放回团队组, 排最后(成员/周 OKR/能力矩阵/工时), 按 timesheet.view 显示', () => {

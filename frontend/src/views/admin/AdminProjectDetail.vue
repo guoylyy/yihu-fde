@@ -77,7 +77,7 @@
               <el-progress :percentage="project.progress || 0" :stroke-width="8" :status="progressStatus" :show-text="false" />
             </div>
             <div class="pd-stats">
-              <div class="pd-stat" data-test="pd-stat-reqdocs" @click="goReqDocs()"><div class="pd-stat-num">{{ reqDocCount ?? '—' }}</div><div class="pd-stat-label">{{ $t('nav.requirement_docs') }}</div></div>
+              <div class="pd-stat" data-test="pd-stat-reqdocs" @click="activeTab = 'reqdocs'"><div class="pd-stat-num">{{ reqDocCount ?? '—' }}</div><div class="pd-stat-label">{{ $t('nav.requirement_docs') }}</div></div>
               <div class="pd-stat" @click="activeTab = 'board'"><div class="pd-stat-num">{{ taskDone }}/{{ activeTasks.length }}</div><div class="pd-stat-label">{{ $t('projectDetail.task_completed') }}</div></div>
                 <div class="pd-stat" @click="activeTab = 'records'"><div class="pd-stat-num">{{ rec.total }}</div><div class="pd-stat-label">{{ $t('projectDetail.meeting_records') }}</div></div>
             </div>
@@ -141,7 +141,7 @@
             <RoadmapView
               ref="roadmapRef" :project-id="pid()" :can-edit="can('task.edit')" :can-change-status="can('task.changeStatus')" :can-ai="can('task.create')"
               :initial-milestone-id="String(route.query.milestone || '')"
-              @open-task="id => openTaskDetail({ id })" @create-task="openTaskFromRoadmap" @edit-milestone="openMilestone" @create-milestone="goNewReqDoc"
+              @open-task="id => openTaskDetail({ id })" @create-task="openTaskFromRoadmap" @edit-milestone="activeTab = 'reqdocs'" @create-milestone="goNewReqDoc"
               @go-board="goBoardFromRoadmap" @change-status="quickChange"
             />
           </el-tab-pane>
@@ -226,108 +226,49 @@
           </el-tab-pane>
 
 
-          <!-- ---- 里程碑 ---- -->
+          <!-- ---- 0.7.0 P1-c 需求文档(左栏原「里程碑」位置): 本项目全部文档 + 新建入口 ---- -->
+          <el-tab-pane name="reqdocs">
+            <div class="pd-rd" data-test="pd-reqdocs">
+              <div class="section-head">
+                <span class="pd-rd-title">{{ $t('delivery.pd_reqdocs') }} <b class="pd-rd-count">{{ reqDocList.length }}</b></span>
+                <div class="pd-rd-ops">
+                  <el-button size="small" :icon="Refresh" @click="loadReqDocCount">{{ $t('common.refresh') }}</el-button>
+                  <el-button size="small" @click="goReqDocs">{{ $t('delivery.pd_reqdocs_all') }}</el-button>
+                  <el-button v-if="can('task.create')" size="small" type="primary" :icon="Plus" data-test="pd-reqdocs-new" @click="goNewReqDoc">{{ $t('delivery.pd_reqdocs_new') }}</el-button>
+                </div>
+              </div>
+              <ul v-if="reqDocList.length" class="pd-rd-list">
+                <li v-for="d in reqDocList" :key="d.id" class="pd-rd-item">
+                  <router-link :to="`/admin/requirement-docs/${d.id}`" class="pd-rd-link" data-test="pd-reqdoc-item">
+                    <span class="pd-rd-no">{{ d.docNo }}</span>
+                    <span class="pd-rd-name">{{ d.title }}</span>
+                    <el-tag size="small" :type="rdStatusTag(d.status)" effect="light">{{ $t(rdStatusKey(d.status)) }}</el-tag>
+                  </router-link>
+                  <div class="pd-rd-meta">
+                    <span>v{{ d.version }}</span>
+                    <span>{{ $t('delivery.pd_reqdocs_fn', { done: d.doneCount || 0, total: d.functionCount || 0 }) }}</span>
+                    <span>{{ formatDate(d.updatedAt) }}</span>
+                  </div>
+                  <el-progress v-if="d.functionCount" :percentage="Math.round((d.doneCount || 0) / d.functionCount * 100)" :stroke-width="6" :show-text="false" color="#2e7d4f" />
+                </li>
+              </ul>
+              <el-empty v-else :description="$t('delivery.pd_reqdocs_empty')" :image-size="70" />
+              <div v-if="reqDocList.some(d => d.status === 'LEGACY')" class="pd-rd-hint">{{ $t('delivery.pd_reqdocs_legacy_hint') }}</div>
+            </div>
+          </el-tab-pane>
+
+          <!-- ---- 0.7.0 P1-c 交付: 今日 / 本周 / 本月(与 /admin/delivery 同一组件, 固定本项目) ---- -->
+          <el-tab-pane name="delivery" lazy>
+            <DeliveryViews :project-id="String(pid())" />
+          </el-tab-pane>
+
+          <!-- ---- 里程碑: 0.7.0 P1-c 彻底下线, 只留「已并入需求文档」提示(旧链接 ?tab=milestones 不报错) ---- -->
           <el-tab-pane name="milestones">
-            <template #label><el-icon><Flag /></el-icon> {{ $t('common.milestones', { p0: project.milestones?.length || 0 }) }}</template>
-            <!-- 0.7.0 P1-b2 里程碑并入需求文档: 旧链接 ?tab=milestones 仍能打开, 只读 + 提示, 不再新建 / 编辑 / 完成 / 删除 -->
             <el-alert type="info" :closable="false" show-icon class="ms-merged" data-test="pd-ms-merged">
               <template #title>{{ $t('projectDetail.ms_merged_title') }}</template>
               <div class="ms-merged-desc">{{ $t('projectDetail.ms_merged_desc') }}</div>
-              <router-link :to="{ path: '/admin/requirement-docs', query: { projectId: String(pid()) } }" class="ms-merged-link" data-test="pd-ms-go-reqdocs">{{ $t('projectDetail.ms_merged_go') }} →</router-link>
+              <a href="#" class="ms-merged-link" data-test="pd-ms-go-reqdocs" @click.prevent="activeTab = 'reqdocs'">{{ $t('projectDetail.ms_merged_go') }} →</a>
             </el-alert>
-            <div class="section-head">
-              <!-- v2.1.2(#465): 里程碑搜索 —— 按标题/描述即时过滤(未完成与已完成区都生效) -->
-              <el-input v-if="(project.milestones || []).length" v-model="msKeyword" clearable :placeholder="$t('projectDetail.ms_merged_search')" style="width: 260px;" size="small">
-                <template #prefix><el-icon><Search /></el-icon></template>
-              </el-input>
-              <div>
-                <el-button size="small" :icon="Refresh" @click="load">{{ $t('common.refresh') }}</el-button>
-                <el-button v-if="msEditable" size="small" type="primary" plain :icon="Plus" @click="openMilestone()">{{ $t('projectDetail.add_milestone') }}</el-button>
-              </div>
-            </div>
-            <!-- v1.9.4: 顶部任务全貌 —— 整体进度 + 未挂里程碑任务, 一眼看清任务归属 -->
-            <div v-if="msEditable" class="ms-overview">
-              <div class="ms-ov-item">
-                <span class="ms-ov-label">{{ $t('projectDetail.all_tasks') }}</span>
-                <el-progress :percentage="overallTaskStats.total ? Math.round(overallTaskStats.done / overallTaskStats.total * 100) : 0" :stroke-width="10" style="flex: 1;" color="#d2521e" />
-                <span class="ms-ov-num">{{ overallTaskStats.done }}/{{ overallTaskStats.total }}</span>
-              </div>
-              <div class="ms-ov-item">
-                <span class="ms-ov-label">{{ $t('common.no_milestone') }}</span>
-                <el-progress :percentage="orphanTaskStats.total ? Math.round(orphanTaskStats.done / orphanTaskStats.total * 100) : 0" :stroke-width="10" style="flex: 1;" color="#909399" />
-                <el-link type="primary" :underline="false" style="font-size: 12px; min-width: 48px;" @click="viewOrphanTasks">
-                  {{ orphanTaskStats.done }}/{{ orphanTaskStats.total }} →
-                </el-link>
-              </div>
-            </div>
-            <!-- v1.9.4: 未完成里程碑按计划时间倒序(最新在上); 已完成沉底折叠 -->
-            <el-timeline v-if="activeMilestones.length">
-              <el-timeline-item v-for="m in activeMilestones" :key="m.id" :timestamp="formatDate(m.plannedDate)" :type="milestoneColor(m.status)" size="large">
-                <div class="ms-item">
-                  <strong>{{ m.name }}</strong>
-                  <el-tag size="small" :type="milestoneColor(m.status)" effect="plain">{{ milestoneStatusLabel(m.status) }}</el-tag>
-                  <!-- v2.12.0(#1257) 逾期标红 -->
-                  <el-tag v-if="milestoneTaskStats(m).overdueDays > 0" size="small" type="danger" effect="dark">
-                    {{ $t('projectDetail.days_overdue', { p0: milestoneTaskStats(m).overdueDays }) }}
-                  </el-tag>
-                  <!-- v1.9.3: 负责人(名字+头像) -->
-                  <span v-if="m.owner" class="ms-owner">
-                    <el-avatar :size="20" :src="m.owner.avatarUrl || undefined" style="background: #d2521e; vertical-align: middle;">{{ m.owner.name?.slice(0, 1) }}</el-avatar>
-                    <span class="ms-owner-name">{{ m.owner.name }}</span>
-                  </span>
-                  <span v-if="m.actualDate" class="ms-done">{{ $t('projectDetail.completed', { p0: formatDate(m.actualDate) }) }}</span>
-                  <span v-if="msEditable" class="row-ops">
-                    <!-- v1.9.3: 快捷完成, 不用再进编辑弹窗多步操作 -->
-                    <el-popconfirm v-if="m.status !== 'COMPLETED'" :title="$t('projectDetail.mark_this_milestone_as_done_actual')" @confirm="quickCompleteMilestone(m)">
-                      <template #reference><el-button link size="small" type="success">{{ $t('projectDetail.complete_milestone') }}</el-button></template>
-                    </el-popconfirm>
-                    <el-button link size="small" @click="openMilestone(m)">{{ $t('common.edit') }}</el-button>
-                    <el-popconfirm :title="$t('projectDetail.delete_this_milestone')" @confirm="removeMilestone(m)"><template #reference><el-button link size="small" type="danger">{{ $t('common.delete_2') }}</el-button></template></el-popconfirm>
-                  </span>
-                </div>
-                <!-- v1.9.3: 按任务数计算完成进度, 点任务数直达看板(自动带上该里程碑筛选) -->
-                <div v-if="milestoneTaskStats(m).total > 0" class="ms-progress">
-                  <el-progress
-                    :percentage="Math.round(milestoneTaskStats(m).done / milestoneTaskStats(m).total * 100)"
-                    :stroke-width="8" style="flex: 1; max-width: 320px;"
-                    :color="milestoneTaskStats(m).done === milestoneTaskStats(m).total ? '#2e7d4f' : '#d2521e'"
-                  />
-                  <el-link type="primary" :underline="false" style="font-size: 12px;" @click="viewMilestoneTasks(m)">
-                    {{ $t('projectDetail.tasks_2', { p0: milestoneTaskStats(m).done, p1: milestoneTaskStats(m).total }) }}
-                  </el-link>
-                  <!-- v2.12.0(#1257) 状态计数 chips -->
-                  <span class="ms-chips">
-                    <el-tag v-if="milestoneTaskStats(m).developing" size="small" type="warning" effect="plain">{{ $t('projectDetail.developing', { p0: milestoneTaskStats(m).developing }) }}</el-tag>
-                    <el-tag v-if="milestoneTaskStats(m).ready" size="small" type="success" effect="plain">{{ $t('projectDetail.ready', { p0: milestoneTaskStats(m).ready }) }}</el-tag>
-                    <el-tag v-if="milestoneTaskStats(m).blocked" size="small" type="info" effect="plain">{{ $t('projectDetail.blocked', { p0: milestoneTaskStats(m).blocked }) }}</el-tag>
-                  </span>
-                </div>
-                <div v-else class="ms-progress muted-hint">
-                  {{ $t('projectDetail.no_linked_tasks') }} <el-link type="primary" :underline="false" style="font-size: 12px;" @click="viewMilestoneTasks(m)">{{ $t('projectDetail.add_on_board') }}</el-link>
-                </div>
-                <p v-if="m.description" class="ms-desc">{{ m.description }}</p>
-              </el-timeline-item>
-            </el-timeline>
-            <el-empty v-else-if="!completedMilestones.length" :description="msKeyword ? $t('projectDetail.ms_merged_no_match', { p0: msKeyword }) : $t('projectDetail.ms_merged_empty')" :image-size="80" />
-            <!-- v1.9.4: 已完成里程碑折叠区(默认收起, 不占顶部空间) -->
-            <el-collapse v-if="completedMilestones.length" class="ms-completed">
-              <el-collapse-item :title="$t('projectDetail.ms_merged_completed', { p0: completedMilestones.length })" name="done">
-                <div v-for="m in completedMilestones" :key="m.id" class="ms-item" style="padding: 6px 0;">
-                  <strong>{{ m.name }}</strong>
-                  <span v-if="m.owner" class="ms-owner">
-                    <el-avatar :size="18" :src="m.owner.avatarUrl || undefined" style="background: #d2521e; vertical-align: middle;">{{ m.owner.name?.slice(0, 1) }}</el-avatar>
-                    <span class="ms-owner-name">{{ m.owner.name }}</span>
-                  </span>
-                  <span class="ms-done">{{ $t('projectDetail.completed', { p0: formatDate(m.actualDate) || '—' }) }}</span>
-                  <el-link v-if="milestoneTaskStats(m).total" type="primary" :underline="false" style="font-size: 12px;" @click="viewMilestoneTasks(m)">
-                    {{ $t('projectDetail.tasks_2', { p0: milestoneTaskStats(m).done, p1: milestoneTaskStats(m).total }) }}
-                  </el-link>
-                  <span v-if="msEditable" class="row-ops">
-                    <el-button link size="small" @click="openMilestone(m)">{{ $t('common.edit') }}</el-button>
-                  </span>
-                </div>
-              </el-collapse-item>
-            </el-collapse>
           </el-tab-pane>
 
           <!-- ---- 进展（工时 + 问题/风险 + 动态; 2026-07-29 起为默认首屏; 2026-07-31 任务拆到独立看板 tab） ---- -->
@@ -409,6 +350,7 @@
                       <div class="head-left">
                         <el-tag :type="priorityType(t.priority)" size="small" effect="dark">{{ priorityLabel(t.priority) }}</el-tag>
                         <span class="task-no">#{{ t.id }}</span>
+                        <el-tag v-if="t.status === 'BLOCKED'" type="danger" size="small" effect="light" data-test="card-blocked">{{ taskStatusLabel('BLOCKED') }}</el-tag>
                       </div>
                       <span v-if="t.milestone" class="task-milestone" :title="t.milestone.name">{{ t.milestone.name }}</span>
                     </div>
@@ -1324,11 +1266,11 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { taskStatusLabel, TASK_STATUSES } from '@/utils/labels.js'
+import { taskStatusLabel, TASK_STATUSES, boardLaneOf } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, DataBoard, TrendCharts, Flag, User, Plus, UploadFilled, FolderOpened, Link, Clock, Refresh, Notebook, Grid, MagicStick, Collection, Search, Files, Guide, Fold, Expand, ArrowUp, ArrowDown, Menu } from '@element-plus/icons-vue'
+import { ArrowLeft, DataBoard, TrendCharts, Flag, Document, DataAnalysis, User, Plus, UploadFilled, FolderOpened, Link, Clock, Refresh, Notebook, Grid, MagicStick, Collection, Search, Files, Guide, Fold, Expand, ArrowUp, ArrowDown, Menu } from '@element-plus/icons-vue'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
 import ProjectOverviewBar from '@/components/admin/ProjectOverviewBar.vue'   // v2.12.0(#1259)
@@ -1339,6 +1281,8 @@ import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 // 非首屏 Tab 的组件按需加载(进展含图表库), 打开对应 Tab 时才下载
 const ProgressDashboard = defineAsyncComponent(() => import('@/components/admin/ProgressDashboard.vue'))   // v2.0.5(#406-409)
 const ProjectAssetsPanel = defineAsyncComponent(() => import('@/components/admin/assets/ProjectAssetsPanel.vue'))
+import DeliveryViews from '@/views/admin/delivery/DeliveryViews.vue'   // 0.7.0 P1-c 交付三视图
+import { statusTag as rdStatusTag, statusKey as rdStatusKey } from '@/views/admin/reqdocs/reqDocUtils.js'
 import RoadmapView from '@/components/admin/roadmap/RoadmapView.vue'   // v2.8.0(#1144) 里程碑路径图
 
 const route = useRoute()
@@ -1348,7 +1292,7 @@ const saving = ref(false)
 const project = ref(null)
 // 2026-07-29: 「进展」为默认首屏(动态/任务/工时是大家最关心的), 原概览收进右上角图标弹窗
 // 0.7.0 P1-b1: ?tab=<栏目> 直达(里程碑下线了左栏入口, 旧链接用 ?tab=milestones 仍能打开)
-const PD_TABS = ['roadmap', 'records', 'milestones', 'board', 'progress', 'repositories', 'knowledge', 'assets']
+const PD_TABS = ['roadmap', 'records', 'reqdocs', 'milestones', 'board', 'delivery', 'progress', 'repositories', 'knowledge', 'assets']
 const activeTab = ref(PD_TABS.includes(route.query.tab) ? route.query.tab : 'roadmap')   // v2.8.0(#1144): 规划(路径图)成为默认首屏; v2.0.1(#401) 之前是会议记录第一
 // H5(#1251): 手机上项目侧栏收进抽屉, 默认隐藏
 const pdSideOpen = ref(false)
@@ -1366,8 +1310,10 @@ function togglePdSide() { pdSideCollapsed.value = !pdSideCollapsed.value; localS
 const pdNavItems = computed(() => [
   { name: 'roadmap', label: $t('projectDetail.planning'), icon: Guide },
   { name: 'records', label: $t('projectDetail.meeting_records'), icon: Notebook, count: rec.total },
-  // 0.7.0 P1-b1 需求文档接替里程碑: 左栏入口下线(栏目本身保留, 统计卡 / 总览条下钻和 ?tab=milestones 仍可达), P1-c 再彻底处理
+  // 0.7.0 P1-c 原「里程碑」位置改放「需求文档」(本项目全部文档 + 新建入口); 里程碑栏只剩并入提示(?tab=milestones)
+  { name: 'reqdocs', label: $t('delivery.pd_reqdocs'), icon: Document, count: reqDocCount.value ?? '' },
   { name: 'board', label: $t('projectDetail.task_board_2'), icon: Grid, count: `${taskDone.value}/${activeTasks.value.length}` },
+  { name: 'delivery', label: $t('delivery.pd_tab'), icon: DataAnalysis },
   { name: 'progress', label: $t('projectDetail.progress_stats'), icon: TrendCharts },
   { name: 'repositories', label: $t('projectDetail.code_repositories_2'), icon: FolderOpened, count: project.value?.repositories?.length || 0 },
   { name: 'knowledge', label: $t('common.knowledge_base'), icon: Collection, count: kb.list.length },
@@ -1392,7 +1338,7 @@ function onAwVisibility() {
 // v2.12.0(#1259) 总览条点击下钻: 切到对应 Tab; agents 展开巡检 agent 抽屉
 function onOverviewDrill(target) {
   if (target === 'agents') { agentsDrawerVisible.value = true; return }
-  if (target === 'reqdocs') { goReqDocs(); return }
+  if (target === 'reqdocs') { activeTab.value = 'reqdocs'; return }   // 0.7.0 P1-c 栏目内看本项目文档
   const map = { progress: 'progress', board: 'board' }   // 0.7.0 P1-b2 里程碑下钻下线
   if (map[target]) activeTab.value = map[target]
 }
@@ -2289,7 +2235,7 @@ const boardTasks = ref([])
 const boardLoading = ref(false)
 const boardGroups = computed(() => {
   const g = {}
-  for (const c of boardColumns) g[c.status] = boardTasks.value.filter(t => t.status === c.status)
+  for (const c of boardColumns) g[c.status] = boardTasks.value.filter(t => boardLaneOf(t.status) === c.status)
   return g
 })
 // v2.0.1(#396): 精简卡片(默认开, 全局共享 key, 任务管理页同用)
@@ -2444,10 +2390,12 @@ const milestoneDialog = reactive({ visible: false, form: { id: null, name: '', p
 // 里程碑栏目只读(旧链接 ?tab=milestones 仍可达); 统计卡 / 总览条 / 路径图「+」都指向需求文档
 const msEditable = false
 const reqDocCount = ref(null)
+const reqDocList = ref([])   // 0.7.0 P1-c 左栏「需求文档」栏目
 const reqDocStats = reactive({ total: 0, approved: 0 })
 async function loadReqDocCount() {
   try {
     const r = await fde.requirementDocs.list({ projectId: pid() })
+    reqDocList.value = r.list || []
     reqDocCount.value = r.total ?? null
     reqDocStats.total = r.total || 0
     reqDocStats.approved = (r.list || []).filter(d => d.status === 'APPROVED').length
@@ -2702,6 +2650,20 @@ watch(() => route.params.id, (id, old) => {
 
 <style scoped>
 .ms-merged { margin-bottom: 12px; }
+/* 0.7.0 P1-c 需求文档栏目 */
+.pd-rd .section-head { flex-wrap: wrap; gap: 8px; }
+.pd-rd-title { font-weight: 600; font-size: 15px; }
+.pd-rd-count { font-size: 13px; color: #78716c; font-weight: 500; margin-left: 4px; }
+.pd-rd-ops { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-rd-ops .el-button + .el-button { margin-left: 0; }
+.pd-rd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pd-rd-item { border: 1px solid #ebe7e4; border-radius: 10px; padding: 10px 12px; background: #fff; min-width: 0; }
+.pd-rd-link { display: flex; align-items: flex-start; gap: 8px; text-decoration: none; color: #1c1917; min-width: 0; }
+.pd-rd-link:hover .pd-rd-name { color: #d2521e; }
+.pd-rd-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #78716c; padding-top: 2px; flex-shrink: 0; }
+.pd-rd-name { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.pd-rd-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: #78716c; margin: 4px 0 6px; }
+.pd-rd-hint { margin-top: 10px; font-size: 12px; color: #78716c; }
 .ms-merged-desc { font-size: 12px; line-height: 1.6; margin-top: 2px; }
 .ms-merged-link { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 600; color: #1c1917; }
 .close-asset { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--el-fill-color-light); }

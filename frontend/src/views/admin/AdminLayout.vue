@@ -257,6 +257,8 @@ const titles = {
   '/admin/skills': $t('common.skills_2'),
   '/admin/tasks': $t('nav.functions'),
   '/admin/requirement-docs': $t('nav.requirement_docs'),
+  '/admin/delivery': $t('nav.delivery_views'),
+  '/admin/milestones': $t('nav.requirement_docs'),
   '/admin/ideas': $t('common.ideas'),
   '/admin/activities': $t('layout.team_activity'),
   '/admin/roles': $t('common.roles'),

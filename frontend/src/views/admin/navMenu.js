@@ -10,6 +10,7 @@
 //   - 资产库并在「经验库」里(页内切换), 路径仍是 /admin/assets, 侧栏高亮经验库
 //   - 0.7.0 P1-b1: 交付组「项目管理」后插「需求文档」(project.view); 任务菜单显示名改「功能」;
 //     里程碑本来就不在侧栏, 它的入口是项目详情左栏, 在那里下线(路由 / 栏目保留, ?tab=milestones 直达)
+//   - 0.7.0 P1-c: 交付组「功能」后加「交付视图」(project.view)
 
 /** 分组 index 单一来源: 模板 :index 与默认展开都用它 */
 export const NAV_GROUPS = { team: 'team', delivery: 'biz', experience: 'experience', config: 'base-config' }
@@ -46,6 +47,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         // 0.7.0 P1-b1 需求文档接替里程碑做交付节点; 任务菜单显示名改「功能」(路由 / 权限键不动)
         { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document', show: can('project.view') },
         { path: '/admin/tasks', title: 'nav.functions', icon: 'List', show: can('project.view') || role === 'FDE_ENGINEER' },
+        // 0.7.0 P1-c 交付三视图: 这个项目这个月交付了哪些功能
+        { path: '/admin/delivery', title: 'nav.delivery_views', icon: 'DataAnalysis', show: can('project.view') },
         { path: '/admin/customers', title: 'common.customers', icon: 'User', show: can('customers') },
         { path: '/admin/knowledge', title: 'common.knowledge_base', icon: 'Reading', show: can('knowledge') },
         { path: '/admin/onboarding', title: 'common.developer_onboarding', icon: 'Guide', show: true }

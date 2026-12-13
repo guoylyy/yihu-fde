@@ -721,6 +721,15 @@ export const fde = {
     // 导出是 text/markdown 附件, 不走 JSON 的 request(): 带上登录头拿 Response, 由页面转 blob 下载
     exportFile: (id) => fetch(`/api/fde/requirement-docs/${id}/export`, { headers: { Authorization: 'Bearer ' + getInternalToken() } })
   },
+  // 0.7.0 P1-c 交付三视图(完成只认 delivery_log 的 COMPLETED, 不回算) + 交付清单导出 + 历史任务迁移(ADMIN)
+  delivery: {
+    today: (params = {}) => request('/api/fde/delivery/today?' + new URLSearchParams(params)),
+    week: (params = {}) => request('/api/fde/delivery/week?' + new URLSearchParams(params)),
+    month: (params = {}) => request('/api/fde/delivery/month?' + new URLSearchParams(params)),
+    // CSV / md 附件: 带登录头拿 Response, 页面转 blob 下载
+    exportFile: (url) => fetch(url, { headers: { Authorization: 'Bearer ' + getInternalToken() } }),
+    migrateLegacy: (data = {}) => request('/api/fde/delivery/migrate-legacy', { method: 'POST', body: JSON.stringify(data), timeout: 120000 })
+  },
   // 角色权限配置 (2026-07-20)
   rolePermissions: {
     get: () => request('/api/fde/role-permissions'),

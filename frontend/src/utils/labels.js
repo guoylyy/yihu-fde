@@ -43,3 +43,6 @@ export function taskStatusLabel(s) {
   if (!s) return '—'
   return TASK_STATUS_KEYS[s] ? $t(TASK_STATUS_KEYS[s]) : s
 }
+
+/** 0.7.0 P1-c 看板泳道: 阻塞(BLOCKED)不单开一列, 放「进行中」并在卡片上标红; 其余按自身状态 */
+export const boardLaneOf = s => (s === 'BLOCKED' ? 'IN_PROGRESS' : s)

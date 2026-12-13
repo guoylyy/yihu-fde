@@ -2802,7 +2802,8 @@
     "conversations": "Conversations",
     "settings": "Settings",
     "requirement_docs": "Requirement docs",
-    "functions": "Features"
+    "functions": "Features",
+    "delivery_views": "Delivery"
   },
   "today": {
     "okr_week": "This week's OKR",
@@ -3158,6 +3159,78 @@
     "select_tip_mobile": "Tip: long-press to select text, then tap \"Comment\"; or tap 💬 next to a heading.",
     "comments_open_title": "{n} open",
     "send_shortcut": "Ctrl/⌘+Enter to send"
+  },
+  "delivery": {
+    "title": "Delivery",
+    "subtitle": "What did this project deliver this month? Completion is counted from the delivery log only, never back-filled from completion dates.",
+    "tab": {
+      "today": "Today",
+      "week": "This week",
+      "month": "This month"
+    },
+    "back": {
+      "today": "Back to today",
+      "week": "Back to this week",
+      "month": "Back to this month"
+    },
+    "prev": "Previous",
+    "next": "Next",
+    "all_projects": "All projects",
+    "export": "Export list",
+    "export_csv": "CSV (opens in Excel)",
+    "export_md": "Markdown",
+    "exported": "Exported {name} ({n} rows)",
+    "export_failed": "Export failed: {msg}",
+    "load_failed": "Failed to load: {msg}",
+    "today": {
+      "completed": "Completed",
+      "inProgress": "In progress",
+      "blocked": "Blocked",
+      "empty_completed": "No @:{'term.features'} completed on this day",
+      "empty_inProgress": "No @:{'term.features'} in progress",
+      "empty_blocked": "Nothing blocked"
+    },
+    "stat": {
+      "completed": "Completed",
+      "planned": "Planned",
+      "planned_done": "Planned & done",
+      "rate": "Completion",
+      "delayed": "Delayed"
+    },
+    "by_assignee": "By owner",
+    "by_doc": "By @:{'term.reqdoc'}",
+    "unfinished": "Planned, not done",
+    "no_unfinished": "All planned @:{'term.features'} are done",
+    "completed_list": "Completed",
+    "no_completed_week": "No @:{'term.features'} completed this week yet",
+    "no_completed_month": "No @:{'term.features'} completed this month yet",
+    "no_month_items": "No @:{'term.features'} planned or completed this month",
+    "delayed": "Delayed",
+    "no_delayed": "Nothing delayed",
+    "delay": {
+      "LATE": "{n} day(s) late",
+      "OVERDUE": "Overdue {n} day(s)"
+    },
+    "reason": {
+      "BLOCKED": "Blocked",
+      "IN_PROGRESS": "In progress",
+      "REWORK": "Rework",
+      "NOT_STARTED": "Not started"
+    },
+    "overdue": "Past due",
+    "due": "Due {d}",
+    "no_doc": "No @:{'term.reqdoc'}",
+    "unassigned": "Unassigned",
+    "basis_completed": "Completed = @:{'term.features'} with a “completed” event in the delivery log within the period (each counted once); never back-filled from completion dates.",
+    "basis_planned": "Planned = due date within the period, or a plan bucket (this week / next week / this month, relative to now) that falls within it.",
+    "ms_retired_go": "Open @:{'term.reqdoc'}s",
+    "pd_tab": "Delivery",
+    "pd_reqdocs": "@:{'term.Reqdocs'}",
+    "pd_reqdocs_new": "New @:{'term.reqdoc'}",
+    "pd_reqdocs_all": "Open list page",
+    "pd_reqdocs_empty": "This project has no @:{'term.reqdoc'}s yet",
+    "pd_reqdocs_legacy_hint": "Legacy docs were generated from pre-migration data and are read-only.",
+    "pd_reqdocs_fn": "{done}/{total} @:{'term.features'}"
   },
   "term": {
     "feature": "feature",

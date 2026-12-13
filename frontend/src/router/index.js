@@ -6,6 +6,8 @@ const routes = [
   { path: '/', redirect: '/admin' },
   // 周 OKR 的短地址(/okr 是默认页), 落到后台布局里
   { path: '/okr', redirect: to => ({ path: '/admin/okr', query: to.query }) },
+  // 0.7.0 P1-c 交付视图短地址
+  { path: '/delivery', redirect: to => ({ path: '/admin/delivery', query: to.query }) },
   { path: '/okr/team', redirect: to => ({ path: '/admin/okr/team', query: to.query }) },
   { path: '/okr/history', redirect: to => ({ path: '/admin/okr/history', query: to.query }) },
   // 使用文档: 文档是仓库里的 Markdown, 加文档见 docs/manifest.js
@@ -70,6 +72,12 @@ const routes = [
         meta: { requiredPerm: 'task.create', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       { path: 'requirement-docs/:id(\\d+)', name: 'AdminRequirementDocDetail', component: () => import('@/views/admin/reqdocs/RequirementDocDetail.vue'),
         meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.7.0 P1-c 交付三视图(今日 / 本周 / 本月 + 交付清单导出); 后端看 = project.view
+      { path: 'delivery', name: 'AdminDelivery', component: () => import('@/views/admin/delivery/Delivery.vue'),
+        meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.7.0 P1-c 里程碑彻底下线: 旧书签不 404, 落提示页「已并入需求文档」
+      { path: 'milestones', name: 'AdminMilestonesRetired', component: () => import('@/views/admin/delivery/MilestonesRetired.vue') },
+      { path: 'milestones/:pathMatch(.*)*', redirect: to => ({ path: '/admin/milestones', query: to.query }) },
       { path: 'engineers', name: 'AdminEngineers', component: () => import('@/views/admin/Engineers.vue'),
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
       { path: 'engineer-profiles', name: 'AdminEngineerProfiles', component: () => import('@/views/admin/EngineerProfiles.vue'),
