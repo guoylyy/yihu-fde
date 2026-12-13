@@ -7,6 +7,16 @@
       <!-- 详情信息 -->
       <el-tab-pane :label="$t('common.details')" name="info">
         <div v-if="task" class="detail-info">
+          <!-- 0.7.0 P1-b2 所属需求文档: 功能从哪份文档确认入库, 点了回跳文档详情 -->
+          <router-link
+            v-if="task.requirementDoc" :to="`/admin/requirement-docs/${task.requirementDoc.id}`" class="detail-reqdoc" data-test="task-reqdoc"
+            @click="emit('update:modelValue', false)"
+          >
+            <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span>
+            <b>{{ task.requirementDoc.docNo }} · {{ task.requirementDoc.title }}</b>
+            <span v-if="task.docItemNo" class="detail-reqdoc-no">{{ task.docItemNo }}</span>
+            <span class="detail-reqdoc-go">→</span>
+          </router-link>
           <!-- v2.12.0(#1255) 谁在做徽标, 置顶 -->
           <div v-if="task.activeWork" class="detail-aw-row">
             <ActiveWorkBadge :active-work="task.activeWork" :task-id="task.id" :task-title="task.title" />
@@ -18,7 +28,8 @@
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.priority') }}</div><div class="info-value"><el-tag :type="priorityType(task.priority)" effect="dark">{{ priorityLabel(task.priority) }}</el-tag></div></el-col>
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.due') }}</div><div class="info-value" :class="{ overdue: isOverdue }">{{ formatDate(task.dueDate) || '—' }}</div></el-col>
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.created') }}</div><div class="info-value">{{ formatDateTime(task.createdAt) }}</div></el-col>
-            <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.milestone') }}</div><div class="info-value">{{ task.milestone?.name || '—' }}</div></el-col>
+            <!-- 0.7.0 P1-b2 里程碑并入需求文档: 有「所属需求文档」行时不再重复显示旧里程碑 -->
+            <el-col v-if="!task.requirementDoc" :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.milestone') }}</div><div class="info-value">{{ task.milestone?.name || '—' }}</div></el-col>
             <!-- v2.1.13(#563) 任务来源标注 -->
             <el-col :span="8" style="margin-top: 12px;">
               <div class="info-label">{{ $t('common.source') }}</div>
@@ -515,6 +526,12 @@ function renderContent(text) {
 </script>
 
 <style scoped>
+.detail-reqdoc { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; background: #faf6ee; border: 1px solid #efe3cc; border-radius: 8px; font-size: 13px; color: #1c1917; text-decoration: none; }
+.detail-reqdoc:hover { border-color: #d9b26f; }
+.detail-reqdoc-label { color: #8a847a; }
+.detail-reqdoc b { font-weight: 600; overflow-wrap: anywhere; }
+.detail-reqdoc-no { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #9a5b13; }
+.detail-reqdoc-go { margin-left: auto; color: #9a5b13; }
 .legacy-hours { margin-top: 2px; font-size: 12px; color: #8f8a82; }
 .detail-info { padding: 8px 0; }
 .detail-aw-row { margin-bottom: 12px; }

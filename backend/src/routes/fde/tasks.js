@@ -332,11 +332,15 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     // suggestAssets 内部吞掉所有异常返空 —— 推荐坏了不能拖垮任务详情
     const wantAssets = hasPermission(req.user, 'asset.view') && isModuleEnabled('assets')
     // v2.8.0(#1143) 路径图: 上下游依赖 + blockedBy(Agent 取任务时知道谁挡着它)
-    const [agg, participants, suggestedAssets, neighbors] = await Promise.all([
+    // 0.7.0 P1-b2 所属需求文档(功能从哪份文档确认入库), 详情页顶部「所属需求文档：RD-000x · 标题」回跳用
+    const [agg, participants, suggestedAssets, neighbors, requirementDoc] = await Promise.all([
       prisma.timesheet.aggregate({ where: { taskId: id, status: 'APPROVED', deletedAt: null }, _sum: { hours: true }, _count: { _all: true } }),
       prisma.timesheet.groupBy({ by: ['engineerId'], where: { taskId: id, status: 'APPROVED', deletedAt: null } }),
       wantAssets ? suggestAssets(taskContextText(task)) : [],
-      loadTaskNeighbors(id)
+      loadTaskNeighbors(id),
+      task.requirementDocId
+        ? prisma.requirementDoc.findFirst({ where: { id: task.requirementDocId, deletedAt: null }, select: { id: true, docNo: true, title: true, version: true, status: true } })
+        : null
     ])
     const actual = {
       actualHours: hoursOut(task.actualHours),
@@ -350,7 +354,7 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     })
     let activeWork = fallbackActiveWork(task, activeWorkMap.get(String(id)))
     if (!isInternalView(req.user)) activeWork = redactActiveWork(activeWork)
-    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork } })
+    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc } })
   } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }

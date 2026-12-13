@@ -29,9 +29,9 @@ test('matrix renders the flat API response without missing nested objects', asyn
   const html = await renderRows([{ engineerId: '1', name: '测试工程师', level: 'MIDDLE', score: 42, dimensions: { delivery: 50, quality: 60, capacity: 25 }, approvedHours3m: 132, tasks: 4, acceptance: { firstPassRate: 60, firstTotal: 5, firstPass: 3 }, projectTypes: ['MES'], roles: ['DEV'] }])
   assert.match(html, /测试工程师/)
   assert.match(html, /132h/)
-  assert.match(html, /4 tasks \(all time\)/)
+  assert.match(html, /4 features \(all time\)/)
 })
 test('missing evidence is shown as insufficient data, not a zero pass rate', async () => {
   const html = await renderRows([{ engineerId: '2', name: '新同事', level: 'JUNIOR', score: 0, dimensions: { delivery: null, quality: null, capacity: 0 }, approvedHours3m: 0, tasks: 0, acceptance: { firstPassRate: null, firstTotal: 0, firstPass: 0 }, projectTypes: [], roles: [] }])
-  assert.match(html, /No task records/)
+  assert.match(html, /No feature records/)
 })

@@ -190,13 +190,36 @@ test('路由: 列表 / new / :id 三条, 都在兜底之前; 详情只认数字 
   assert.match(layout, /'\/admin\/tasks': \$t\('nav\.functions'\)/)
 })
 
-test('项目详情: 里程碑左栏入口下线, 栏目与 ?tab=milestones 直达保留', () => {
+test('项目详情: 里程碑入口全部下线(左栏 / 统计卡 / 总览条 / 需求记录标签 / 生成里程碑); ?tab=milestones 只读 + 并入提示', () => {
   const src = read('views/admin/AdminProjectDetail.vue')
   const nav = src.slice(src.indexOf('const pdNavItems'), src.indexOf('])', src.indexOf('const pdNavItems')))
   assert.doesNotMatch(nav, /name: 'milestones'/)
   assert.match(src, /<el-tab-pane name="milestones">/)
   assert.match(src, /const PD_TABS = \[[^\]]*'milestones'/)
   assert.match(src, /PD_TABS\.includes\(route\.query\.tab\)/)
+  // P1-b2: 除 ?tab= 直达外没有任何地方再切到里程碑栏目
+  assert.doesNotMatch(src, /activeTab(\.value)? = 'milestones'/)
+  assert.doesNotMatch(src, /milestones: 'milestones'/)
+  assert.doesNotMatch(src, /openReqGen\(q, 'milestone'\)/)
+  const pane = src.slice(src.indexOf('<el-tab-pane name="milestones">'), src.indexOf('</el-tab-pane>', src.indexOf('<el-tab-pane name="milestones">')))
+  assert.match(pane, /data-test="pd-ms-merged"/)
+  assert.match(pane, /ms_merged_title/)
+  assert.doesNotMatch(pane, /can\('milestone\.manage'\)/, '栏目里不再有写操作')
+  assert.match(src, /const msEditable = false/)
+  assert.match(src, /@create-milestone="goNewReqDoc"/, '路径图「+ 需求文档」去新建需求文档')
+  const bar = read('components/admin/ProjectOverviewBar.vue')
+  assert.doesNotMatch(bar, /'milestones'/)
+  assert.match(bar, /'reqdocs'/)
+  assert.equal(typeof compileView('views/admin/AdminProjectDetail.vue'), 'function')
+})
+
+test('功能详情: 顶部「所属需求文档：RD-000x · 标题」, 点了回跳文档', () => {
+  const src = read('components/admin/TaskDetailDialog.vue')
+  assert.match(src, /v-if="task\.requirementDoc" :to="`\/admin\/requirement-docs\/\$\{task\.requirementDoc\.id\}`"/)
+  assert.match(src, /data-test="task-reqdoc"/)
+  assert.match(src, /task\.requirementDoc\.docNo \}\} · \{\{ task\.requirementDoc\.title/)
+  assert.equal(typeof compileView('components/admin/TaskDetailDialog.vue'), 'function')
+  assert.equal(load('zh-CN.json').taskDetailDialog.belongs_reqdoc, '所属需求文档：')
 })
 
 // ---------------- 文案 / 模板 ----------------

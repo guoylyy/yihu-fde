@@ -548,6 +548,22 @@ describe('需求文档 P1-a', () => {
     assert.equal(r.data.resolvedBy, null)
   })
 
+  test('P1-b2 功能详情带「所属需求文档」(id / docNo / 标题), 回跳用; 不是从文档来的功能为 null', async () => {
+    const d = await mkMd()
+    const { data: { items } } = await api(PM.token).post(`${R}/${d.id}/extract`)
+    const conf = await api(PM.token).post(`${R}/${d.id}/functions/confirm`, { items: items.slice(0, 1) })
+    const taskId = conf.data.createdIds[0]
+    const t = await api(PM.token).get(`/api/fde/tasks/${taskId}`)
+    assert.equal(t.status, 200, t.message)
+    assert.equal(t.data.requirementDoc.id, d.id)
+    assert.equal(t.data.requirementDoc.docNo, d.docNo)
+    assert.ok(t.data.requirementDoc.title)
+    assert.equal(t.data.docItemNo, 'F-01')
+    const plain = await prisma.task.create({ data: { projectId: P.id, title: '不是从文档来的', status: 'TODO', createdBy: BigInt(PM.id) } })
+    const t2 = await api(PM.token).get(`/api/fde/tasks/${plain.id}`)
+    assert.equal(t2.data.requirementDoc, null)
+  })
+
   test('导出 Markdown: 正文 + 功能清单表格 + 审批轨迹一行 + 评论摘要', async () => {
     const d = await mkMd()
     const { data: { items } } = await api(PM.token).post(`${R}/${d.id}/extract`)

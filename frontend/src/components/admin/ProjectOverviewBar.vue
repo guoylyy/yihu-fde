@@ -14,9 +14,10 @@
       <div class="po-num">{{ readyCount }}</div>
       <div class="po-label">{{ $t('projectOverviewBar.ready_start') }}</div>
     </div>
-    <div class="po-item" :class="{ alert: overdueMs > 0 }" @click="$emit('drill', 'milestones')">
-      <div class="po-num">{{ overdueMs }}</div>
-      <div class="po-label">{{ $t('projectOverviewBar.overdue_milestones') }}</div>
+    <!-- 0.7.0 P1-b2 里程碑并入需求文档: 原「逾期里程碑」换成本项目需求文档数, 点了去需求文档列表 -->
+    <div class="po-item" data-test="po-reqdocs" @click="$emit('drill', 'reqdocs')">
+      <div class="po-num">{{ reqDocCount ?? '—' }}</div>
+      <div class="po-label">{{ $t('nav.requirement_docs') }}</div>
     </div>
     <div class="po-item po-today" @click="todayOpen = true">
       <div class="po-num">📊</div>
@@ -35,7 +36,8 @@ import TodayChangesDrawer from './TodayChangesDrawer.vue'
 const props = defineProps({
   project: { type: Object, required: true },
   // 15s 轮询信号(父组件定时递增即触发刷新)
-  refreshTick: { type: Number, default: 0 }
+  refreshTick: { type: Number, default: 0 },
+  reqDocCount: { type: Number, default: null }
 })
 defineEmits(['drill'])
 
@@ -59,15 +61,6 @@ const readyCount = computed(() =>
   (props.project.tasks || []).filter(t => !t.blockedBy?.length && ['TODO', 'QUEUED'].includes(t.status)).length
 )
 
-// 逾期里程碑数（计划日严格早于今天、未完成）
-const overdueMs = computed(() => {
-  const today = new Date(); today.setHours(0,0,0,0)
-  return (props.project.milestones || []).filter(m => {
-    if (m.status === 'COMPLETED' || !m.plannedDate) return false
-    const d = new Date(m.plannedDate); d.setHours(0,0,0,0)
-    return d < today
-  }).length
-})
 </script>
 
 <style scoped>
