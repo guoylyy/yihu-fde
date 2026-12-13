@@ -1,3 +1,13 @@
+## 0.7.4
+
+### 功能和需求文档互相看得见，功能看板能按需求文档筛
+- **起因**：老板反馈「从需求文档生成的功能没和文档绑定」「文档批准后，功能看板的筛选里没有需求文档」。实际上数据一直是绑定的（功能上存着来源文档和文档里的编号），缺的是页面上显示和筛选。
+- **功能列表**：新增「来源文档」列，显示「RD-0002 装箱系统 需求文档 v1」，点了进文档并高亮这一条。没挂文档的功能灰字显示「手工创建」。标题过长时最多显示两行，悬停看全名。看板卡片标题下面也加了一行来源文档，单行截断。
+- **功能详情**：顶部改成「来源文档：<标题> · 第 4 节 第 3 条」，下面一行是文档里这一条的原文（表格行或列表项）。点了回到文档，并高亮清单和正文里的这一条。章节号优先用标题自己写的编号（「四、功能清单」就是第 4 节，作者跳号也不改口），没写编号时按顺序数。正文改过、对不上的，只显示文档标题。手工创建的功能显示「来源文档：手工创建」。
+- **功能看板筛选**：新增「需求文档」多选下拉，每项显示文档名、所属项目和功能数，另有「手工创建」一项。选了项目时只列该项目的文档。筛选状态写进地址 `?doc=408,527`，刷新不丢；点「重置」恢复全部。手机上下拉宽度跟输入框一致，折叠的筛选按钮会显示「已筛 N 项」。
+- **需求文档详情**：功能清单每行加「打开功能 →」，直接弹出功能详情。负责人姓名改由后端给，负责人离开项目后也能显示。
+- **接口**：`GET /api/fde/tasks` 支持 `requirementDocId`（逗号多值；`none` 表示手工创建），每条多返回 `requirementDoc: {id, docNo, title, itemNo, status, deleted} | null`。新增 `GET /api/fde/tasks/filters`，返回 `requirementDocs: [{id, docNo, title, status, projectId, projectCode, projectName, count}]`（只列有功能的文档，按 count 降序）和 `manualCount`。`GET /api/fde/tasks/:id` 的 `requirementDoc` 多了 `itemNo`、`deleted` 和 `excerpt: {sectionTitle, sectionNo, index, line, text}`。`GET /api/fde/requirement-docs/:id` 的 `functions[]` 多了 `taskStatus` 和 `assigneeName`。看板一直用的是 `GET /tasks`，没有单独的 `/tasks/board` 接口。
+
 ## 0.7.3
 
 ### 管理员与项目负责人可以批准自己提交的需求文档
