@@ -19,6 +19,7 @@ import customersRouter from './routes/fde/customers.js'
 import projectsRouter from './routes/fde/projects.js'
 import projectRecordsRouter from './routes/fde/project-records.js'
 import requirementDocsRouter from './routes/fde/requirement-docs.js'
+import deliveryRouter from './routes/fde/delivery.js'
 import decompositionRouter from './routes/fde/decomposition.js'
 import tasksRouter from './routes/fde/tasks.js'
 import subtasksRouter from './routes/fde/subtasks.js'
@@ -107,6 +108,7 @@ app.use('/api/fde/customers', customersRouter)
 app.use('/api/fde/projects', projectsRouter)
 app.use('/api/fde/project-records', projectRecordsRouter)
 app.use('/api/fde/requirement-docs', requirementDocsRouter) // 0.7.0 P1-a 需求文档
+app.use('/api/fde/delivery', deliveryRouter) // 0.7.0 P1-c 交付三视图 / 交付清单 / 历史迁移
 app.use('/api/fde/decomposition', decompositionRouter)
 app.use('/api/fde/tasks', tasksRouter)
 app.use('/api/fde/subtasks', subtasksRouter)

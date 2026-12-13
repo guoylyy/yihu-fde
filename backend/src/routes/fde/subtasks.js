@@ -3,6 +3,7 @@ import express from 'express'
 import prisma from '../../lib/prisma.js'
 import { internalAuth, requirePermission } from '../../lib/auth.js'
 import { recordActivity } from '../../lib/activity.js'
+import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
 
 const router = express.Router()
 router.use(internalAuth)
@@ -103,6 +104,7 @@ router.put('/:id', async (req, res) => {
           where: { id: existing.taskId },
           data: { status: 'DONE', completedAt: new Date() }
         })
+        await logStatusChange(prisma, { taskId: existing.taskId, from: task.status, to: 'DONE', operatorId: req.user.userId ?? req.user.id, note: '实现细节全部完成, 自动完成' })
         await recordActivity({
           actorId: req.user.id,
           entity: 'task',
@@ -115,6 +117,7 @@ router.put('/:id', async (req, res) => {
           where: { id: existing.taskId },
           data: { status: 'IN_PROGRESS', completedAt: null }
         })
+        await logStatusChange(prisma, { taskId: existing.taskId, from: task.status, to: 'IN_PROGRESS', operatorId: req.user.userId ?? req.user.id, note: '实现细节取消完成, 自动退回' })
       }
     }
 

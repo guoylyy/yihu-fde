@@ -11,6 +11,7 @@ import { recordActivity } from '../lib/activity.js'
 import { pushNotification } from '../lib/notify.js'
 import { loadProjectRoadmap, DONE_STATUSES } from './roadmap.js'
 import { isArchivedStatus } from './projectArchive.js'
+import { logStatusChange } from './deliveryLog.js'   // 0.7.0 P1-c 交付流水
 
 export const DISPATCH_STATUSES = ['RUNNING', 'PAUSED', 'DONE', 'CANCELLED']
 export const RUN_STATUSES = ['PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']
@@ -274,6 +275,7 @@ export async function claimRun({ agentProfileId, userId, projectId = null }) {
     const task = await prisma.task.findUnique({ where: { id: run.taskId }, select: { id: true, title: true, status: true, projectId: true, assigneeId: true } })
     if (task && !['IN_PROGRESS', ...DONE_STATUSES].includes(task.status)) {
       await prisma.task.update({ where: { id: task.id }, data: { status: 'IN_PROGRESS', startedAt: task.status === 'IN_PROGRESS' ? undefined : now } })
+      await logStatusChange(prisma, { taskId: task.id, from: task.status, to: 'IN_PROGRESS', operatorId: userId, note: `机器人「${profile.name}」领取` })
     }
     // 没有负责人的任务: 记到机器人主人名下, 否则在谁的「我的任务」里都看不到
     if (task && !task.assigneeId && profile.userId) {
@@ -345,7 +347,10 @@ export async function completeRun({ runId, summary, commits = [], branch = null,
   await prisma.$transaction(async (tx) => {
     await tx.devRun.update({ where: { id: run.id }, data: { status: 'SUCCEEDED', progress: 100, phase: '完成', message: result.summary.slice(0, 500) || '完成', result, finishedAt: now, heartbeatAt: now } })
     await addEvent(run.id, { phase: '完成', progress: 100, message: `✅ 完成：${result.summary.slice(0, 900)}`, data: { commits: result.commits.length, branch, prUrl } }, tx)
-    if (!DONE_STATUSES.includes(run.task.status)) await tx.task.update({ where: { id: run.task.id }, data: { status: 'DONE', completedAt: now } })
+    if (!DONE_STATUSES.includes(run.task.status)) {
+      await tx.task.update({ where: { id: run.task.id }, data: { status: 'DONE', completedAt: now } })
+      await logStatusChange(tx, { taskId: run.task.id, from: run.task.status, to: 'DONE', operatorId: userId, note: `机器人「${run.agentName || ''}」完成`, at: now })
+    }
     const commitLines = result.commits.map(c => `- ${c.url ? `[${(c.sha || '').slice(0, 8)}](${c.url})` : (c.sha || '').slice(0, 8)}${c.message ? ` ${c.message}` : ''}`).join('\n')
     await tx.comment.create({ data: { entity: 'task', entityId: run.task.id, authorId: BigInt(userId), content: `🤖 机器人「${run.agentName || ''}」完成开发（派工单「${run.dispatch.title}」）\n\n${result.summary}${commitLines ? `\n\n**提交**\n${commitLines}` : ''}${branch ? `\n分支：${branch}` : ''}${prUrl ? `\nPR：${prUrl}` : ''}${testResult ? `\n测试：${typeof testResult === 'string' ? testResult : JSON.stringify(testResult)}` : ''}` } })
   })

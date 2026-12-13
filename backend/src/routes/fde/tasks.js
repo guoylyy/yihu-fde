@@ -11,6 +11,7 @@ import { validateNewEdge, detachTaskEdges, loadTaskNeighbors } from '../../servi
 import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../services/activeWork.js'   // v2.12.0(#1254)
 import { isArchivedStatus } from '../../services/projectArchive.js'
 import { parseActualHours, hoursOut, taskOut, INVALID, ACTUAL_HOURS_MSG } from '../../lib/taskHours.js'
+import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
 
 // 内部员工视角可看 agent 身份; 客户/外部角色只给「正在自动开发」一层
 function isInternalView(user) {
@@ -21,7 +22,10 @@ const router = express.Router()
 router.use(internalAuth)
 
 // v1.9.7(#353) 状态流: 收件箱(TODO)→等候生产(QUEUED)→生产中(IN_PROGRESS)→生产完成(DONE)→已验收(VERIFIED)
-const TASK_STATUS = ['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK']   // REWORK 仅存量兼容(v2.8.5 验收下线后不再产生)
+// 0.7.0 P1-c: BLOCKED 阻塞(进入 / 离开都写 delivery_log, 原因走 body.note); ARCHIVED 只由历史迁移写入, 不接受手动置
+const TASK_STATUS = ['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'BLOCKED', 'REWORK']   // REWORK 仅存量兼容(v2.8.5 验收下线后不再产生)
+/** 阻塞原因 / 状态说明(写 delivery_log.note) */
+const statusNote = body => (body?.note ?? body?.reason ?? null) || null
 
 /** 通知被指派的人(assigneeId 是 engineer.id); 返回被指派人的姓名, 给活动流用 */
 async function notifyAssigned({ taskId, projectId, title, assigneeId, actorId }) {
@@ -415,6 +419,9 @@ router.post('/', requirePermission('task.create'), async (req, res) => {
       }
     })
 
+    // 0.7.0 P1-c: 直接建成进行中 / 完成也是一次状态变化
+    await logStatusChange(prisma, { taskId: task.id, from: null, to: task.status, operatorId: req.user.userId ?? req.user.id, note: statusNote(req.body) })
+
     // v2.8.0(#1143) 路径图: 建任务顺手挂前置 dependsOn: [taskId]; 新节点不可能成环, 只校验同项目/存在
     const dependsOn = Array.isArray(req.body.dependsOn) ? [...new Set(req.body.dependsOn.map(String))].slice(0, 20) : []
     const dependencyErrors = []
@@ -546,6 +553,9 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
     }
 
     const task = await prisma.task.update({ where: { id }, data })
+    if (data.status !== undefined) {
+      await logStatusChange(prisma, { taskId: id, from: existing.status, to: task.status, operatorId: req.user.userId ?? req.user.id, note: statusNote(req.body) })
+    }
 
     // v2.8.0(#1143) 路径图: 跨项目移动后旧项目里的依赖边全部失效(边只能在同项目内), 评论留痕
     if (data.projectId && data.projectId !== existing.projectId) {
@@ -660,6 +670,7 @@ router.post('/batch-verify', requirePermission('task.changeStatus'), async (req,
       const why = verifyBlocked(req.user, task)
       if (why) { failed.push({ id: String(id), reason: why }); continue }
       await prisma.task.update({ where: { id }, data: { status: 'VERIFIED' } })
+      await logStatusChange(prisma, { taskId: id, from: task.status, to: 'VERIFIED', operatorId: req.user.userId ?? req.user.id })   // DONE→VERIFIED 不重复记完成
       await recordActivity({
         actorId: req.user.id, entity: 'task', entityId: id,
         action: 'verified', summary: `任务 "${task.title}" 状态：DONE → VERIFIED（批量验收）`
@@ -750,6 +761,7 @@ router.post('/:id/status', requirePermission('task.changeStatus'), async (req, r
       if (!body) return res.status(404).json({ code: 9004, message: '任务不存在' })
       return res.status(409).json(body)
     }
+    await logStatusChange(prisma, { taskId: id, from: existing.status, to: status, operatorId: req.user.userId ?? req.user.id, note: statusNote(req.body) })
     const task = await prisma.task.findUnique({ where: { id } })
     await recordActivity({
       actorId: req.user.id,
