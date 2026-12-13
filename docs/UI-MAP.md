@@ -1,4 +1,4 @@
-# UI 地图（0.7.0 P2-b 起）
+# UI 地图（0.7.0 P2-b 起；0.7.1 工时放回菜单）
 
 后台导航的最终形态，以及下线模块的去处。菜单数据只有一份：`frontend/src/views/admin/navMenu.js`。桌面侧栏和手机抽屉都从它渲染。
 菜单项集合由 `frontend/test/views/nav-menu.test.js` 断言，改菜单要同时改那里和本文。
@@ -13,6 +13,7 @@
   ├ 需求文档                     /admin/requirement-docs   project.view
   ├ 项目管理                     /admin/projects           project.view
   ├ 功能                         /admin/tasks              project.view（工程师兜底可见）
+  ├ 工时                         /admin/timesheets         timesheet.view（0.7.1 放回）
   ├ 客户                         /admin/customers          customer.view
   ├ 知识库                       /admin/knowledge          knowledge.view
   └ 开发上手                     /admin/onboarding         全员
@@ -43,11 +44,11 @@
 - 铃铛里的「查看全部」直接去完整通知列表（`/admin/notifications?legacy=1`）。
 - 想法 Ideas：最终形态里保留了「创意中心」（`/admin/ideas`），所以这一轮没有隐藏它。要下线的话，在 `navMenu.js` 里删掉这一项，再在 `retiredModules.js` 加一条即可。
 
-## 工时降级（需求 6.4）
+## 工时：两个入口并存（0.7.1）
 
-- 菜单「工时」已移除。
-- 实际工时在功能详情里填（`TaskDetailDialog` 的「实际工时」，写 `tasks.actual_hours`），列表页可勾选显示「实际工时」列。
-- `/admin/timesheets` 仍可直达，页顶提示「工时已并入功能，此处仅查看历史」。页上不再提供「报工」按钮，旧数据的筛选、导出和审批照旧。
+- 0.7.0 按需求 6.4 把菜单「工时」摘掉了。0.7.1 放回到「项目交付」组的「功能」之后，因为大家要在里面看自己的报工。
+- 工时页 `/admin/timesheets` 页顶是一句中性说明：「我的报工：按周查看自己填报的工时；单条工时也可以在功能详情里填」。页面功能完整，「报工」按钮按 `timesheet.create` 显示；看他人的工时、筛选、导出和审批都按原权限。
+- 功能详情里的「实际工时」保留不动（`TaskDetailDialog`，写 `tasks.actual_hours`），列表页可勾选显示「实际工时」列。
 
 ## 不在菜单里、地址照常可用的页面
 

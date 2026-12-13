@@ -2027,7 +2027,7 @@
     "delete_these_hours": "确定删除此工时？",
     "hours_deleted": "工时已删除",
     "timesheets_xlsx": "工时月报_{p0}.xlsx",
-    "legacy_banner": "工时已并入@:{'term.feature'}（在@:{'term.feature'}详情里填「实际工时」），此处仅查看历史。"
+    "intro": "我的报工：按周查看自己填报的工时；单条工时也可以在@:{'term.feature'}详情里填"
   },
   "users": {
     "internal_accounts_administrators_only": "共 {p0} 个内部账号 · 仅管理员可访问",

@@ -37,7 +37,7 @@
             </el-menu-item>
           </el-sub-menu>
         </template>
-        <!-- AI 助手入口在右上角(.header-right), 不占侧栏; 工时 0.7.0 P2-b 起不进菜单(功能详情填实际工时) -->
+        <!-- AI 助手入口在右上角(.header-right), 不占侧栏; 工时 0.7.1 放回项目交付组(功能之后), 功能详情的实际工时照旧 -->
       </el-menu>
     </el-aside>
     <!-- sidebar 为 fixed 脱离文档流, content-wrap 用 margin-left 让位 -->
@@ -182,11 +182,11 @@
 import { $t } from '@/i18n'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick, Timer } from '@element-plus/icons-vue'
 // 0.7.0 P2-b 铃铛「查看全部」去完整通知列表(通知菜单已摘, 直连 /admin/notifications 是「已并入顶栏铃铛」提示页)
 import { NOTIFICATIONS_FULL_LIST } from './retired/retiredModules.js'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS } from './navMenu.js'
-const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim }
+const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Timer }
 import { fde } from '@/api/index.js'
 import LangSwitch from '@/components/common/LangSwitch.vue'
 import { can as permCan, refreshMyPermissions, clearMyPermissions } from '@/api/permissions.js'

@@ -1,12 +1,12 @@
 <template>
   <div class="timesheets-page">
-    <!-- 工时降级(0.5.0; 0.7.0 P2-b 菜单再摘): 页面与接口保留, 只看历史; 新工时在功能详情里填「实际工时」 -->
-    <el-alert type="info" :closable="false" show-icon class="legacy-banner" data-test="timesheets-legacy"
-      :title="$t('timesheets.legacy_banner')" />
+    <!-- 0.7.1 工时放回菜单: 我的报工(按周看自己填的, 能看他人按原权限); 单条工时也可在功能详情里填「实际工时」, 两个入口并存 -->
+    <el-alert type="info" :closable="false" show-icon class="intro-banner" data-test="timesheets-intro"
+      :title="$t('timesheets.intro')" />
     <div class="page-header">
       <h2 class="page-title">{{ $t('common.hours') }}</h2>
       <p class="hint">{{ $t('timesheets.entries_hours_matching_filters', { p0: pagination.total, p1: totalHours }) }}</p>
-      <el-button v-if="can('timesheet.create') && !TIMESHEETS_READONLY" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>{{ $t('timesheets.log_hours') }}</el-button>
+      <el-button v-if="can('timesheet.create')" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>{{ $t('timesheets.log_hours') }}</el-button>
       <el-button type="success" @click="exportExcel"><el-icon><Download /></el-icon>{{ $t('timesheets.export_monthly_report') }}</el-button>
       <!-- v2.1.7(#495): 报工任务关联覆盖率观察(审批人/管理员) -->
       <el-button v-if="can('timesheet.approve')" @click="openCoverage">{{ $t('timesheets.link_coverage') }}</el-button>
@@ -250,8 +250,6 @@ import { Plus, Download, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fde, formatDate } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
-// 0.7.0 P2-b 工时并入功能: 这里只看历史, 不再从这里报新工时(接口保留)
-const TIMESHEETS_READONLY = true
 
 const route = useRoute()
 
@@ -647,7 +645,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.legacy-banner { margin-bottom: 12px; }
+.intro-banner { margin-bottom: 12px; }
 .page-header { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
 /* v1.2.9: hint 占满左侧, 按钮统一靠最右 */
 .page-header .hint { margin-right: auto; }
@@ -656,4 +654,12 @@ onMounted(() => {
 .filter-card, .table-card { background: white; border: 1px solid rgba(28, 25, 23, 0.1); margin-bottom: 16px; }
 .batch-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .batch-hint { font-size: 12px; color: #909399; }
+/* 0.7.1 工时回到菜单, 手机上常用: 标题不折成竖排, 按钮换行; 日期范围不超出筛选卡 */
+@media (max-width: 768px) {
+  .page-header { flex-wrap: wrap; align-items: center; }
+  .page-title { white-space: nowrap; margin-bottom: 0; }
+  .page-header .el-button + .el-button { margin-left: 0; }
+  .filter-card :deep(.el-form-item) { max-width: 100%; }
+  .filter-card :deep(.el-date-editor--daterange) { width: 100% !important; max-width: 100%; box-sizing: border-box; }
+}
 </style>

@@ -2027,7 +2027,7 @@
     "delete_these_hours": "Delete these hours?",
     "hours_deleted": "Hours deleted",
     "timesheets_xlsx": "timesheets_{p0}.xlsx",
-    "legacy_banner": "Hours now live on @:{'term.feature'} (fill in \"Actual hours\" in @:{'term.feature'} details). This page is for viewing history only."
+    "intro": "My hours: review the hours you have logged, week by week. A single entry can also be logged in @:{'term.feature'} details."
   },
   "users": {
     "internal_accounts_administrators_only": "{p0} internal accounts · administrators only",

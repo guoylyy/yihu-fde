@@ -7,7 +7,7 @@
 //   技能 Skills     → 知识库        /admin/skills
 //   派工 Dispatch   → 功能          /admin/dispatch(原先没有独立页, 入口在项目规划的「派工」「机器人」按钮, 一并摘掉)
 //   通知 Notifications → 顶栏铃铛    /admin/notifications(铃铛保留, 站内通知照常; 铃铛里的「查看全部」带 ?legacy=1 打开完整列表)
-//   工时 Timesheets —— 不走提示页: 菜单摘掉, /admin/timesheets 仍可直达, 页顶提示「工时已并入功能, 此处仅查看历史」
+//   工时 Timesheets —— 不算下线: 0.7.1 放回菜单, 见 navMenu.js
 
 export const RETIRED_MODULES = {
   assets: { name: 'common.asset_library', into: 'common.knowledge_base', to: '/admin/knowledge', legacy: true },

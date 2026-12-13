@@ -85,7 +85,7 @@ const routes = [
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
       { path: 'engineer-profiles', name: 'AdminEngineerProfiles', component: () => import('@/views/admin/EngineerProfiles.vue'),
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
-      // 工时降级成功能字段(0.5.0 起; 0.7.0 P2-b 菜单再次摘掉): 路由保留可直达, 页顶提示「工时已并入功能, 此处仅查看历史」
+      // 工时: 0.7.1 放回菜单(项目交付组, 功能之后) —— 我的报工; 功能详情里的「实际工时」照旧
       { path: 'timesheets', name: 'AdminTimesheets', component: () => import('@/views/admin/Timesheets.vue'),
         meta: { requiredPerm: 'timesheet.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 交付物模块已下线, 旧入口跳项目列表
