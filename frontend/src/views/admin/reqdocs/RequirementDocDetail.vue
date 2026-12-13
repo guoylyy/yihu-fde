@@ -103,7 +103,38 @@
                   <el-button v-if="drafts" size="small" type="primary" :disabled="!drafts.length" :loading="busy === 'confirm'" data-test="rdd-confirm" @click="doConfirm">{{ $t('reqdoc.confirm_import') }}</el-button>
                 </template>
               </div>
-              <el-alert v-if="drafts" type="info" :closable="false" show-icon class="rdd-draft-alert" :title="$t('reqdoc.draft_banner', { n: drafts.length })" />
+              <!-- 0.7.2 解析来源: 从哪个章节、按表格还是列表; 跳过了哪些章节 -->
+              <div v-if="drafts && (extractSrcLine || drafts.length)" data-test="rdd-extract-src">
+                <el-alert type="info" :closable="false" show-icon class="rdd-draft-alert" :title="extractSrcLine || $t('reqdoc.extract_draft_tip')">
+                  <template v-if="extractSrcLine" #default>
+                    <div>{{ $t('reqdoc.extract_draft_tip') }}</div>
+                    <div v-if="skippedLine" class="rdd-extract-skipped" data-test="rdd-extract-skipped">{{ skippedLine }}</div>
+                  </template>
+                </el-alert>
+              </div>
+              <!-- 0.7.2 一条都没解析出来: 不只报错, 给三条能做的路 -->
+              <div v-if="drafts && !drafts.length" class="rdd-zero" data-test="rdd-extract-zero">
+                <div class="rdd-zero-title">{{ $t('reqdoc.extract_zero_title') }}</div>
+                <div v-if="extractFail" class="rdd-muted">{{ $t('reqdoc.extract_zero_reason') }}</div>
+                <ol class="rdd-zero-ways">
+                  <li data-test="rdd-zero-way-heading">
+                    <span class="rdd-zero-no">①</span><span>{{ $t('reqdoc.extract_way_heading') }}</span>
+                    <el-button v-if="acts.edit" link type="primary" size="small" data-test="rdd-zero-edit" @click="editOpen = true">{{ $t('reqdoc.extract_edit_doc') }}</el-button>
+                  </li>
+                  <li data-test="rdd-zero-way-table"><span class="rdd-zero-no">②</span><span>{{ $t('reqdoc.extract_way_table') }}</span></li>
+                  <li data-test="rdd-zero-way-manual">
+                    <span class="rdd-zero-no">③</span><span>{{ $t('reqdoc.extract_way_manual') }}</span>
+                    <el-button link type="primary" size="small" data-test="rdd-add-manual" @click="addManual">{{ $t('reqdoc.extract_add_manual') }}</el-button>
+                  </li>
+                </ol>
+                <details v-if="extractFail" class="rdd-zero-heads" data-test="rdd-zero-headings">
+                  <summary>{{ $t('reqdoc.extract_headings', { n: extractFail.skippedHeadings.length }) }}</summary>
+                  <div v-for="h in extractFail.skippedHeadings" :key="h.line" class="rdd-zero-head">
+                    <span class="rd-mono">{{ h.title }}</span><span class="rdd-muted"> · {{ $t(`reqdoc.extract_reason.${h.reason}`) }}</span>
+                  </div>
+                  <div v-if="!extractFail.skippedHeadings.length" class="rdd-muted">{{ $t('reqdoc.extract_no_headings') }}</div>
+                </details>
+              </div>
               <el-progress
                 v-if="!drafts && doc.functionCount" :percentage="fnStats.rate" :stroke-width="4" :show-text="false"
                 :color="fnStats.rate === 100 ? '#2e7d4f' : '#d2521e'" class="rdd-fn-progress"
@@ -186,7 +217,10 @@
                 </el-table-column>
               </el-table>
               </div>
-              <div v-else class="rdd-empty-tab">{{ $t('reqdoc.no_functions') }}</div>
+              <div v-if="drafts && drafts.length && acts.extract" class="rdd-add-row">
+                <el-button link type="primary" size="small" data-test="rdd-add-manual-more" @click="addManual">+ {{ $t('reqdoc.extract_add_manual') }}</el-button>
+              </div>
+              <div v-if="!fnRows.length && !drafts" class="rdd-empty-tab">{{ $t('reqdoc.no_functions') }}</div>
               <div class="rdd-sr" aria-live="polite">{{ liveMsg }}</div>
             </el-tab-pane>
 
@@ -334,7 +368,8 @@ import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rang
 import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
   exportFilename, filenameFromDisposition,
-  PLAN_BUCKETS, moveItem, dropTarget, planLabel, hasPlan, planBody, functionStats, sameOrder
+  PLAN_BUCKETS, moveItem, dropTarget, planLabel, hasPlan, planBody, functionStats, sameOrder,
+  extractSourceText, extractFailure, manualDraft
 } from './reqDocUtils.js'
 
 const route = useRoute()
@@ -348,6 +383,9 @@ const loadError = ref('')
 const busy = ref('')
 const sideTab = ref('functions')
 const drafts = ref(null)
+const extractResult = ref(null)   // 0.7.2 解析成功: {strategy, sectionTitle, tableHeader, total, skippedHeadings}
+const extractFail = ref(null)     // 0.7.2 422 NO_FUNCTION_TABLE: {headings, skippedHeadings, suggestion}
+let manualSeq = 0
 const comments = ref([])
 const editOpen = ref(false)
 const bodyRef = ref(null)
@@ -510,17 +548,46 @@ async function doRevoke() {
 }
 
 // ---------------- 功能清单 ----------------
+// 0.7.2 草稿收起(放弃 / 入库 / 切文档)时, 解析来源一起清掉
+watch(drafts, v => { if (!v) { extractResult.value = null; extractFail.value = null } })
+const extractSrcLine = computed(() => {
+  const s = extractSourceText(extractResult.value)
+  return s ? $t(s.key, { ...s.params, how: $t(s.how) }) : ''
+})
+const skippedLine = computed(() => {
+  const list = (extractResult.value?.skippedHeadings || []).map(h => h.title)
+  return list.length ? $t('reqdoc.extract_skipped', { list: list.join('、') }) : ''
+})
 async function doExtract() {
   busy.value = 'extract'
   try {
-    const r = await fde.requirementDocs.extract(doc.value.id)
-    drafts.value = r.items || []
+    const { items, ...meta } = await fde.requirementDocs.extract(doc.value.id)
+    drafts.value = items || []
+    extractResult.value = meta
+    extractFail.value = null
     sideTab.value = 'functions'
   } catch (e) {
-    ElMessage.error(e.message)
+    const fail = extractFailure(e)
+    if (!fail) { ElMessage.error(e.message); return }
+    drafts.value = []
+    extractResult.value = null
+    extractFail.value = fail
+    sideTab.value = 'functions'
   } finally {
     busy.value = ''
   }
+}
+async function addManual() {
+  let name
+  try {
+    const r = await ElMessageBox.prompt($t('reqdoc.extract_add_prompt'), $t('reqdoc.extract_add_manual'), {
+      inputPlaceholder: $t('reqdoc.extract_add_ph'),
+      inputValidator: v => (String(v || '').trim() ? true : $t('reqdoc.extract_add_prompt'))
+    })
+    name = r.value
+  } catch { return }
+  const d = manualDraft(name, manualSeq++)
+  if (d) drafts.value = [...(drafts.value || []), d]
 }
 async function doConfirm() {
   busy.value = 'confirm'
@@ -1016,7 +1083,18 @@ onBeforeUnmount(() => {
 .rdd-fn-bar .el-button + .el-button { margin-left: 0; }
 .rdd-spacer { flex: 1; }
 .rdd-draft-alert { margin-bottom: 8px; }
-.rdd-draft-alert :deep(.el-alert__title) { font-size: 12px; line-height: 1.5; }
+.rdd-draft-alert :deep(.el-alert__title) { font-size: 12px; line-height: 1.5; font-weight: 600; color: #3a352f; }
+.rdd-draft-alert :deep(.el-alert__description) { font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.rdd-extract-skipped { color: #8a847a; margin-top: 2px; }
+.rdd-zero { border: 1px dashed rgba(28, 25, 23, .18); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; line-height: 1.6; }
+.rdd-zero-title { font-weight: 600; color: #3a352f; }
+.rdd-zero-ways { list-style: none; padding: 0; margin: 6px 0 0; }
+.rdd-zero-ways li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 3px 0; }
+.rdd-zero-no { color: #d2521e; font-weight: 600; }
+.rdd-zero-heads { margin-top: 6px; }
+.rdd-zero-heads summary { cursor: pointer; color: #5c574f; font-size: 12px; }
+.rdd-zero-head { font-size: 12px; padding: 1px 0 1px 8px; }
+.rdd-add-row { margin-top: 4px; }
 .rdd-fn-table { width: 100%; }
 .rdd-fn-table :deep(.cell) { padding: 0 6px; }
 .rdd-fn-name { font-weight: 500; }

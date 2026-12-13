@@ -189,12 +189,50 @@ describe('需求文档 P1-a', () => {
     assert.equal(r.data.items[2].priority, 'LOW')
     assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(d.id) } }), before, 'extract 不落库')
 
+    // 0.7.2 响应带来源: 用的哪条策略、哪个章节、表头、跳过的章节
+    assert.equal(r.data.strategy, 'S1')
+    assert.equal(r.data.sectionTitle, '## 四、功能清单')
+    assert.deepEqual(r.data.tableHeader, ['优先级', '编号', '功能名称', '验收标准', '说明'])
+    assert.deepEqual(r.data.skippedHeadings, [{ title: '## 一、背景', line: 3, reason: 'EXCLUDED' }])
+
     const none = await api(PM.token).post(R, { projectId: String(P.id), title: '没有功能清单', contentMd: '# x\n\n## 一、背景\n\n随便写写\n' })
     docIds.push(none.data.id)
     const e = await api(PM.token).post(`${R}/${none.data.id}/extract`)
     assert.equal(e.status, 422)
     assert.equal(e.raw.error, 'NO_FUNCTION_TABLE')
     assert.equal(e.code, 8305)
+    // 0.7.2 ⑦ 错误里带全部标题(含跳过原因) + 建议文案
+    assert.deepEqual(e.raw.details.headings, ['# x', '## 一、背景'])
+    assert.deepEqual(e.raw.details.skippedHeadings.map(h => h.reason), ['DOC_TITLE', 'EXCLUDED'])
+    assert.equal(e.raw.details.suggestion, '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字')
+    assert.ok(e.message.includes('把标题改成含「功能」二字'))
+  })
+
+  test('0.7.2 「## 三、功能需求」写法: extract → S2 + 来源章节 → confirm 入库条数一致; LEGACY 仍不能解析', async () => {
+    const md = '# 仓储升级需求说明书\n\n## 一、项目背景\n人工记账。\n\n## 三、功能需求\n\n| 序号 | 功能名称 | 描述 |\n|---|---|---|\n| 1 | 入库扫码 | PDA 扫码 |\n| 2 | 库位推荐 | 按品类 |\n| 3 | 出库复核 | 二次扫码 |\n\n## 四、非功能需求\n\n| 编号 | 需求 |\n|---|---|\n| N1 | 性能 |\n'
+    const d = await api(PM.token).post(R, { projectId: String(P.id), title: '功能需求写法', contentMd: md })
+    assert.equal(d.status, 200, d.message)
+    docIds.push(d.data.id)
+    const r = await api(PM.token).post(`${R}/${d.data.id}/extract`)
+    assert.equal(r.status, 200, r.message)
+    assert.equal(r.data.strategy, 'S2')
+    assert.equal(r.data.sectionTitle, '## 三、功能需求')
+    assert.equal(r.data.total, 3)
+    assert.deepEqual(r.data.items.map(i => i.name), ['入库扫码', '库位推荐', '出库复核'])
+    assert.ok(r.data.skippedHeadings.some(h => h.title === '## 四、非功能需求' && h.reason === 'EXCLUDED'))
+    const c = await api(PM.token).post(`${R}/${d.data.id}/functions/confirm`, { items: r.data.items })
+    assert.equal(c.status, 200, c.message)
+    assert.equal(c.data.created, 3)
+    assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(d.data.id), deletedAt: null } }), 3)
+
+    const legacy = await createDoc(prisma, { projectId: P.id, status: 'LEGACY', title: 'P 历史(功能需求写法)', docType: 'MD', contentMd: md, createdBy: BigInt(PM.id) })
+      .catch(async e => {
+        if (e.kind !== 'LEGACY_EXISTS') throw e
+        return prisma.requirementDoc.findFirst({ where: { projectId: P.id, status: 'LEGACY' } })
+      })
+    const lx = await api(PM.token).post(`${R}/${legacy.id}/extract`)
+    assert.equal(lx.status, 400)
+    assert.equal(lx.raw.error, 'STATE_INVALID')
   })
 
   test('confirm: 改过 / 删过的草稿落 tasks(requirementDocId 指向本文档); 同编号再确认是更新不重复建; functions 含状态与完成率', async () => {

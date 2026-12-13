@@ -16,7 +16,7 @@ import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename } from '../
 import { logInternalAction } from '../../lib/audit.js'
 import { docxToMarkdown } from '../../services/docxMarkdown.js'
 import {
-  DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, extractFunctions,
+  DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, parseFunctions,
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
   PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody
 } from '../../services/requirementDocs.js'
@@ -494,12 +494,16 @@ function assertFunctionsEditable(doc) {
   }
 }
 
-/** POST /:id/extract 解析「## 四、功能清单」表格 → 功能草稿(不落库); 仅 DRAFT / REJECTED */
+/**
+ * POST /:id/extract 解析正文里的功能(表格 / 列表) → 功能草稿(不落库); 仅 DRAFT / REJECTED。
+ * 0.7.2: 按 S1 功能清单 → S2 同义标题 → S3 全文找表 → S4 列表 依次尝试, 返回用了哪条、从哪个章节、哪张表头;
+ * 都没有 → 422 NO_FUNCTION_TABLE, details = {headings, skippedHeadings, suggestion}
+ */
 router.post('/:id/extract', requirePermission('task.create'), wrap('extract', async (req, res) => {
   const doc = await loadDoc(req)
   assertFunctionsEditable(doc)
-  const items = extractFunctions(doc.contentMd)
-  res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: items.length, items } })
+  const r = parseFunctions(doc.contentMd)
+  res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: r.items.length, ...r } })
 }))
 
 function cleanItem(raw, i) {

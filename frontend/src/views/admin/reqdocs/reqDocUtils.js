@@ -215,6 +215,39 @@ export function functionCountText(row) {
   return row.doneCount != null ? `${row.doneCount}/${total}` : String(total)
 }
 
+// ---------------- 功能解析来源(0.7.2) ----------------
+// 后端 POST /:id/extract 按 S1 功能清单 → S2 同义标题 → S3 全文找表 → S4 列表 依次尝试, 返回用了哪条、从哪个章节
+export const EXTRACT_STRATEGIES = ['S1', 'S2', 'S3', 'S4']
+
+/** 解析结果 → 来源那句话的 i18n {key, params}: 「从「## 三、功能需求」解析出 12 条（按表格）」; 没有章节标题时不提章节 */
+export function extractSourceText(r) {
+  if (!r || !EXTRACT_STRATEGIES.includes(r.strategy)) return null
+  const n = r.total ?? r.items?.length ?? 0
+  const how = `reqdoc.extract_how.${r.strategy}`
+  return r.sectionTitle
+    ? { key: 'reqdoc.extract_src', params: { title: r.sectionTitle, n }, how }
+    : { key: 'reqdoc.extract_src_nosec', params: { n }, how }
+}
+
+/** 422 NO_FUNCTION_TABLE 的错误 → {headings, skippedHeadings, suggestion}; 别的错误返回 null(照常报错) */
+export function extractFailure(err) {
+  const body = err?.data
+  if (!body || body.error !== 'NO_FUNCTION_TABLE') return null
+  const d = body.details || {}
+  return {
+    headings: Array.isArray(d.headings) ? d.headings : [],
+    skippedHeadings: Array.isArray(d.skippedHeadings) ? d.skippedHeadings : [],
+    suggestion: d.suggestion || ''
+  }
+}
+
+/** 手工添加的一条草稿(没有原文行号, line = 0); 名称空返回 null */
+export function manualDraft(name, seq = 0) {
+  const n = String(name ?? '').trim()
+  if (!n) return null
+  return { itemNo: null, name: n.slice(0, 200), description: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 0, manual: seq + 1 }
+}
+
 // ---------------- 目录 ----------------
 /**
  * 渲染后的标题节点 → 目录项。只收 h1–h3; level 归一成相对最小级(1 起), 便于缩进。

@@ -18,16 +18,17 @@ export const ERR = {
 }
 
 export class DocError extends Error {
-  constructor(kind, message, data) {
+  constructor(kind, message, data, details) {
     super(message)
     this.kind = kind
     this.data = data
+    this.details = details
   }
 }
 
 export function sendDocError(res, e) {
   const k = ERR[e.kind] || ERR.VALIDATION
-  return res.status(k.status).json({ code: k.code, error: k.error, message: e.message, ...(e.data ? { data: e.data } : {}) })
+  return res.status(k.status).json({ code: k.code, error: k.error, message: e.message, ...(e.data ? { data: e.data } : {}), ...(e.details ? { details: e.details } : {}) })
 }
 
 // ---------------- 状态机(4.6) ----------------
@@ -107,19 +108,67 @@ export function normalizePriority(raw) {
   return 'MEDIUM'
 }
 
-// ---------------- 功能清单表格解析(4.3 / 6.1: 一行 = 一个功能, 不做语义理解) ----------------
+// ---------------- 功能清单解析(4.3 / 6.1: 一行 = 一个功能, 不做语义理解) ----------------
+// 0.7.2 兼容真实写法: 按顺序尝试, 命中即停, 返回用的是哪一条(strategy)
+//   S1 指定标题: 标题含「功能清单」, 取其下第一张认得出名称列的表
+//   S2 同义标题: 标题含 功能 > 交付内容/本期交付/需求项 > 需求/范围(按档、档内按文中顺序), 取其下第一张能用的表
+//   S3 全文找表: 整篇里认得出名称列、数据行 ≥1 的表, 取行数最多的
+//   S4 列表兜底: 没有可用表格时, 找每项以 F1 / 1) / 【P0】 / 「名称」 开头的列表, 一项一条
+//   S5 都没有 → NO_FUNCTION_TABLE(422), details 带全部标题 + 跳过原因 + 建议
+// 排除误伤: 标题含 非功能 / 不在范围 / 背景 / 术语 / 修订记录 的章节(含其子章节)里的表和列表一律不用;
+// 文档标题(全文唯一的一级标题且在最前)不算同义章节, 否则「# xx 需求文档」会把整篇都圈进 S2
+const EXCLUDE_RE = /非功能|不在范围|背景|术语|修订记录/
+const S1_RE = /功能清单/
+const S2_TIERS = [/功能/, /交付内容|本期交付|需求项/, /需求|范围/]
+export const PARSE_STRATEGIES = ['S1', 'S2', 'S3', 'S4']
+export const NO_FUNCTION_SUGGESTION = '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字'
+
+// 列名: 先精确匹配, 再按「包含」宽容匹配; 其余列忽略, 缺列不报错, 缺名称列这张表就不算功能表
 const COLUMN_ALIASES = {
-  itemNo: ['编号', '序号', 'no', 'id', '#'],
-  name: ['功能名称', '功能', '名称', 'name'],
-  description: ['说明', '描述', '功能说明', 'description'],
-  acceptanceCriteria: ['验收标准', '验收', 'acceptance', 'acceptancecriteria'],
-  priority: ['优先级', 'priority']
+  itemNo: ['编号', '序号', '编号/id', 'no', 'id', '#', '功能编号', '需求编号'],
+  name: ['功能名称', '名称', '功能', '需求', '需求名称', '功能点', '功能项', '需求项', 'name'],
+  description: ['说明', '描述', '备注', '内容', '功能说明', '功能描述', '需求描述', '需求说明', 'description'],
+  acceptanceCriteria: ['验收标准', '验收', '完成标准', '判定标准', 'acceptance', 'acceptancecriteria'],
+  priority: ['优先级', '优先', '级别', 'priority']
 }
+const COLUMN_FUZZY = [
+  ['itemNo', h => /编号|序号/.test(h)],
+  ['acceptanceCriteria', h => /验收|完成标准|判定标准/.test(h)],
+  ['priority', h => /优先/.test(h)],
+  ['name', h => /名称/.test(h) || (/功能|需求/.test(h) && !/说明|描述|备注|内容|编号|验收|优先/.test(h))],
+  ['description', h => /说明|描述|备注|内容/.test(h)]
+]
+// 没有名称列时, 「描述」类列就当名称用(只有一列文本的写法: 编号 | 描述 | 优先级)
+const DESC_AS_NAME = ['描述', '说明', '功能描述', '需求描述', '功能说明', '需求说明', 'description']
+
+const normHeader = cell => String(cell || '')
+  .replace(/[*`_~\s]/g, '')
+  .replace(/[（(][^）)]*[）)]/g, '')
+  .replace(/[.:：。]+$/, '')
+  .toLowerCase()
 
 function headerKey(cell) {
-  const h = cell.replace(/[*`_\s]/g, '').toLowerCase()
+  const h = normHeader(cell)
+  if (!h) return null
   for (const [key, names] of Object.entries(COLUMN_ALIASES)) if (names.includes(h)) return key
+  for (const [key, test] of COLUMN_FUZZY) if (test(h)) return key
   return null
+}
+
+/** 表头 → 每列对应的字段(同字段只认第一列); 认不出名称列返回 null */
+export function mapHeader(cells) {
+  const keys = cells.map(headerKey)
+  const seen = new Set()
+  const out = keys.map(k => (k && !seen.has(k) ? (seen.add(k), k) : null))
+  if (!out.includes('name')) {
+    const k = cells.findIndex((c, i) => out[i] === 'description' && DESC_AS_NAME.includes(normHeader(c)))
+    if (k < 0) return null
+    out[k] = 'name'
+    // 名称列让给了「描述」, 其余没被占用的说明类列(备注 / 内容)补位成说明
+    const d = keys.findIndex((key, i) => i !== k && key === 'description')
+    if (d >= 0) out[d] = 'description'
+  }
+  return out
 }
 
 /** 拆一行表格: 去首尾竖线, 认 \| 转义 */
@@ -141,67 +190,228 @@ export function splitRow(line) {
 const isTableLine = l => /^\s*\|/.test(l)
 const isSeparatorRow = cells => cells.length > 0 && cells.every(c => /^:?-{1,}:?$/.test(c.replace(/\s/g, '')))
 const cellText = c => c.replace(/<br\s*\/?>/gi, '\n').trim()
-
-/** 找「功能清单」章节: 标题里含「功能清单」的任意级 ATX 标题, 到下一个同级或更高级标题为止(围栏代码块里的 # 不算) */
-function findSection(lines) {
-  let inFence = false
-  let start = -1
-  let level = 0
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\s*(```|~~~)/.test(lines[i])) { inFence = !inFence; continue }
-    if (inFence) continue
-    const h = /^(#{1,6})\s+(.*)$/.exec(lines[i])
-    if (!h) continue
-    if (start < 0) {
-      if (h[2].includes('功能清单')) { start = i; level = h[1].length }
-    } else if (h[1].length <= level) {
-      return { start, end: i }
-    }
-  }
-  return start < 0 ? null : { start, end: lines.length }
-}
+const LIST_RE = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/
 
 /**
- * 解析 Markdown 第四节功能清单表格 → 功能草稿(不落库)。
- * 返回 [{itemNo, name, description, acceptanceCriteria, priority, priorityRaw, line}], line 为原文 1 起行号。
- * 数量 = 表格数据行数(表头、分隔行、全空行不算)。章节或表格(含「功能名称」列)找不到 → DocError NO_FUNCTION_TABLE
+ * 扫一遍正文(围栏代码块里的不算): ATX 标题(带章节结束行)、表格(表头 + 分隔行齐全)、列表块(顶层项)
  */
-export function extractFunctions(md) {
-  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n')
-  const sec = findSection(lines)
-  if (!sec) throw new DocError('NO_FUNCTION_TABLE', '文档里没有「功能清单」章节(## 四、功能清单), 无法拆解功能')
-
-  // 章节内第一张「表头 + 分隔行」齐全的表
-  let header = null
-  let i = sec.start + 1
-  for (; i < sec.end - 1; i++) {
-    if (isTableLine(lines[i]) && isTableLine(lines[i + 1]) && isSeparatorRow(splitRow(lines[i + 1]))) {
-      header = splitRow(lines[i]).map(headerKey)
-      break
+function scanDoc(lines) {
+  const headings = []
+  const tables = []
+  const lists = []
+  let inFence = false
+  let list = null
+  const closeList = () => { if (list) { lists.push(list); list = null } }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (/^\s*(```|~~~)/.test(l)) { inFence = !inFence; closeList(); continue }
+    if (inFence) continue
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l)
+    if (h) {
+      closeList()
+      headings.push({ line: i, level: h[1].length, text: h[2].trim(), title: `${h[1]} ${h[2].trim()}` })
+      continue
     }
+    if (isTableLine(l)) {
+      closeList()
+      if (i + 1 < lines.length && isTableLine(lines[i + 1]) && isSeparatorRow(splitRow(lines[i + 1]))) {
+        const t = { line: i, header: splitRow(l), rows: [] }
+        let j = i + 2
+        for (; j < lines.length && isTableLine(lines[j]); j++) {
+          const cells = splitRow(lines[j])
+          if (isSeparatorRow(cells) || cells.every(c => !cellText(c))) continue
+          t.rows.push({ cells, line: j })
+        }
+        tables.push(t)
+        i = j - 1
+      }
+      continue
+    }
+    const m = LIST_RE.exec(l)
+    if (m) {
+      const indent = m[1].replace(/\t/g, '    ').length
+      if (!list) list = { line: i, indent, items: [] }
+      if (indent <= list.indent + 1) list.items.push({ line: i, ordered: /\d/.test(m[2]), marker: m[2], text: m[3].trim() })
+      continue   // 更深缩进的是子项, 不单算
+    }
+    if (!l.trim() || (list && /^\s{2,}\S/.test(l))) continue   // 空行 / 续行不打断列表
+    closeList()
   }
-  if (!header || !header.includes('name')) {
-    throw new DocError('NO_FUNCTION_TABLE', '「功能清单」章节下没有找到功能表格(表头需含「功能名称」列)')
-  }
+  closeList()
+  // 章节结束 = 下一个同级或更高级标题
+  headings.forEach((hd, k) => {
+    const next = headings.slice(k + 1).find(x => x.level <= hd.level)
+    hd.end = next ? next.line : lines.length
+  })
+  return { headings, tables, lists }
+}
 
-  const items = []
-  for (let j = i + 2; j < sec.end && isTableLine(lines[j]); j++) {
-    const cells = splitRow(lines[j])
-    if (isSeparatorRow(cells)) continue
-    if (cells.every(c => !cellText(c))) continue
+/** 第 line 行所在的各级章节(外 → 内) */
+const pathOf = (headings, line) => headings.filter(h => h.line < line && line < h.end)
+
+/** 第 line 行是否落在被排除的章节里(只看 under 及其以内的章节; under 为空看整条路径) */
+function inExcluded(headings, line, under) {
+  return pathOf(headings, line).some(h => (!under || h.level >= under.level) && EXCLUDE_RE.test(h.text))
+}
+
+function tableItems(t, keys) {
+  return t.rows.map(({ cells, line }) => {
     const row = {}
-    header.forEach((key, k) => { if (key && row[key] === undefined) row[key] = cellText(cells[k] ?? '') })
-    items.push({
+    keys.forEach((key, k) => { if (key && row[key] === undefined) row[key] = cellText(cells[k] ?? '') })
+    return {
       itemNo: row.itemNo || null,
       name: row.name || '',
       description: row.description || null,
       acceptanceCriteria: row.acceptanceCriteria || null,
       priority: normalizePriority(row.priority),
       priorityRaw: row.priority || null,
-      line: j + 1
-    })
+      line: line + 1
+    }
+  })
+}
+
+// ---- 列表项: 前缀拆编号 / 优先级 / 名称, 名称取首句, 其余当说明 ----
+const PRIORITY_TAG_RE = /^【\s*(P[0-4]|紧急|最高|高|中|低)\s*】\s*/i
+const PREFIX_RES = [
+  [/^【\s*([^】\s][^】]{0,29}?)\s*】\s*/, 'itemNo'],                         // 【F1】
+  [/^「([^」]{1,100})」\s*[:：]?\s*/, 'name'],                                 // 「名称」说明
+  [/^([A-Za-z]{1,6}[-_]?\d+(?:[.-]\d+)*)(?:[\s.、:：)）]+|(?=[一-龥]))/, 'itemNo'],  // F1 / F-01 / REQ-3
+  [/^(\d{1,3}(?:\.\d+)*)[)）、]\s*/, 'itemNo']                                // 1) / 1、
+]
+const stripInline = s => s.replace(/\*\*|__|`/g, '').trim()
+
+/** 一个列表项 → 功能; 没有认得出的前缀返回 null(有序列表在功能章节里时, 序号本身就算前缀) */
+function listItem(it, allowBareOrdered) {
+  let text = stripInline(it.text)
+  const got = {}
+  for (let guard = 0; guard < 4; guard++) {
+    const p = PRIORITY_TAG_RE.exec(text)
+    if (p && !got.priority) { got.priority = p[1]; text = text.slice(p[0].length); continue }
+    const hit = PREFIX_RES.find(([re, key]) => !got[key] && re.test(text))
+    if (!hit) break
+    const m = hit[0].exec(text)
+    got[hit[1]] = m[1].trim()
+    text = text.slice(m[0].length)
   }
-  return items
+  if (!got.itemNo && !got.priority && !got.name) {
+    if (!(allowBareOrdered && it.ordered)) return null
+    got.itemNo = it.marker.replace(/[.)]$/, '')
+  }
+  let name = got.name
+  let rest = text.trim()
+  if (!name) {
+    const cut = /[。；;！？!?：:]|\s[—–-]{1,2}\s|——/.exec(rest)
+    name = (cut ? rest.slice(0, cut.index) : rest).trim()
+    rest = cut ? rest.slice(cut.index + cut[0].length).trim() : ''
+  }
+  rest = rest.replace(/^[:：—–\-\s]+/, '').trim()
+  if (!name) return null
+  return {
+    itemNo: got.itemNo || null,
+    name,
+    description: rest || null,
+    acceptanceCriteria: null,
+    priority: normalizePriority(got.priority),
+    priorityRaw: got.priority || null,
+    line: it.line + 1
+  }
+}
+
+/** 列表块里每一项都认得出才算功能列表 */
+function listItems(list, allowBareOrdered) {
+  const items = list.items.map(it => listItem(it, allowBareOrdered))
+  return items.length && items.every(Boolean) ? items : null
+}
+
+/**
+ * 解析正文 → 功能草稿(不落库) + 用的哪条策略。
+ * 返回 {strategy, sectionTitle, tableHeader, items, skippedHeadings}
+ *   items: [{itemNo, name, description, acceptanceCriteria, priority, priorityRaw, line}], line 为原文 1 起行号;
+ *     表格: 一行一条(表头、分隔行、全空行不算); 列表: 一项一条
+ *   sectionTitle: 命中的章节标题原样(如「## 三、功能需求」), S3 为表格所在章节(没有为 null)
+ *   tableHeader: 用到的表格的表头(列表为 [])
+ *   skippedHeadings: [{title, line, reason}] 跳过的章节, reason = EXCLUDED(含非功能/背景等) | NO_TABLE(标题像功能章节但下面没有能用的表 / 列表)
+ * 都没有 → DocError NO_FUNCTION_TABLE, details = {headings, skippedHeadings(全部标题及原因, 另有 NOT_MATCHED / DOC_TITLE), suggestion}
+ */
+export function parseFunctions(md) {
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n')
+  const { headings, tables, lists } = scanDoc(lines)
+  const level1 = headings.filter(h => h.level === 1)
+  const docTitle = level1.length === 1 && headings[0] === level1[0] ? level1[0] : null
+  const reasons = new Map()   // heading → reason
+  for (const h of headings) if (EXCLUDE_RE.test(h.text)) reasons.set(h, 'EXCLUDED')
+  const skipped = () => headings.filter(h => reasons.has(h)).map(h => ({ title: h.title, line: h.line + 1, reason: reasons.get(h) }))
+  const usable = (t, under) => !inExcluded(headings, t.line, under) && mapHeader(t.header)
+  const inSection = (x, h) => x.line > h.line && x.line < h.end
+  const hit = (strategy, h, t, items) => ({
+    strategy, sectionTitle: h ? h.title : null, tableHeader: t ? t.header : [], items, skippedHeadings: skipped()
+  })
+
+  // S1 / S2: 关键词章节下第一张能用的表
+  const s1 = headings.filter(h => S1_RE.test(h.text) && !EXCLUDE_RE.test(h.text))
+  const s2 = []
+  for (const re of S2_TIERS) {
+    for (const h of headings) {
+      if (h === docTitle || EXCLUDE_RE.test(h.text) || !re.test(h.text) || s1.includes(h) || s2.includes(h)) continue
+      s2.push(h)
+    }
+  }
+  for (const [strategy, cands] of [['S1', s1], ['S2', s2]]) {
+    for (const h of cands) {
+      for (const t of tables) {
+        if (!inSection(t, h)) continue
+        const keys = usable(t, h)
+        if (keys) return hit(strategy, h, t, tableItems(t, keys))
+      }
+      if (!reasons.has(h)) reasons.set(h, 'NO_TABLE')
+    }
+  }
+
+  // S3: 全文挑数据行最多的一张(同样多取靠前的)
+  let best = null
+  for (const t of tables) {
+    const keys = t.rows.length ? usable(t, null) : null
+    if (keys && (!best || t.rows.length > best.t.rows.length)) best = { t, keys }
+  }
+  if (best) {
+    const path = pathOf(headings, best.t.line)
+    return hit('S3', path[path.length - 1] || null, best.t, tableItems(best.t, best.keys))
+  }
+
+  // S4: 先在关键词章节里找(有序列表的序号也算前缀), 再全文找每项都带前缀的列表里最长的
+  for (const h of [...s1, ...s2]) {
+    for (const l of lists) {
+      if (!inSection(l, h) || inExcluded(headings, l.line, h)) continue
+      const items = listItems(l, true)
+      if (items) { reasons.delete(h); return hit('S4', h, null, items) }
+    }
+  }
+  let bestList = null
+  for (const l of lists) {
+    if (inExcluded(headings, l.line, null)) continue
+    const items = listItems(l, false)
+    if (items && (!bestList || items.length > bestList.items.length)) bestList = { l, items }
+  }
+  if (bestList) {
+    const path = pathOf(headings, bestList.l.line)
+    return hit('S4', path[path.length - 1] || null, null, bestList.items)
+  }
+
+  // S5
+  const all = headings.map(h => ({
+    title: h.title, line: h.line + 1, reason: reasons.get(h) || (h === docTitle ? 'DOC_TITLE' : 'NOT_MATCHED')
+  }))
+  const message = headings.length
+    ? `没有找到能拆成功能的表格或列表（看了 ${headings.length} 个标题）。建议：${NO_FUNCTION_SUGGESTION}`
+    : `文档里没有标题，也没有能拆成功能的表格或列表。建议：${NO_FUNCTION_SUGGESTION}`
+  throw new DocError('NO_FUNCTION_TABLE', message, null, {
+    headings: headings.map(h => h.title), skippedHeadings: all, suggestion: NO_FUNCTION_SUGGESTION
+  })
+}
+
+/** 只要功能草稿(老调用方 / 测试用); 找不到同样抛 NO_FUNCTION_TABLE */
+export function extractFunctions(md) {
+  return parseFunctions(md).items
 }
 
 // ---------------- 验收标准: 文档里是一段文字, 落 task.acceptance_criteria(Json [{acNo,text}]) ----------------
