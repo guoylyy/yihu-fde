@@ -62,6 +62,14 @@ const routes = [
       { path: 'project-templates', redirect: '/admin/projects' },
       { path: 'projects/:id', name: 'AdminProjectDetail', component: () => import('@/views/admin/AdminProjectDetail.vue'),
         meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.7.0 P1-b1 需求文档(取代里程碑的交付节点): 列表 / 新建(列表页弹窗, /new 直达即弹) / 详情。
+      // 后端: 看 = project.view, 建 / 改 / 提交 / 拆解 = task.create, 批准 / 驳回 = milestone.manage
+      { path: 'requirement-docs', name: 'AdminRequirementDocs', component: () => import('@/views/admin/reqdocs/RequirementDocs.vue'),
+        meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      { path: 'requirement-docs/new', name: 'AdminRequirementDocNew', component: () => import('@/views/admin/reqdocs/RequirementDocs.vue'),
+        meta: { requiredPerm: 'task.create', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      { path: 'requirement-docs/:id(\\d+)', name: 'AdminRequirementDocDetail', component: () => import('@/views/admin/reqdocs/RequirementDocDetail.vue'),
+        meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       { path: 'engineers', name: 'AdminEngineers', component: () => import('@/views/admin/Engineers.vue'),
         meta: { requiredPerm: 'engineer.view', requiredRoles: ['ADMIN', 'MANAGER'] } },
       { path: 'engineer-profiles', name: 'AdminEngineerProfiles', component: () => import('@/views/admin/EngineerProfiles.vue'),

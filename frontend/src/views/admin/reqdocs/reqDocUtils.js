@@ -1,0 +1,169 @@
+// 0.7.0 P1-b1 需求文档前端的纯逻辑: 状态徽标 / 按钮权限 / 上传校验 / 列表筛选分页 / 目录。
+// 不依赖 Vue 与 DOM, 便于 node --test 直接测; 文案只给 i18n key, 由页面翻译。
+// 后端口径见 backend/src/routes/fde/requirement-docs.js 与 services/requirementDocs.js
+
+export const DOC_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY']
+export const EDITABLE_STATUSES = ['DRAFT', 'REJECTED']
+
+/** 状态 → el-tag type(草稿灰 / 待评审黄 / 已批准绿 / 已驳回红 / 历史灰) */
+export const STATUS_TAG = { DRAFT: 'info', PENDING_REVIEW: 'warning', APPROVED: 'success', REJECTED: 'danger', LEGACY: 'info' }
+export const statusTag = s => STATUS_TAG[s] || 'info'
+export const statusKey = s => `reqdoc.status.${DOC_STATUSES.includes(s) ? s : 'DRAFT'}`
+export const actionKey = a => `reqdoc.action.${a}`
+export const ACTION_DOT = { SUBMIT: 'primary', APPROVE: 'success', REJECT: 'danger', REVOKE: 'info' }
+
+// ---------------- 上传校验(与后端 multer 一致: .md/.markdown/.docx/.pdf, ≤20MB) ----------------
+export const ACCEPT_EXT = ['md', 'markdown', 'docx', 'pdf']
+export const ACCEPT_ATTR = '.md,.markdown,.docx,.pdf'
+export const MAX_FILE_MB = 20
+export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
+
+export function fileExt(name) {
+  const m = /\.([^./\\]+)$/.exec(String(name || ''))
+  return m ? m[1].toLowerCase() : ''
+}
+
+/** 返回 null 表示通过, 否则是错误类型: 'type' | 'size' | 'empty' */
+export function validateFile(file) {
+  if (!file) return 'empty'
+  if (!ACCEPT_EXT.includes(fileExt(file.name))) return 'type'
+  if (file.size > MAX_FILE_BYTES) return 'size'
+  if (file.size === 0) return 'empty'
+  return null
+}
+
+/** 默认标题取文件名(去扩展名) */
+export function titleFromFilename(name) {
+  return String(name || '').replace(/\.[^.]+$/, '').trim()
+}
+
+/** 新建表单就地校验: 返回 { field: i18nKey } , 空对象 = 通过 */
+export function validateCreateForm({ mode, projectId, title, file, contentMd }) {
+  const errs = {}
+  if (!projectId) errs.projectId = 'reqdoc.err_project'
+  if (mode === 'upload') {
+    const f = validateFile(file)
+    if (f) errs.file = `reqdoc.err_file_${f}`
+    if (!String(title || '').trim() && !file) errs.title = 'reqdoc.err_title'
+  } else {
+    if (!String(title || '').trim()) errs.title = 'reqdoc.err_title'
+    if (!String(contentMd || '').trim()) errs.contentMd = 'reqdoc.err_content'
+  }
+  return errs
+}
+
+// ---------------- 按钮权限 ----------------
+const same = (a, b) => a != null && b != null && String(a) === String(b)
+
+/**
+ * 详情页头部按钮: 按状态与身份算出该显示哪些。后端还会再拦一遍, 这里只是不给看不能点的按钮。
+ *   编辑   = DRAFT/REJECTED 且(创建人或 ADMIN)
+ *   提交   = DRAFT/REJECTED 且创建人
+ *   批准/驳回 = PENDING_REVIEW 且(项目负责人或 ADMIN)且有 milestone.manage 且不是提交人
+ *   撤回   = PENDING_REVIEW 且提交人
+ *   拆解/确认入库 = 有 task.create 且不是 LEGACY
+ * @param {object} doc  详情(status/createdBy/submittedBy/originalUrl)
+ * @param {object} ctx  { userId, role, managerId, can }
+ */
+export function docActions(doc, { userId, role, managerId, can = () => false } = {}) {
+  if (!doc) return {}
+  const isAdmin = role === 'ADMIN'
+  const isCreator = same(doc.createdBy, userId)
+  const isSubmitter = same(doc.submittedBy, userId)
+  const isManager = same(managerId, userId)
+  const editable = EDITABLE_STATUSES.includes(doc.status)
+  const pending = doc.status === 'PENDING_REVIEW'
+  const reviewer = (isAdmin || isManager) && can('milestone.manage') && !isSubmitter
+  return {
+    edit: editable && (isCreator || isAdmin) && can('task.edit'),
+    submit: editable && isCreator && can('task.create'),
+    approve: pending && reviewer,
+    reject: pending && reviewer,
+    revoke: pending && isSubmitter,
+    download: !!doc.originalUrl,
+    export: true,
+    extract: doc.status !== 'LEGACY' && can('task.create'),
+    // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白
+    waitingReview: pending && isSubmitter
+  }
+}
+
+// ---------------- 列表: 前端筛选 + 分页(后端按项目一次给全) ----------------
+export function filterDocs(list, { status = '', keyword = '' } = {}) {
+  const kw = String(keyword || '').trim().toLowerCase()
+  return (list || []).filter(d => {
+    if (status && d.status !== status) return false
+    if (!kw) return true
+    return [d.title, d.docNo, d.originalName, d.createdByName].some(v => String(v || '').toLowerCase().includes(kw))
+  })
+}
+
+export function paginate(list, page, size) {
+  const p = Math.max(1, Number(page) || 1)
+  return list.slice((p - 1) * size, p * size)
+}
+
+/** 列表 URL query ⇄ 筛选状态 */
+export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page']
+export function toListQuery({ projectId, status, keyword, page }) {
+  const q = {}
+  if (projectId) q.projectId = String(projectId)
+  if (status) q.status = status
+  if (keyword) q.keyword = keyword
+  if (page > 1) q.page = String(page)
+  return q
+}
+export function fromListQuery(q = {}) {
+  return {
+    projectId: q.projectId ? String(q.projectId) : '',
+    status: DOC_STATUSES.includes(q.status) ? q.status : '',
+    keyword: q.keyword ? String(q.keyword) : '',
+    page: Math.max(1, Number(q.page) || 1)
+  }
+}
+
+/** 列表行的「功能数(含完成数)」: 列表接口只给总数, 完成数在详情; 有就显示 x/y */
+export function functionCountText(row) {
+  const total = row.functionCount || 0
+  return row.doneCount != null ? `${row.doneCount}/${total}` : String(total)
+}
+
+// ---------------- 目录 ----------------
+/**
+ * 渲染后的标题节点 → 目录项。只收 h1–h3; level 归一成相对最小级(1 起), 便于缩进。
+ * @param {{tag: string, text: string, id: string}[]} heads
+ */
+export function tocFromHeadings(heads) {
+  const items = (heads || [])
+    .map(h => ({ level: Number(String(h.tag).replace(/\D/g, '')), text: String(h.text || '').trim(), id: h.id }))
+    .filter(h => h.level >= 1 && h.level <= 3 && h.text)
+  if (!items.length) return []
+  const min = Math.min(...items.map(h => h.level))
+  return items.map(h => ({ ...h, depth: h.level - min }))
+}
+
+// ---------------- 杂项 ----------------
+/** 东八区 YYYY-MM-DD HH:mm(审批轨迹 / 最近审批) */
+export function fmtTime(d) {
+  if (!d) return ''
+  const t = new Date(new Date(d).getTime() + 8 * 3600e3).toISOString()
+  return `${t.slice(0, 10)} ${t.slice(11, 16)}`
+}
+
+export const PRIORITY_TAG = { URGENT: 'danger', HIGH: 'warning', MEDIUM: '', LOW: 'info' }
+
+/** 导出文件名(与后端 Content-Disposition 同口径, 兜底用) */
+export function exportFilename(doc) {
+  const safe = String(doc?.title || 'doc').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60)
+  return `${doc?.docNo || 'RD'}-v${doc?.version || 1}-${safe}.md`
+}
+
+/** 从 Content-Disposition 取 filename*(UTF-8) / filename */
+export function filenameFromDisposition(h) {
+  if (!h) return ''
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(h)
+  if (star) { try { return decodeURIComponent(star[1]) } catch { /* fallthrough */ } }
+  const plain = /filename="?([^";]+)"?/i.exec(h)
+  if (plain) { try { return decodeURIComponent(plain[1]) } catch { return plain[1] } }
+  return ''
+}

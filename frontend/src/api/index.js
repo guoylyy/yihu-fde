@@ -694,6 +694,30 @@ export const fde = {
     },
     customers: () => '/api/fde/reports/customers/export'
   },
+  // 0.7.0 P1-b1 需求文档(一个交付节点, 取代里程碑): 上传 md/docx/pdf 或在线写 → 预览 → 解析功能清单 → 确认入库 → 提交 / 审批
+  requirementDocs: {
+    list: (params = {}) => {
+      const q = new URLSearchParams(params).toString()
+      return request('/api/fde/requirement-docs' + (q ? '?' + q : ''))
+    },
+    // FormData(file + projectId [+ title]) 上传; 或 JSON { projectId, title, contentMd, docType: 'MD' } 在线新建
+    create: (data) => data instanceof FormData
+      ? request('/api/fde/requirement-docs', { method: 'POST', body: data, timeout: 120000 })
+      : request('/api/fde/requirement-docs', { method: 'POST', body: JSON.stringify(data) }),
+    detail: (id) => request(`/api/fde/requirement-docs/${id}`),
+    update: (id, data) => request(`/api/fde/requirement-docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    submit: (id, comment) => request(`/api/fde/requirement-docs/${id}/submit`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
+    approve: (id, comment) => request(`/api/fde/requirement-docs/${id}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
+    reject: (id, comment) => request(`/api/fde/requirement-docs/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
+    revoke: (id, comment) => request(`/api/fde/requirement-docs/${id}/revoke`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
+    extract: (id) => request(`/api/fde/requirement-docs/${id}/extract`, { method: 'POST', body: '{}' }),
+    confirmFunctions: (id, items) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items }) }),
+    functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
+    comments: (id) => request(`/api/fde/requirement-docs/${id}/comments`),
+    addComment: (id, data) => request(`/api/fde/requirement-docs/${id}/comments`, { method: 'POST', body: JSON.stringify(data) }),
+    // 导出是 text/markdown 附件, 不走 JSON 的 request(): 带上登录头拿 Response, 由页面转 blob 下载
+    exportFile: (id) => fetch(`/api/fde/requirement-docs/${id}/export`, { headers: { Authorization: 'Bearer ' + getInternalToken() } })
+  },
   // 角色权限配置 (2026-07-20)
   rolePermissions: {
     get: () => request('/api/fde/role-permissions'),

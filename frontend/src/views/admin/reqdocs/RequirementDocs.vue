@@ -1,0 +1,287 @@
+<template>
+  <div class="rd-list-page" data-test="rd-list-page">
+    <div class="rd-head">
+      <div class="rd-head-text">
+        <h2 class="rd-page-title">{{ $t('reqdoc.title') }}</h2>
+        <p class="rd-sub">{{ $t('reqdoc.subtitle') }}</p>
+      </div>
+      <el-button v-if="canCreate && projects.length" type="primary" :icon="Plus" data-test="rd-new" @click="openCreate()">{{ $t('reqdoc.new') }}</el-button>
+    </div>
+
+    <el-card shadow="never" class="rd-filter">
+      <div class="rd-filter-row">
+        <el-select
+          v-model="filters.projectId" filterable :placeholder="$t('reqdoc.choose_project')" class="rd-f-project"
+          data-test="rd-filter-project" :loading="projectsLoading" @change="onProjectChange"
+        >
+          <el-option v-for="p in projects" :key="p.id" :label="`${p.code} ${p.name}`" :value="String(p.id)" />
+        </el-select>
+        <el-select v-model="filters.status" clearable :placeholder="$t('reqdoc.all_status')" class="rd-f-status" data-test="rd-filter-status" @change="search">
+          <el-option v-for="s in DOC_STATUSES" :key="s" :label="$t(statusKey(s))" :value="s" />
+        </el-select>
+        <el-input
+          v-model="filters.keyword" clearable :placeholder="$t('reqdoc.search_ph')" class="rd-f-keyword" data-test="rd-filter-keyword"
+          @keyup.enter="search" @clear="search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+      </div>
+    </el-card>
+
+    <div v-loading="loading" class="rd-body">
+      <!-- 没有可见项目 -->
+      <el-empty v-if="!projectsLoading && !projects.length" :description="$t('reqdoc.no_project')" />
+
+      <!-- 本项目还没有文档 -->
+      <div v-else-if="!loading && loaded && !docs.length" class="rd-empty" data-test="rd-empty">
+        <el-icon class="rd-empty-icon"><Document /></el-icon>
+        <p>{{ $t('reqdoc.empty') }}</p>
+        <el-button v-if="canCreate" type="primary" :icon="Upload" data-test="rd-upload-first" @click="openCreate('upload')">{{ $t('reqdoc.upload_first') }}</el-button>
+      </div>
+
+      <el-empty v-else-if="!loading && loaded && !filtered.length" :description="$t('reqdoc.empty_filtered')" />
+
+      <template v-else-if="filtered.length">
+        <!-- 桌面: 表格 -->
+        <el-table v-if="!isMobile" :data="pageRows" class="rd-table" data-test="rd-table" row-class-name="rd-row" @row-click="open">
+          <el-table-column :label="$t('reqdoc.col_no')" width="100">
+            <template #default="{ row }"><span class="rd-no">{{ row.docNo }}</span></template>
+          </el-table-column>
+          <el-table-column :label="$t('reqdoc.col_title')" min-width="220">
+            <template #default="{ row }">
+              <router-link :to="`/admin/requirement-docs/${row.id}`" class="rd-title-link" @click.stop>{{ row.title }}</router-link>
+              <span v-if="row.docType !== 'MD'" class="rd-type">{{ $t(`reqdoc.doc_type.${row.docType}`) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('reqdoc.col_version')" width="70">
+            <template #default="{ row }">v{{ row.version }}</template>
+          </el-table-column>
+          <el-table-column :label="$t('reqdoc.col_status')" width="100">
+            <template #default="{ row }"><el-tag size="small" :type="statusTag(row.status)" effect="light">{{ $t(statusKey(row.status)) }}</el-tag></template>
+          </el-table-column>
+          <el-table-column width="90">
+            <template #header><span :title="$t('reqdoc.col_functions_hint')">{{ $t('reqdoc.col_functions') }}</span></template>
+            <template #default="{ row }"><span class="rd-fn" data-test="rd-fn-count">{{ functionCountText(row) }}</span></template>
+          </el-table-column>
+          <el-table-column :label="$t('reqdoc.col_last_decision')" min-width="190">
+            <template #default="{ row }">
+              <span v-if="row.lastDecision" class="rd-decision">
+                {{ row.lastDecision.operatorName }}
+                <b :class="row.lastDecision.action === 'APPROVE' ? 'ok' : 'no'">{{ $t(actionKey(row.lastDecision.action)) }}</b>
+                <span class="rd-muted">{{ fmtTime(row.lastDecision.decidedAt) }}</span>
+              </span>
+              <span v-else class="rd-muted">{{ $t('reqdoc.no_decision') }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('reqdoc.col_updated')" width="140">
+            <template #default="{ row }"><span class="rd-muted">{{ fmtTime(row.updatedAt) }}</span></template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 手机: 卡片 -->
+        <div v-else class="rd-cards" data-test="rd-cards">
+          <router-link v-for="row in pageRows" :key="row.id" :to="`/admin/requirement-docs/${row.id}`" class="rd-card">
+            <div class="rd-card-top">
+              <span class="rd-no">{{ row.docNo }}</span>
+              <span class="rd-muted">v{{ row.version }}</span>
+              <el-tag size="small" :type="statusTag(row.status)" effect="light" class="rd-card-tag">{{ $t(statusKey(row.status)) }}</el-tag>
+            </div>
+            <div class="rd-card-title">{{ row.title }}</div>
+            <div class="rd-card-meta">
+              <span>{{ $t('reqdoc.col_functions') }} <b data-test="rd-fn-count">{{ functionCountText(row) }}</b></span>
+              <span v-if="row.lastDecision">{{ row.lastDecision.operatorName }} {{ $t(actionKey(row.lastDecision.action)) }} · {{ fmtTime(row.lastDecision.decidedAt) }}</span>
+              <span v-else>{{ $t('reqdoc.no_decision') }}</span>
+              <span>{{ fmtTime(row.updatedAt) }}</span>
+            </div>
+          </router-link>
+        </div>
+
+        <div class="rd-pager">
+          <span class="rd-muted">{{ $t('reqdoc.total', { n: filtered.length }) }}</span>
+          <el-pagination
+            v-if="filtered.length > PAGE_SIZE" background :size="isMobile ? 'small' : 'default'" layout="prev, pager, next"
+            :current-page="filters.page" :page-size="PAGE_SIZE" :total="filtered.length" :pager-count="isMobile ? 5 : 7"
+            @current-change="changePage"
+          />
+        </div>
+      </template>
+    </div>
+
+    <ReqDocEditorDialog
+      v-model="createOpen" :projects="projects" :default-project-id="filters.projectId" :initial-mode="createMode"
+      @created="onCreated" @update:model-value="onDialogToggle"
+    />
+  </div>
+</template>
+
+<script setup>
+// 0.7.0 P1-b1 需求文档列表: 按项目看(后端 projectId 必填), 状态 / 关键字筛选与分页在前端做, 一律进 URL query。
+// /admin/requirement-docs/new 也落在这一页, 进来直接弹新建框(关掉回列表地址)
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Plus, Search, Document, Upload } from '@element-plus/icons-vue'
+import { $t } from '@/i18n'
+import { fde } from '@/api/index.js'
+import { can } from '@/api/permissions.js'
+import { useIsMobile } from '@/composables/useResponsive.js'
+import ReqDocEditorDialog from './ReqDocEditorDialog.vue'
+import {
+  DOC_STATUSES, statusKey, statusTag, actionKey, fmtTime, filterDocs, paginate,
+  toListQuery, fromListQuery, functionCountText
+} from './reqDocUtils.js'
+
+const PAGE_SIZE = 10
+const LAST_PROJECT_KEY = 'fde_reqdoc_project'
+
+const route = useRoute()
+const router = useRouter()
+const isMobile = useIsMobile()
+const canCreate = computed(() => can('task.create'))
+
+const projects = ref([])
+const projectsLoading = ref(true)
+const docs = ref([])
+const loading = ref(false)
+const loaded = ref(false)
+const filters = reactive({ projectId: '', status: '', keyword: '', page: 1 })
+const createOpen = ref(false)
+const createMode = ref('upload')
+
+const filtered = computed(() => filterDocs(docs.value, filters))
+const pageRows = computed(() => paginate(filtered.value, filters.page, PAGE_SIZE))
+
+const isNewRoute = () => route.name === 'AdminRequirementDocNew'
+
+function pushQuery() {
+  const q = toListQuery(filters)
+  if (JSON.stringify(q) === JSON.stringify(route.query) && !isNewRoute()) return false
+  router.replace({ path: '/admin/requirement-docs', query: q })
+  return true
+}
+function search() { filters.page = 1; pushQuery() }
+function changePage(p) { filters.page = p; pushQuery() }
+function onProjectChange(v) {
+  try { localStorage.setItem(LAST_PROJECT_KEY, v) } catch { /* 隐私模式 */ }
+  filters.page = 1
+  pushQuery()
+}
+
+async function loadProjects() {
+  projectsLoading.value = true
+  try {
+    const r = await fde.projects.list({ page_size: 200 })
+    projects.value = r.list || []
+  } catch (e) {
+    ElMessage.error($t('reqdoc.load_failed', { msg: e.message }))
+  } finally {
+    projectsLoading.value = false
+  }
+}
+
+let loadedFor = ''
+async function loadDocs(force = false) {
+  const pid = filters.projectId
+  if (!pid) { docs.value = []; loaded.value = true; return }
+  if (!force && loadedFor === pid) return
+  loading.value = true
+  try {
+    const r = await fde.requirementDocs.list({ projectId: pid })
+    if (filters.projectId !== pid) return
+    docs.value = r.list || []
+    loadedFor = pid
+  } catch (e) {
+    docs.value = []
+    ElMessage.error($t('reqdoc.load_failed', { msg: e.message }))
+  } finally {
+    loading.value = false
+    loaded.value = true
+  }
+}
+
+/** 默认项目: URL > 上次选的 > 第一个可见项目 */
+function pickDefaultProject() {
+  if (filters.projectId && projects.value.some(p => String(p.id) === filters.projectId)) return
+  let last = ''
+  try { last = localStorage.getItem(LAST_PROJECT_KEY) || '' } catch { /* ignore */ }
+  const hit = projects.value.find(p => String(p.id) === last) || projects.value[0]
+  filters.projectId = hit ? String(hit.id) : ''
+}
+
+function openCreate(mode = 'upload') {
+  createMode.value = mode
+  createOpen.value = true
+}
+function onDialogToggle(v) {
+  // 从 /new 进来的, 关掉弹窗回到列表地址(带上当前筛选)
+  if (!v && isNewRoute()) router.replace({ path: '/admin/requirement-docs', query: toListQuery(filters) })
+}
+function onCreated(data) {
+  if (data.docType === 'DOCX' || data.docType === 'PDF') ElMessage.success({ message: $t('reqdoc.converted'), duration: 5000 })
+  else ElMessage.success($t('reqdoc.created', { no: data.docNo }))
+  router.push(`/admin/requirement-docs/${data.id}`)
+}
+
+function open(row) { router.push(`/admin/requirement-docs/${row.id}`) }
+
+watch(() => route.query, (q) => {
+  if (route.name !== 'AdminRequirementDocs') return
+  Object.assign(filters, fromListQuery(q))
+  pickDefaultProject()
+  loadDocs()
+})
+
+onMounted(async () => {
+  Object.assign(filters, fromListQuery(route.query))
+  await loadProjects()
+  pickDefaultProject()
+  await loadDocs(true)
+  if (isNewRoute() && canCreate.value) openCreate(route.query.mode === 'write' ? 'write' : 'upload')
+})
+</script>
+
+<style scoped>
+.rd-list-page { min-width: 0; }
+.rd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.rd-head-text { min-width: 0; }
+.rd-page-title { margin: 0; font-size: 20px; font-weight: 600; }
+.rd-sub { margin: 4px 0 0; color: #8a847a; font-size: 13px; line-height: 1.5; }
+.rd-filter { margin-bottom: 14px; }
+.rd-filter :deep(.el-card__body) { padding: 12px 14px; }
+.rd-filter-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.rd-f-project { width: 260px; }
+.rd-f-status { width: 140px; }
+.rd-f-keyword { width: 260px; }
+.rd-body { min-height: 200px; }
+
+.rd-empty { text-align: center; padding: 48px 16px; background: #fff; border: 1px dashed rgba(28, 25, 23, .15); border-radius: 12px; }
+.rd-empty-icon { font-size: 40px; color: #a8a29e; }
+.rd-empty p { max-width: 460px; margin: 10px auto 18px; color: #5c574f; line-height: 1.7; font-size: 14px; }
+
+.rd-table :deep(.rd-row) { cursor: pointer; }
+.rd-no { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #5c574f; }
+.rd-title-link { color: #1c1917; font-weight: 500; text-decoration: none; }
+.rd-title-link:hover { text-decoration: underline; }
+.rd-type { margin-left: 6px; font-size: 11px; color: #8a847a; border: 1px solid rgba(28, 25, 23, .15); border-radius: 4px; padding: 0 4px; }
+.rd-fn { font-family: ui-monospace, Menlo, monospace; }
+.rd-decision b { font-weight: 500; margin: 0 4px; }
+.rd-decision b.ok { color: #2e7d4f; }
+.rd-decision b.no { color: #c0392b; }
+.rd-muted { color: #8a847a; font-size: 12px; }
+
+.rd-cards { display: flex; flex-direction: column; gap: 10px; }
+.rd-card { display: block; background: #fff; border: 1px solid rgba(28, 25, 23, .08); border-radius: 10px; padding: 12px 14px; color: inherit; text-decoration: none; min-width: 0; }
+.rd-card-top { display: flex; align-items: center; gap: 8px; }
+.rd-card-tag { margin-left: auto; }
+.rd-card-title { margin: 6px 0; font-size: 15px; font-weight: 600; color: #1c1917; overflow-wrap: anywhere; }
+.rd-card-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: #8a847a; }
+.rd-card-meta b { color: #1c1917; font-weight: 500; }
+
+.rd-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+@media (max-width: 767px) {
+  .rd-head { flex-wrap: wrap; }
+  .rd-head .el-button { width: 100%; }
+  .rd-f-project, .rd-f-status, .rd-f-keyword { width: 100%; }
+}
+</style>
