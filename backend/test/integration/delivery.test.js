@@ -173,6 +173,8 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.deepEqual(Object.keys(un).sort(), ['F-02', 'F-05'])
     assert.equal(un['F-02'].reasonCode, 'BLOCKED')
     assert.match(un['F-02'].reason, /等客户第二次/)
+    assert.equal(un['F-02'].note, '等客户第二次')
+    assert.equal(un['F-05'].note, null)
     assert.equal(un['F-05'].reasonCode, 'NOT_STARTED')
     assert.equal((await pm.get(`${D}/week?week=2026-W60`)).status, 400)
   })

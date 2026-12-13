@@ -198,7 +198,12 @@ function unfinishedReason(t, blockNote, now = new Date()) {
   else if (t.status === 'IN_PROGRESS') reason = '进行中，未完成'
   else if (t.status === 'REWORK') reason = '返工中'
   else reason = '未开始'
-  return { reasonCode: t.status === 'BLOCKED' ? 'BLOCKED' : t.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : t.status === 'REWORK' ? 'REWORK' : 'NOT_STARTED', reason: overdue ? `${reason}（已过截止日）` : reason, overdue: !!overdue }
+  return {
+    reasonCode: t.status === 'BLOCKED' ? 'BLOCKED' : t.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : t.status === 'REWORK' ? 'REWORK' : 'NOT_STARTED',
+    reason: overdue ? `${reason}（已过截止日）` : reason,
+    note: t.status === 'BLOCKED' ? blockNote || null : null,   // 前端按 reasonCode 翻译, 阻塞原因原样显示
+    overdue: !!overdue
+  }
 }
 
 // ---------------- 本周 ----------------
