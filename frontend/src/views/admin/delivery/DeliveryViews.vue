@@ -279,6 +279,11 @@ async function doExport(format) {
   exporting.value = true
   try {
     const res = await fde.delivery.exportFile(exportUrl({ month: key.value, projectId: props.projectId, format }))
+    // 0.7.0 P2-a: 该月没有交付记录后端回 204, 不下空表
+    if (res.status === 204) {
+      ElMessage.warning($t('delivery.export_empty'))
+      return
+    }
     if (!res.ok) {
       const j = await res.json().catch(() => ({}))
       throw new Error(j.message || `HTTP ${res.status}`)

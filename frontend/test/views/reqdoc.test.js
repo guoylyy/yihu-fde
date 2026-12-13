@@ -53,7 +53,8 @@ test('待评审: 项目负责人 / ADMIN 能批准驳回, 但提交人自己不�
 
 test('已批准: 只读 —— 只剩下载 / 导出, 没有重新解析 / 确认入库; 原件有地址才给下载; LEGACY 不拆解', () => {
   const a = docActions(doc({ status: 'APPROVED', submittedBy: '10', originalUrl: '/uploads/x.pdf' }), ctx({ userId: '20', role: 'MANAGER' }))
-  assert.deepEqual(Object.entries(a).filter(([, v]) => v).map(([k]) => k).sort(), ['download', 'export'])
+  // P2-a: 已批准的功能清单仍可调顺序 / 粗排计划(arrange), 内容只读
+  assert.deepEqual(Object.entries(a).filter(([, v]) => v).map(([k]) => k).sort(), ['arrange', 'download', 'export'])
   // 创建人 / ADMIN 仍看到「编辑」, 但走 editLocked(点了提示走新版本), 不是真编辑
   const creator = docActions(doc({ status: 'APPROVED', submittedBy: '10' }), ctx())
   assert.equal(creator.edit, false)

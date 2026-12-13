@@ -83,7 +83,9 @@
             <el-tab-pane name="functions">
               <template #label><span data-test="rdd-tab-functions">{{ $t('reqdoc.tab_functions') }} <em class="rdd-count" data-test="rdd-fn-total">{{ doc.functionCount }}</em></span></template>
               <div class="rdd-fn-bar">
-                <span v-if="!drafts && doc.functionCount" class="rdd-muted" data-test="rdd-fn-done">{{ $t('reqdoc.functions_done', { d: doneCount, n: doc.functionCount }) }}</span>
+                <span
+                  v-if="!drafts && doc.functionCount" class="rdd-fn-rate" :title="$t('reqdoc.functions_rate_hint')" data-test="rdd-fn-done"
+                >{{ $t('reqdoc.functions_rate', { d: fnStats.done, n: fnStats.total, r: fnStats.rate }) }}</span>
                 <span class="rdd-spacer"></span>
                 <template v-if="acts.extract">
                   <el-button v-if="drafts" size="small" @click="drafts = null">{{ $t('reqdoc.cancel_draft') }}</el-button>
@@ -94,10 +96,33 @@
                 </template>
               </div>
               <el-alert v-if="drafts" type="info" :closable="false" show-icon class="rdd-draft-alert" :title="$t('reqdoc.draft_banner', { n: drafts.length })" />
+              <el-progress
+                v-if="!drafts && doc.functionCount" :percentage="fnStats.rate" :stroke-width="4" :show-text="false"
+                :color="fnStats.rate === 100 ? '#2e7d4f' : '#d2521e'" class="rdd-fn-progress"
+              />
+              <div v-if="arranging && fnRows.length > 1" class="rdd-arrange-tip">{{ $t('reqdoc.arrange_tip') }}</div>
+              <!-- 拖拽: 手柄 draggable, 行上的 dragover / drop 冒泡到这层统一处理(el-table 的 tr 不能直接挂事件) -->
+              <div
+                v-if="fnRows.length" class="rdd-fn-wrap" :class="{ dragging: dragFrom != null }"
+                @dragover="onDragOver" @drop="onDrop" @dragleave="onDragLeave"
+              >
               <el-table
-                v-if="fnRows.length" :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
+                :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
                 :row-key="r => r._key" :row-class-name="fnRowClass"
               >
+                <el-table-column v-if="arranging" :label="''" width="30" class-name="rdd-fn-order-col">
+                  <template #default="{ row, $index }">
+                    <button
+                      type="button" class="rdd-fn-handle" draggable="true" :data-index="$index" :aria-label="$t('reqdoc.drag_handle')" :title="$t('reqdoc.drag_handle')"
+                      data-test="rdd-fn-handle" @dragstart="onDragStart($index, $event)" @dragend="onDragEnd" @keydown="onHandleKey($index, $event)"
+                    ><svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4" /><circle cx="7.5" cy="3" r="1.4" /><circle cx="2.5" cy="8" r="1.4" /><circle cx="7.5" cy="8" r="1.4" /><circle cx="2.5" cy="13" r="1.4" /><circle cx="7.5" cy="13" r="1.4" /></svg></button>
+                    <span class="rdd-fn-move">
+                      <button type="button" class="rdd-fn-mv" :disabled="$index === 0" :aria-label="$t('reqdoc.move_up')" data-test="rdd-fn-up" @click="moveFn($index, $index - 1)">↑</button>
+                      <button type="button" class="rdd-fn-mv" :disabled="$index === fnRows.length - 1" :aria-label="$t('reqdoc.move_down')" data-test="rdd-fn-down" @click="moveFn($index, $index + 1)">↓</button>
+                    </span>
+                    <span class="rdd-sr" :data-row-id="row.id"></span>
+                  </template>
+                </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_no')" width="56">
                   <template #default="{ row }"><span class="rd-mono">{{ row.itemNo || '—' }}</span></template>
                 </el-table-column>
@@ -112,6 +137,26 @@
                 </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_ac')" min-width="110">
                   <template #default="{ row }"><span class="rdd-ac">{{ row.acceptanceCriteria || '—' }}</span></template>
+                </el-table-column>
+                <el-table-column v-if="!drafts" :label="$t('reqdoc.f_plan')" width="70">
+                  <template #default="{ row }">
+                    <el-dropdown v-if="arranging" trigger="click" @command="c => onPlanCommand(row, c)">
+                      <button
+                        type="button" class="rdd-plan" :class="{ empty: !hasPlan(row), busy: busy === `plan-${row.id}` }" :title="$t('reqdoc.plan.hint')"
+                        data-test="rdd-fn-plan"
+                      >{{ planText(row) }}</button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-for="b in PLAN_BUCKETS" :key="b" :command="b" :class="{ 'rdd-plan-on': row.planBucket === b }" :data-test="`rdd-plan-${b}`"
+                          >{{ $t(`reqdoc.plan.${b}`) }}</el-dropdown-item>
+                          <el-dropdown-item command="DATE" divided data-test="rdd-plan-DATE">{{ $t('reqdoc.plan.pick_date') }}</el-dropdown-item>
+                          <el-dropdown-item command="CLEAR" :disabled="!hasPlan(row)" data-test="rdd-plan-CLEAR">{{ $t('reqdoc.plan.clear') }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                    <span v-else class="rdd-plan-ro" :class="{ empty: !hasPlan(row) }">{{ planText(row) }}</span>
+                  </template>
                 </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_priority')" width="60">
                   <template #default="{ row }"><el-tag size="small" :type="PRIORITY_TAG[row.priority] || undefined" effect="plain">{{ priorityLabel(row.priority) }}</el-tag></template>
@@ -129,7 +174,9 @@
                   </template>
                 </el-table-column>
               </el-table>
+              </div>
               <div v-else class="rdd-empty-tab">{{ $t('reqdoc.no_functions') }}</div>
+              <div class="rdd-sr" aria-live="polite">{{ liveMsg }}</div>
             </el-tab-pane>
 
             <el-tab-pane name="comments">
@@ -189,6 +236,19 @@
 
       <ReqDocEditorDialog v-model="editOpen" :doc="doc" @saved="onSaved" />
 
+      <el-dialog v-model="planDialog.open" :title="$t('reqdoc.plan.date_title')" width="min(360px, 92vw)" append-to-body data-test="rdd-plan-dialog">
+        <div class="rdd-plan-dlg-label">{{ planDialog.row?.itemNo ? `${planDialog.row.itemNo} ` : '' }}{{ planDialog.row?.name }}</div>
+        <div class="rdd-plan-dlg-label rdd-muted">{{ $t('reqdoc.plan.date_label') }}</div>
+        <el-date-picker
+          v-model="planDialog.date" type="date" value-format="YYYY-MM-DD" :placeholder="$t('reqdoc.plan.date_ph')"
+          style="width: 100%" data-test="rdd-plan-date"
+        />
+        <template #footer>
+          <el-button @click="planDialog.open = false">{{ $t('common.cancel') }}</el-button>
+          <el-button type="primary" :disabled="!planDialog.date" :loading="busy === `plan-${planDialog.row?.id}`" data-test="rdd-plan-date-ok" @click="confirmPlanDate">{{ $t('common.confirm') }}</el-button>
+        </template>
+      </el-dialog>
+
       <Teleport to="body">
         <button
           v-if="selBtn && !composer" type="button" class="rdd-sel-btn" :style="{ top: `${selBtn.top}px`, left: `${selBtn.left}px` }"
@@ -217,7 +277,9 @@
 // 宽屏三栏(正文 / 目录 / 右栏), <1280 目录折进正文上方, 手机单列
 // P1-b2 行级评论: 正文选中一段 / 标题旁 💬 / 功能行 💬 → 就地输入框; 锚点 SECTION|LINE|FUNCTION(存法见 reqDocComments.js);
 // 右栏评论按时间正序, 锚点可点回正文; 已解决 ⇄ 重新打开, 无删除; 输入 @ 弹本项目团队, 记 mentionedUserIds(本期不发通知)
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+// P2-a 功能清单: 拖拽手柄(原生 HTML5 drag) / 手柄聚焦后 ↑↓ 键 / 触屏 ↑↓ 按钮 调顺序, 先改本地再存, 存失败回滚到上次存好的顺序;
+// 每行「计划」= 本周 / 下周 / 本月 或 指定日期(二选一); 草稿 / 已驳回 / 已批准可改, 评审中与 LEGACY 只读
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location } from '@element-plus/icons-vue'
@@ -232,7 +294,8 @@ import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
-  exportFilename, filenameFromDisposition
+  exportFilename, filenameFromDisposition,
+  PLAN_BUCKETS, moveItem, dropTarget, planLabel, hasPlan, planBody, functionStats, sameOrder
 } from './reqDocUtils.js'
 
 const route = useRoute()
@@ -264,7 +327,8 @@ const showTocColumn = computed(() => !isPdf.value && width.value >= 1280)
 const contentHtml = computed(() => (doc.value?.contentMd ? renderSafeMarkdown(doc.value.contentMd) : ''))
 const lastDecision = computed(() => [...(doc.value?.approvals || [])].reverse().find(a => a.action === 'APPROVE' || a.action === 'REJECT') || null)
 const acts = computed(() => docActions(doc.value, { userId: me?.id, role: me?.role, managerId: project.value?.managerId, can }))
-const doneCount = computed(() => (doc.value?.functions || []).filter(f => f.done).length)
+const fnStats = computed(() => functionStats(doc.value?.functions || []))
+const arranging = computed(() => !drafts.value && !!acts.value.arrange)
 const backTo = computed(() => ({ path: '/admin/requirement-docs', query: doc.value ? { projectId: String(doc.value.projectId) } : {} }))
 
 const fnRows = computed(() => (drafts.value
@@ -289,7 +353,7 @@ async function load() {
   loadError.value = ''
   try {
     const d = await fde.requirementDocs.detail(route.params.id)
-    doc.value = d
+    setDoc(d)
     loadProject(d.projectId)
     loadComments()
     loadTeam()
@@ -321,7 +385,11 @@ async function loadTeam() {
 }
 async function reload() {
   const d = await fde.requirementDocs.detail(route.params.id)
+  setDoc(d)
+}
+function setDoc(d) {
   doc.value = d
+  savedOrder = (d.functions || []).map(f => String(f.id))
 }
 
 // ---------------- 目录 ----------------
@@ -427,6 +495,137 @@ async function doConfirm() {
   } finally {
     busy.value = ''
   }
+}
+
+// ---------------- 功能排序(0.7.0 P2-a) ----------------
+// 本地先改(乐观), 合并连续操作后 PATCH 整个顺序; 失败回滚到上次存好的顺序(savedOrder)并提示
+let savedOrder = []
+let saveTimer = null
+let saving = false
+const dragFrom = ref(null)
+const dropAt = ref(null)          // { index, after } 拖到哪一行的上 / 下半
+const liveMsg = ref('')           // 读屏播报「已移到第 N 位」
+
+function moveFn(from, to, { immediate = false, focus = false } = {}) {
+  const list = doc.value?.functions || []
+  if (!arranging.value || from === to || to < 0 || to >= list.length) return
+  doc.value.functions = moveItem(list, from, to)
+  liveMsg.value = $t('reqdoc.moved_to', { n: to + 1 })
+  scheduleSave(immediate ? 0 : 500)
+  if (focus) nextTick(() => document.querySelector(`.rdd-fn-handle[data-index="${to}"]`)?.focus())
+}
+function scheduleSave(delay) {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveOrder, delay)
+}
+async function saveOrder() {
+  saveTimer = null
+  if (!doc.value) return
+  if (saving) { scheduleSave(300); return }      // 上一次还在存: 等它回来再存最新顺序
+  const ids = doc.value.functions.map(f => String(f.id))
+  if (sameOrder(ids, savedOrder)) return
+  saving = true
+  const docId = doc.value.id
+  try {
+    const r = await fde.requirementDocs.reorderFunctions(docId, ids)
+    if (String(doc.value?.id) !== String(docId)) return
+    savedOrder = ids
+    // 存的过程中没再动过: 用后端返回的清单(带新的 sortOrder)
+    if (sameOrder(doc.value.functions.map(f => String(f.id)), ids) && !saveTimer) doc.value.functions = r.list
+    ElMessage.success({ message: $t('reqdoc.reorder_saved'), duration: 1200 })
+  } catch (e) {
+    if (String(doc.value?.id) !== String(docId)) return
+    clearTimeout(saveTimer)
+    saveTimer = null
+    const byId = new Map(doc.value.functions.map(f => [String(f.id), f]))
+    if (savedOrder.length === byId.size && savedOrder.every(id => byId.has(id))) doc.value.functions = savedOrder.map(id => byId.get(id))
+    ElMessage.error($t('reqdoc.reorder_failed', { msg: e.message }))
+    // 422 = 功能清单被别人改过(多了 / 少了), 409 = 文档状态变了: 回滚后重新拉一次
+    if (e.code === 8310 || e.code === 8304) reload().catch(() => {})
+  } finally {
+    saving = false
+  }
+}
+
+function rowIndexOf(el) {
+  const tr = el?.closest?.('tr.el-table__row')
+  const c = tr && [...tr.classList].find(x => /^rdd-fn-row-\d+$/.test(x))
+  return c ? { tr, index: Number(c.slice('rdd-fn-row-'.length)) } : null
+}
+function onDragStart(index, e) {
+  if (!arranging.value) { e.preventDefault(); return }
+  dragFrom.value = index
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', String(fnRows.value[index]?.id ?? index))   // Firefox 不 setData 不让拖
+  const hit = rowIndexOf(e.target)
+  if (hit && e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(hit.tr, 14, 14)
+}
+function onDragOver(e) {
+  if (dragFrom.value == null) return
+  const hit = rowIndexOf(e.target)
+  if (!hit) return
+  e.preventDefault()
+  e.dataTransfer.dropEffect = 'move'
+  const r = hit.tr.getBoundingClientRect()
+  const after = e.clientY > r.top + r.height / 2
+  if (dropAt.value?.index !== hit.index || dropAt.value?.after !== after) dropAt.value = { index: hit.index, after }
+}
+function onDragLeave(e) {
+  if (!e.currentTarget.contains(e.relatedTarget)) dropAt.value = null
+}
+function onDrop(e) {
+  if (dragFrom.value == null) return
+  e.preventDefault()
+  const from = dragFrom.value
+  const at = dropAt.value
+  dragFrom.value = null
+  dropAt.value = null
+  if (at) moveFn(from, dropTarget(from, at.index, at.after), { immediate: true })
+}
+function onDragEnd() {
+  dragFrom.value = null
+  dropAt.value = null
+}
+/** 手柄聚焦后: ↑ / ↓ 移一位, Home / End 到头 / 到尾 */
+function onHandleKey(index, e) {
+  const last = fnRows.value.length - 1
+  const to = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: last }[e.key]
+  if (to === undefined) return
+  e.preventDefault()
+  moveFn(index, Math.max(0, Math.min(last, to)), { focus: true })
+}
+
+// ---------------- 粗排计划(0.7.0 P2-a) ----------------
+const planDialog = reactive({ open: false, row: null, date: '' })
+function planText(row) {
+  const l = planLabel(row)
+  return l.key ? $t(l.key) : l.text
+}
+function onPlanCommand(row, command) {
+  if (command === 'DATE') {
+    Object.assign(planDialog, { open: true, row, date: row.dueDate || '' })
+    return
+  }
+  const body = planBody(command)
+  if (body) savePlan(row, body)
+}
+async function savePlan(row, body) {
+  busy.value = `plan-${row.id}`
+  try {
+    const r = await fde.requirementDocs.setFunctionPlan(doc.value.id, row.id, body)
+    const f = r.function
+    doc.value.functions = doc.value.functions.map(x => (String(x.id) === String(f.id) ? { ...x, planBucket: f.planBucket, dueDate: f.dueDate } : x))
+    if (r.changed) ElMessage.success({ message: $t('reqdoc.plan.set_ok'), duration: 1500 })
+    return true
+  } catch (e) {
+    ElMessage.error($t('reqdoc.plan.set_failed', { msg: e.message }))
+    return false
+  } finally {
+    busy.value = ''
+  }
+}
+async function confirmPlanDate() {
+  if (planDialog.row && planDialog.date && await savePlan(planDialog.row, { dueDate: planDialog.date })) planDialog.open = false
 }
 
 // ---------------- 评论 ----------------
@@ -558,7 +757,11 @@ function openFunctionComposer(row, e) {
 }
 
 // ---- 锚点跳回正文 ----
-const fnRowClass = ({ rowIndex }) => `rdd-fn-row-${rowIndex}`
+const fnRowClass = ({ rowIndex }) => [
+  `rdd-fn-row-${rowIndex}`,
+  dragFrom.value === rowIndex ? 'rdd-dragging' : '',
+  dropAt.value && dropAt.value.index === rowIndex ? (dropAt.value.after ? 'rdd-drop-after' : 'rdd-drop-before') : ''
+].filter(Boolean).join(' ')
 function flashEl(el) {
   el.classList.remove('rdd-flash')
   void el.offsetWidth
@@ -633,12 +836,19 @@ function explainNewVersion() {
   ElMessageBox.alert($t('reqdoc.new_version_hint'), $t('reqdoc.new_version_title'), { type: 'info', confirmButtonText: $t('reqdoc.got_it') }).catch(() => {})
 }
 
-watch(() => route.params.id, (id, old) => { if (id && id !== old) { drafts.value = null; load() } })
+watch(() => route.params.id, (id, old) => {
+  if (id && id !== old) {
+    if (saveTimer) { clearTimeout(saveTimer); saveOrder() }
+    drafts.value = null
+    load()
+  }
+})
 onMounted(() => {
   load()
   document.addEventListener('selectionchange', onSelectionChange)
 })
 onBeforeUnmount(() => {
+  if (saveTimer) { clearTimeout(saveTimer); saveOrder() }   // 离开页面前把没存的顺序存掉
   observer?.disconnect()
   document.removeEventListener('selectionchange', onSelectionChange)
   clearTimeout(selTimer)
@@ -715,6 +925,40 @@ onBeforeUnmount(() => {
 .rdd-comment-new { margin-top: 12px; }
 .rdd-comment-new-label { font-size: 12px; color: #8a847a; margin-bottom: 6px; }
 .rdd-sel-tip { margin-top: 14px; font-size: 12px; color: #a29d94; }
+.rdd-fn-rate { font-size: 12px; color: #5c574f; font-variant-numeric: tabular-nums; }
+.rdd-fn-progress { margin: -2px 0 8px; }
+.rdd-arrange-tip { font-size: 12px; color: #a29d94; margin: 0 0 6px; }
+
+/* P2-a 排序: 手柄(桌面拖拽 + 键盘) / ↑↓ 按钮(触屏、窄屏兜底) */
+.rdd-fn-table :deep(.rdd-fn-order-col .cell) { padding: 0 2px; overflow: visible; }
+.rdd-fn-handle { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #b8b2a8; cursor: grab; vertical-align: middle; touch-action: none; }
+.rdd-fn-handle svg { fill: currentColor; }
+.rdd-fn-handle:hover { color: #5c574f; background: #f3efe8; }
+.rdd-fn-handle:focus-visible { outline: 2px solid #d2521e; outline-offset: 1px; color: #1c1917; }
+.rdd-fn-handle:active { cursor: grabbing; }
+.rdd-fn-move { display: none; }
+.rdd-fn-mv { width: 26px; height: 26px; padding: 0; border: 1px solid rgba(28, 25, 23, .12); border-radius: 6px; background: #fff; color: #5c574f; font-size: 13px; line-height: 1; cursor: pointer; }
+.rdd-fn-mv:disabled { opacity: .35; cursor: default; }
+.rdd-fn-mv:not(:disabled):active { background: #f3efe8; }
+.rdd-fn-table :deep(tr.rdd-dragging) td { opacity: .45; }
+.rdd-fn-table :deep(tr.rdd-drop-before) td { box-shadow: inset 0 2px 0 #d2521e; }
+.rdd-fn-table :deep(tr.rdd-drop-after) td { box-shadow: inset 0 -2px 0 #d2521e; }
+.rdd-fn-wrap.dragging :deep(.el-table__row:hover > td) { background: transparent; }
+@media (hover: none), (max-width: 767px) {
+  .rdd-fn-handle { display: none; }
+  .rdd-fn-move { display: inline-flex; flex-direction: column; gap: 4px; padding: 2px 0; }
+  .rdd-fn-table :deep(.rdd-fn-order-col) { width: 34px; }
+}
+
+/* 计划: 点开下拉改; 未排灰色虚线 */
+.rdd-plan { max-width: 100%; padding: 1px 6px; border: 1px solid rgba(210, 82, 30, .35); border-radius: 10px; background: #fdf3ee; color: #b4461a; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rdd-plan.empty { border-style: dashed; border-color: rgba(28, 25, 23, .2); background: transparent; color: #a29d94; }
+.rdd-plan:hover { border-color: #d2521e; }
+.rdd-plan.busy { opacity: .5; }
+.rdd-plan-ro { font-size: 12px; color: #5c574f; white-space: nowrap; }
+.rdd-plan-ro.empty { color: #a29d94; }
+.rdd-plan-dlg-label { font-size: 13px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.rdd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .rdd-fn-cmt { margin-left: 4px; color: #a29d94; opacity: 0; transition: opacity .15s; vertical-align: -2px; }
 .rdd-fn-table :deep(.el-table__row:hover) .rdd-fn-cmt, .rdd-fn-cmt:focus-visible { opacity: 1; }
 @media (hover: none) { .rdd-fn-cmt { opacity: 1; } }
@@ -739,6 +983,8 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+.rdd-plan-on { font-weight: 600; color: #d2521e !important; }
+
 /* 布局的 el-main 是 overflow:auto, 会让目录 / 右栏的 position:sticky 失效(页面是 window 滚动)。
    只在需求文档详情页放开, 不动其他页面 */
 .el-main:has(.rdd-page) { overflow: visible; }

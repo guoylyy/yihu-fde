@@ -111,10 +111,69 @@ export function docActions(doc, { userId, role, managerId, can = () => false } =
     export: true,
     extract: editable && can('task.create'),
     editLocked: doc.status === 'APPROVED' && (isCreator || isAdmin) && can('task.edit'),
+    // 0.7.0 P2-a 功能清单排序 / 粗排计划: 草稿 / 已驳回 / 已批准都能排(评审中冻结, LEGACY 只读), 要 task.edit
+    arrange: ARRANGE_STATUSES.includes(doc.status) && can('task.edit'),
     // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白
     waitingReview: pending && isSubmitter
   }
 }
+
+// ---------------- 功能清单排序 / 粗排计划(0.7.0 P2-a) ----------------
+/** 能调整顺序 / 计划的文档状态(与后端 PLAN_EDITABLE_STATUSES 一致) */
+export const ARRANGE_STATUSES = ['DRAFT', 'REJECTED', 'APPROVED']
+export const PLAN_BUCKETS = ['THIS_WEEK', 'NEXT_WEEK', 'THIS_MONTH']
+/** 完成 = DONE | VERIFIED | ARCHIVED(与后端 DONE_STATUSES 一致) */
+export const FN_DONE_STATUSES = ['DONE', 'VERIFIED', 'ARCHIVED']
+
+/** 把 from 位置的元素挪到 to 位置(to 是挪完后的下标); 返回新数组, 原数组不动; 越界 / 不动返回原数组 */
+export function moveItem(list, from, to) {
+  const arr = Array.isArray(list) ? list : []
+  if (from === to || from < 0 || to < 0 || from >= arr.length || to >= arr.length) return arr
+  const out = arr.slice()
+  const [x] = out.splice(from, 1)
+  out.splice(to, 0, x)
+  return out
+}
+
+/**
+ * 拖到某行的上半 / 下半 → 挪完后的下标。overIndex = 鼠标所在行, after = 是否在该行下半。
+ * 例: [a,b,c,d] 把 a(0) 拖到 c 下半 → 2; 把 d(3) 拖到 b 上半 → 1
+ */
+export function dropTarget(from, overIndex, after) {
+  let to = overIndex + (after ? 1 : 0)   // 插入点(原数组里的缝)
+  if (from < to) to -= 1                 // 先拿掉自己, 后面的缝前移一位
+  return to
+}
+
+/** 计划显示: { key, params } 交给 $t; 档名优先, 否则日期(MM-DD, 跨年带年), 都没有 = 未排 */
+export function planLabel(row, now = new Date()) {
+  if (row?.planBucket && PLAN_BUCKETS.includes(row.planBucket)) return { key: `reqdoc.plan.${row.planBucket}`, text: null }
+  if (row?.dueDate) {
+    const d = String(row.dueDate).slice(0, 10)
+    const thisYear = String(new Date(now.getTime() + 8 * 3600e3).getUTCFullYear())
+    return { key: null, text: d.startsWith(thisYear) ? d.slice(5) : d }
+  }
+  return { key: 'reqdoc.plan.none', text: null }
+}
+export const hasPlan = row => !!(row?.planBucket || row?.dueDate)
+
+/** 计划下拉的命令 → PATCH .../plan 请求体; DATE 需要另选日期, 返回 null */
+export function planBody(command, date = null) {
+  if (PLAN_BUCKETS.includes(command)) return { planBucket: command }
+  if (command === 'CLEAR') return { planBucket: null, dueDate: null }
+  if (command === 'DATE') return date ? { dueDate: date } : null
+  return null
+}
+
+/** 完成数 / 总数 / 完成率(%, 整数; 0 个功能时 0) */
+export function functionStats(functions) {
+  const list = Array.isArray(functions) ? functions : []
+  const done = list.filter(f => (f.done != null ? f.done : FN_DONE_STATUSES.includes(f.status))).length
+  return { done, total: list.length, rate: list.length ? Math.round(done / list.length * 100) : 0 }
+}
+
+/** 两个 id 顺序是否一样 */
+export const sameOrder = (a, b) => a.length === b.length && a.every((v, i) => String(v) === String(b[i]))
 
 // ---------------- 列表: 前端筛选 + 分页(后端按项目一次给全) ----------------
 export function filterDocs(list, { status = '', keyword = '' } = {}) {

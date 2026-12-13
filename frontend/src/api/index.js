@@ -713,6 +713,9 @@ export const fde = {
     extract: (id) => request(`/api/fde/requirement-docs/${id}/extract`, { method: 'POST', body: '{}' }),
     confirmFunctions: (id, items) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items }) }),
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
+    // 0.7.0 P2-a 功能清单排序(ids = 本文档全部功能按新顺序, 不多不少) / 粗排计划({planBucket} 或 {dueDate} 二选一, 都 null = 清空)
+    reorderFunctions: (id, ids) => request(`/api/fde/requirement-docs/${id}/functions/reorder`, { method: 'PATCH', body: JSON.stringify({ ids: ids.map(String) }) }),
+    setFunctionPlan: (id, taskId, body) => request(`/api/fde/requirement-docs/${id}/functions/${taskId}/plan`, { method: 'PATCH', body: JSON.stringify(body) }),
     comments: (id) => request(`/api/fde/requirement-docs/${id}/comments`),
     addComment: (id, data) => request(`/api/fde/requirement-docs/${id}/comments`, { method: 'POST', body: JSON.stringify(data) }),
     // 0.7.0 P1-b2 行级评论: 已解决 ⇄ 重新打开(无删除); 能 @ 的人 = 本项目团队
