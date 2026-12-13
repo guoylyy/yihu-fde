@@ -236,13 +236,13 @@ test('项目详情: 里程碑入口全部下线(左栏 / 统计卡 / 总览条 /
   assert.equal(typeof compileView('views/admin/AdminProjectDetail.vue'), 'function')
 })
 
-test('功能详情: 顶部「所属需求文档：RD-000x · 标题」, 点了回跳文档', () => {
+test('功能详情: 顶部「来源文档：标题 · 第 N 节 第 M 条」(0.7.4 起), 点了回跳文档并高亮这条', () => {
   const src = read('components/admin/TaskDetailDialog.vue')
-  assert.match(src, /v-if="task\.requirementDoc" :to="`\/admin\/requirement-docs\/\$\{task\.requirementDoc\.id\}`"/)
+  assert.match(src, /v-if="task\.requirementDoc && !task\.requirementDoc\.deleted" :to="docLinkOf\(task\.requirementDoc\.id, task\.id\)"/)
   assert.match(src, /data-test="task-reqdoc"/)
-  assert.match(src, /task\.requirementDoc\.docNo \}\} · \{\{ task\.requirementDoc\.title/)
+  assert.match(src, /\{\{ task\.requirementDoc\.title \}\}/)
   assert.equal(typeof compileView('components/admin/TaskDetailDialog.vue'), 'function')
-  assert.equal(load('zh-CN.json').taskDetailDialog.belongs_reqdoc, '所属需求文档：')
+  assert.equal(load('zh-CN.json').taskDetailDialog.belongs_reqdoc, '来源文档：')
 })
 
 // ---------------- 文案 / 模板 ----------------

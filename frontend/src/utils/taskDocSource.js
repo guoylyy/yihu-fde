@@ -1,0 +1,45 @@
+// 0.7.4 功能 ↔ 需求文档 双向可见: 列表「来源文档」列 / 看板「需求文档」筛选 / 功能详情来源行 共用的纯函数
+// (不依赖 i18n / 路由, 方便单测)
+
+/** URL ?doc=408,527 ↔ 选中的文档 id 数组(字符串, 去重, 只认数字和 none) */
+export function parseDocQuery(raw) {
+  const parts = (Array.isArray(raw) ? raw.join(',') : String(raw ?? '')).split(',').map(s => s.trim())
+  return [...new Set(parts.filter(s => /^\d+$/.test(s) || s === 'none'))]
+}
+export function docQueryValue(ids) {
+  return (ids || []).map(String).filter(Boolean).join(',')
+}
+
+/** 文档在下拉 / 列 里的显示名: RD-0002 装箱系统 需求文档 v1(没有编号只显示标题) */
+export function docLabel(doc) {
+  if (!doc) return ''
+  return [doc.docNo, doc.title].filter(Boolean).join(' ')
+}
+
+/**
+ * 看板下拉的选项: 选了项目时只列该项目的文档; 已选中的始终保留(否则 el-select 会显示裸 id)
+ * docs: GET /tasks/filters 的 requirementDocs(已按 count 降序)
+ */
+export function docFilterOptions(docs, { projectId, selected = [] } = {}) {
+  const sel = new Set((selected || []).map(String))
+  return (docs || []).filter(d => !projectId || String(d.projectId) === String(projectId) || sel.has(String(d.id)))
+}
+
+/** 跳文档详情并高亮这条功能 */
+export function docLinkOf(docId, taskId) {
+  return { path: `/admin/requirement-docs/${docId}`, query: taskId != null ? { fn: String(taskId) } : {} }
+}
+
+/** 原文摘录: 表格行去掉首尾竖线、单元格之间留「 | 」; 列表项去掉列表符号; 其余原样 */
+export function excerptText(text) {
+  const s = String(text || '').trim()
+  if (/^\|/.test(s)) {
+    return s.replace(/^\|/, '').replace(/\|\s*$/, '').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, ' ').trim()).filter(Boolean).join(' | ')
+  }
+  return s.replace(/^([-*+]|\d{1,3}[.)])\s+/, '')
+}
+
+/** 筛选是否生效(给手机端折叠按钮显示「已筛选 N 项」) */
+export function activeFilterCount(values) {
+  return (values || []).filter(v => (Array.isArray(v) ? v.length > 0 : !!v)).length
+}

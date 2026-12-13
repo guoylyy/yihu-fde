@@ -481,7 +481,13 @@
     "attachment": "(attachment)",
     "timesheet_history": "Legacy timesheets {h}h ({p0} people)",
     "actual_hours_saved": "Actual hours saved",
-    "belongs_reqdoc": "Requirement doc:"
+    "belongs_reqdoc": "Source doc:",
+    "source_pos": "Section {s}, item {i}",
+    "source_item": "Item {i}",
+    "source_quote": "Original",
+    "source_manual": "Created manually",
+    "source_doc_deleted": " (doc deleted)",
+    "source_go_hint": "Back to the requirement doc with this item highlighted"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 Changes today",
@@ -1937,7 +1943,16 @@
     "show_actual_hours": "Actual hours column",
     "actual_hours": "Actual hours",
     "actual_hours_hint": "Hours, up to 2 decimals",
-    "timesheet_hours_hint": "No actual hours entered; showing approved hours from legacy timesheets"
+    "timesheet_hours_hint": "No actual hours entered; showing approved hours from legacy timesheets",
+    "source_doc": "Source doc",
+    "manual_created": "Created manually",
+    "manual_created_hint": "Created by hand, not parsed from a requirement doc",
+    "filter_reqdoc": "Requirement doc",
+    "filter_reqdoc_ph": "All docs",
+    "filter_reqdoc_count": "{n}",
+    "filter_reqdoc_empty": "No requirement doc has features yet",
+    "filters_active": " ({n} active)",
+    "open_source_doc": "Open source doc"
   },
   "teams": {
     "team_company_or_business_unit_sub": "Team = company or business unit; sub-groups are managed under \"Sub-groups\" · people can belong to several teams · instant notifications go to each member's team group; members without a team can't be reached precisely",
@@ -3115,7 +3130,12 @@
     "draft_banner": "Parsed {n} features from the content. Check them and click \"Confirm & import\"; delete any rows you don't want first. Features already imported with the same number are updated, not duplicated.",
     "extract_src": "Parsed {n} from \"{title}\" ({how})",
     "extract_src_nosec": "Parsed {n} from the content ({how})",
-    "extract_how": {"S1": "table", "S2": "table", "S3": "best table in the document", "S4": "list"},
+    "extract_how": {
+      "S1": "table",
+      "S2": "table",
+      "S3": "best table in the document",
+      "S4": "list"
+    },
     "extract_draft_tip": "Check them and click \"Confirm & import\"; delete any rows you don't want first. Features already imported with the same number are updated, not duplicated.",
     "extract_skipped": "Skipped: {list}",
     "extract_zero_title": "No features found. You can:",
@@ -3129,7 +3149,12 @@
     "extract_add_ph": "e.g. Daily packing summary",
     "extract_headings": "Headings in the document ({n})",
     "extract_no_headings": "The document has no headings",
-    "extract_reason": {"EXCLUDED": "excluded", "NO_TABLE": "no feature table under it", "NOT_MATCHED": "not a feature section", "DOC_TITLE": "document title"},
+    "extract_reason": {
+      "EXCLUDED": "excluded",
+      "NO_TABLE": "no feature table under it",
+      "NOT_MATCHED": "not a feature section",
+      "DOC_TITLE": "document title"
+    },
     "draft_tag": "Draft",
     "imported": "Imported: {c} created, {u} updated",
     "no_functions": "No features yet. If the content has a feature table (or a list like \"F1 …\"), click \"Parse feature list\". Sections titled 功能清单 / 功能需求 / 功能描述 / 本期交付 are all recognised.",
@@ -3218,7 +3243,11 @@
     "ann_added": "Highlighted",
     "ann_resolved_ok": "Marked as resolved",
     "ann_reopened_ok": "Reopened",
-    "ann_too_long": "You can highlight at most 1000 characters at a time"
+    "ann_too_long": "You can highlight at most 1000 characters at a time",
+    "open_function": "Open",
+    "open_function_hint": "Open feature details (status, owner, comments)",
+    "fn_located": "Feature located",
+    "fn_not_found": "This feature is not in this doc (it may have been deleted)"
   },
   "delivery": {
     "title": "Delivery",

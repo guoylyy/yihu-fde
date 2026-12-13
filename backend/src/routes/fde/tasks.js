@@ -12,6 +12,37 @@ import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../
 import { isArchivedStatus } from '../../services/projectArchive.js'
 import { parseActualHours, hoursOut, taskOut, INVALID, ACTUAL_HOURS_MSG } from '../../lib/taskHours.js'
 import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
+import { locateFunction } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位
+
+/**
+ * 0.7.4 requirementDocId 查询参数: 逗号分隔多值; 'none' = 手工创建(没挂文档)的功能。
+ * 返回 Prisma where 片段(undefined = 不筛), 非法值忽略
+ */
+export function docFilterWhere(raw) {
+  if (raw == null || raw === '') return undefined
+  const parts = (Array.isArray(raw) ? raw : String(raw).split(',')).map(s => String(s).trim()).filter(Boolean)
+  const ids = [...new Set(parts.filter(s => /^\d{1,19}$/.test(s)))].map(BigInt)
+  const none = parts.includes('none')
+  if (!ids.length && !none) return undefined
+  if (none && ids.length) return { OR: [{ requirementDocId: null }, { requirementDocId: { in: ids } }] }
+  return none ? { requirementDocId: null } : { requirementDocId: { in: ids } }
+}
+
+/** 0.7.4 列表 / 看板每条功能的来源文档: {id, docNo, title, itemNo, status} | null(手工创建); 一次查询批量取 */
+async function attachRequirementDocs(list) {
+  const ids = [...new Set(list.map(t => t.requirementDocId).filter(Boolean).map(String))]
+  const docs = ids.length
+    ? await prisma.requirementDoc.findMany({ where: { id: { in: ids.map(BigInt) } }, select: { id: true, docNo: true, title: true, status: true, deletedAt: true } })
+    : []
+  const m = new Map(docs.map(d => [String(d.id), d]))
+  return list.map(t => {
+    const d = t.requirementDocId ? m.get(String(t.requirementDocId)) : null
+    return {
+      ...t,
+      requirementDoc: d ? { id: d.id, docNo: d.docNo, title: d.title, itemNo: t.docItemNo || null, status: d.status, deleted: !!d.deletedAt } : null
+    }
+  })
+}
 
 // 内部员工视角可看 agent 身份; 客户/外部角色只给「正在自动开发」一层
 function isInternalView(user) {
@@ -132,6 +163,9 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
     if (req.query.source && (TASK_SOURCES.includes(req.query.source) || req.query.source === 'none')) {
       where.source = req.query.source === 'none' ? null : req.query.source
     }
+    // 0.7.4: 按来源需求文档筛(多值逗号分隔, none=手工创建)
+    const docWhere = docFilterWhere(req.query.requirementDocId)
+    if (docWhere) Object.assign(where, docWhere)
     // v1.9.3: 逾期 = 截止日已过且还没做完; 今日 = 截止日是今天(与逾期互斥, 同传时逾期优先)
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0)
     const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1)
@@ -221,7 +255,7 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
       if (s.done === 1) statMap[k].done = s._count._all
     }
 
-    const data = list.map(t => ({
+    const data = (await attachRequirementDocs(list)).map(t => ({
       ...t,
       assignee: t.assigneeId && engMap.get(String(t.assigneeId))
         ? { id: engMap.get(String(t.assigneeId)).id, name: engMap.get(String(t.assigneeId)).user.name, userId: engMap.get(String(t.assigneeId)).user.id }
@@ -243,7 +277,47 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
   }
 })
 
-// 详情
+/**
+ * 0.7.4 GET /filters — 功能列表 / 看板的筛选项。
+ * requirementDocs: 当前可见范围内挂了功能的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count}], 按 count 降序;
+ *   count 口径与列表一致: 未删除、默认不含归档(archived=true 只数归档); 可带 projectId 收窄
+ * manualCount: 同口径下没挂文档(手工创建)的功能数
+ */
+router.get('/filters', requirePermission('task.view'), async (req, res) => {
+  try {
+    const where = { deletedAt: null, archivedAt: req.query.archived === 'true' ? { not: null } : null }
+    const projectScope = await buildScopeWhere(req.user, 'project')
+    if (Object.keys(projectScope).length) where.project = { deletedAt: null, ...projectScope }
+    if (req.query.projectId && /^\d+$/.test(String(req.query.projectId))) where.projectId = BigInt(req.query.projectId)
+    const [grouped, manualCount] = await Promise.all([
+      prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null } }, _count: { _all: true } }),
+      prisma.task.count({ where: { ...where, requirementDocId: null } })
+    ])
+    const docs = grouped.length
+      ? await prisma.requirementDoc.findMany({
+          where: { id: { in: grouped.map(g => g.requirementDocId) }, deletedAt: null },
+          select: { id: true, docNo: true, title: true, status: true, projectId: true }
+        })
+      : []
+    const projIds = [...new Set(docs.map(d => String(d.projectId)))]
+    const projects = projIds.length
+      ? await prisma.project.findMany({ where: { id: { in: projIds.map(BigInt) } }, select: { id: true, code: true, name: true } })
+      : []
+    const pm = new Map(projects.map(p => [String(p.id), p]))
+    const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
+    const requirementDocs = docs
+      .map(d => ({
+        id: d.id, docNo: d.docNo, title: d.title, status: d.status, projectId: d.projectId,
+        projectCode: pm.get(String(d.projectId))?.code || null, projectName: pm.get(String(d.projectId))?.name || null,
+        count: cnt.get(String(d.id)) || 0
+      }))
+      .sort((a, b) => (b.count - a.count) || Number(b.id - a.id))
+    res.json({ code: 0, data: { requirementDocs, manualCount } })
+  } catch (e) {
+    console.error('[tasks filters]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
 
 // v2.1.13(#563) GET /_meta/source-stats — 任务来源统计(能力评价数据底座: 商机意识/主动性)
 // bySource: 各来源计数(含未标注); incrementalDemand: 「识别增量需求」= source=CUSTOMER 且创建人=负责人本人
@@ -343,9 +417,18 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
       wantAssets ? suggestAssets(taskContextText(task)) : [],
       loadTaskNeighbors(id),
       task.requirementDocId
-        ? prisma.requirementDoc.findFirst({ where: { id: task.requirementDocId, deletedAt: null }, select: { id: true, docNo: true, title: true, version: true, status: true } })
+        ? prisma.requirementDoc.findFirst({ where: { id: task.requirementDocId }, select: { id: true, docNo: true, title: true, version: true, status: true, contentMd: true, deletedAt: true } })
         : null
     ])
+    // 0.7.4 来源文档 + 原文摘录: 编号对应那一行原文、第几节第几条(正文改过对不上时 excerpt=null)
+    let reqDocOut = null
+    if (requirementDoc) {
+      const { contentMd, deletedAt, ...rest } = requirementDoc
+      reqDocOut = {
+        ...rest, itemNo: task.docItemNo || null, deleted: !!deletedAt,   // 文档已删: 仍显示来源, 前端不给跳转
+        excerpt: deletedAt ? null : locateFunction(contentMd, { itemNo: task.docItemNo, title: task.title })
+      }
+    }
     const actual = {
       actualHours: hoursOut(task.actualHours),
       timesheetHours: Number(agg._sum.hours || 0),
@@ -358,7 +441,7 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     })
     let activeWork = fallbackActiveWork(task, activeWorkMap.get(String(id)))
     if (!isInternalView(req.user)) activeWork = redactActiveWork(activeWork)
-    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc } })
+    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc: reqDocOut } })
   } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }

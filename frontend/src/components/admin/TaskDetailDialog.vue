@@ -7,16 +7,33 @@
       <!-- 详情信息 -->
       <el-tab-pane :label="$t('common.details')" name="info">
         <div v-if="task" class="detail-info">
-          <!-- 0.7.0 P1-b2 所属需求文档: 功能从哪份文档确认入库, 点了回跳文档详情 -->
+          <!-- 0.7.0 P1-b2 所属需求文档 → 0.7.4 来源文档: 「来源文档：标题 · 第 4 节 第 3 条」+ 原文那一行; 点了回文档并高亮这条 -->
           <router-link
-            v-if="task.requirementDoc" :to="`/admin/requirement-docs/${task.requirementDoc.id}`" class="detail-reqdoc" data-test="task-reqdoc"
-            @click="emit('update:modelValue', false)"
+            v-if="task.requirementDoc && !task.requirementDoc.deleted" :to="docLinkOf(task.requirementDoc.id, task.id)" class="detail-reqdoc" data-test="task-reqdoc"
+            :title="$t('taskDetailDialog.source_go_hint')" @click="emit('update:modelValue', false)"
           >
-            <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span>
-            <b>{{ task.requirementDoc.docNo }} · {{ task.requirementDoc.title }}</b>
-            <span v-if="task.docItemNo" class="detail-reqdoc-no">{{ task.docItemNo }}</span>
-            <span class="detail-reqdoc-go">→</span>
+            <span class="detail-reqdoc-head">
+              <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span>
+              <b class="detail-reqdoc-title" data-test="task-reqdoc-title">{{ task.requirementDoc.title }}</b>
+              <span v-if="sourcePos" class="detail-reqdoc-pos" :title="task.requirementDoc.excerpt?.sectionTitle || ''" data-test="task-reqdoc-pos">· {{ sourcePos }}</span>
+              <span v-if="task.requirementDoc.itemNo" class="detail-reqdoc-no">{{ task.requirementDoc.itemNo }}</span>
+              <span class="detail-reqdoc-go">→</span>
+            </span>
+            <span v-if="task.requirementDoc.excerpt" class="detail-reqdoc-quote" data-test="task-reqdoc-quote">
+              <span class="detail-reqdoc-qlabel">{{ $t('taskDetailDialog.source_quote') }}</span>{{ excerptText(task.requirementDoc.excerpt.text) }}
+            </span>
           </router-link>
+          <div v-else-if="task.requirementDoc" class="detail-reqdoc muted" data-test="task-reqdoc">
+            <span class="detail-reqdoc-head">
+              <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span>
+              <b class="detail-reqdoc-title">{{ task.requirementDoc.title }}</b><span>{{ $t('taskDetailDialog.source_doc_deleted') }}</span>
+            </span>
+          </div>
+          <div v-else class="detail-reqdoc muted" data-test="task-reqdoc-manual">
+            <span class="detail-reqdoc-head">
+              <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span><span>{{ $t('taskDetailDialog.source_manual') }}</span>
+            </span>
+          </div>
           <!-- v2.12.0(#1255) 谁在做徽标, 置顶 -->
           <div v-if="task.activeWork" class="detail-aw-row">
             <ActiveWorkBadge :active-work="task.activeWork" :task-id="task.id" :task-title="task.title" />
@@ -183,6 +200,7 @@ import { fde } from '@/api/index.js'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 资产下线: 不再推「可能用得上的资产」
 import { can } from '@/api/permissions.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
+import { docLinkOf, excerptText } from '@/utils/taskDocSource.js'   // 0.7.4
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -194,6 +212,12 @@ const user = JSON.parse(localStorage.getItem('fde_internal_user') || 'null')
 const currentUserId = computed(() => user?.id)
 
 const task = ref(null)
+// 0.7.4 来源文档里的位置: 第 4 节 第 3 条(没有章节时只说第几条)
+const sourcePos = computed(() => {
+  const ex = task.value?.requirementDoc?.excerpt
+  if (!ex) return ''
+  return ex.sectionNo ? $t('taskDetailDialog.source_pos', { s: ex.sectionNo, i: ex.index }) : $t('taskDetailDialog.source_item', { i: ex.index })
+})
 const tab = ref('info')
 const loading = ref(false)
 
@@ -527,10 +551,15 @@ function renderContent(text) {
 </script>
 
 <style scoped>
-.detail-reqdoc { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; background: #faf6ee; border: 1px solid #efe3cc; border-radius: 8px; font-size: 13px; color: #1c1917; text-decoration: none; }
+.detail-reqdoc { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding: 8px 12px; background: #faf6ee; border: 1px solid #efe3cc; border-radius: 8px; font-size: 13px; color: #1c1917; text-decoration: none; min-width: 0; }
 .detail-reqdoc:hover { border-color: #d9b26f; }
+.detail-reqdoc.muted { background: #f7f6f3; border-color: #ebe8e2; color: #8f8a82; }
+.detail-reqdoc-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .detail-reqdoc-label { color: #8a847a; }
-.detail-reqdoc b { font-weight: 600; overflow-wrap: anywhere; }
+.detail-reqdoc b { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.detail-reqdoc-pos { color: #5c574f; white-space: nowrap; }
+.detail-reqdoc-quote { display: block; font-size: 12px; color: #5c574f; background: #fff; border-left: 3px solid #d9b26f; padding: 4px 8px; border-radius: 0 4px 4px 0; overflow-wrap: anywhere; line-height: 1.5; }
+.detail-reqdoc-qlabel { color: #9a5b13; margin-right: 6px; }
 .detail-reqdoc-no { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #9a5b13; }
 .detail-reqdoc-go { margin-left: auto; color: #9a5b13; }
 .legacy-hours { margin-top: 2px; font-size: 12px; color: #8f8a82; }

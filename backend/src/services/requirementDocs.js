@@ -437,6 +437,73 @@ export function extractFunctions(md) {
   return parseFunctions(md).items
 }
 
+const CN_DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+/** 一 ~ 九十九 的中文数字 → 整数; 认不出返回 null */
+function cnNumber(s) {
+  if (!s) return null
+  if (s === '十') return 10
+  const m = /^([一二三四五六七八九两])?十([一二三四五六七八九])?$/.exec(s)
+  if (m) return (m[1] ? CN_DIGITS[m[1]] : 1) * 10 + (m[2] ? CN_DIGITS[m[2]] : 0)
+  return s.length === 1 && CN_DIGITS[s] ? CN_DIGITS[s] : null
+}
+/** 标题自带的编号: 「四、功能清单」→ '4', 「第三章 需求」→ '3', 「4. 功能」/「4、功能」→ '4', 「3.2 功能清单」→ '3.2'; 没有 → null */
+export function headingNumber(text) {
+  const t = String(text || '').trim()
+  let m = /^第([一二三四五六七八九十两]{1,3})[章节部分]/.exec(t)
+  if (m && cnNumber(m[1])) return String(cnNumber(m[1]))
+  m = /^([一二三四五六七八九十两]{1,3})\s*[、.．:：)）]/.exec(t)
+  if (m && cnNumber(m[1])) return String(cnNumber(m[1]))
+  m = /^(\d{1,3}(?:\.\d{1,3})*)(?:[、.．:：)）]|\s)/.exec(t)
+  if (m) return m[1]
+  return null
+}
+
+/**
+ * 0.7.4 功能 → 文档原文定位: 用和「解析功能」同一套规则重新解析当前正文, 按编号(没有编号按名称)找回这条功能所在的行。
+ * 返回 {sectionTitle, sectionNo, index, line, text} | null
+ *   sectionNo: 所在章节的编号 —— 标题自带编号(「四、」「4.」「3.2」)用它; 否则按层级序号(文档标题不算), 嵌套的 '3.1'; 不在任何章节下为 null
+ *   index: 在功能清单里是第几条(1 起); line: 原文行号(1 起); text: 那一行原文(表格行 / 列表项, ≤500 字)
+ * 正文改过、编号对不上、解析不出功能时返回 null(调用方只显示文档标题)
+ */
+export function locateFunction(md, { itemNo, title } = {}) {
+  if (!md) return null
+  let parsed
+  try { parsed = parseFunctions(md) } catch { return null }
+  const no = itemNo == null ? '' : String(itemNo).trim()
+  const name = String(title || '').trim()
+  let idx = no ? parsed.items.findIndex(it => it.itemNo && String(it.itemNo).trim() === no) : -1
+  if (idx < 0 && name) idx = parsed.items.findIndex(it => String(it.name || '').trim() === name)
+  if (idx < 0) return null
+  const item = parsed.items[idx]
+  const lines = String(md).replace(/\r\n?/g, '\n').split('\n')
+  const { headings } = scanDoc(lines)
+  const level1 = headings.filter(h => h.level === 1)
+  const docTitle = level1.length === 1 && headings[0] === level1[0] ? level1[0] : null
+  // 章节序号: 标题自己写了编号(「四、」「4.」「3.2」)就用它, 和读者看到的一致(作者跳号也不改口);
+  // 没写编号的逐级数「同一父章节下、同级、排在前面的标题」; 文档标题不参与
+  const path = pathOf(headings, item.line - 1).filter(h => h !== docTitle)
+  const section = path.at(-1) || null
+  const own = section ? headingNumber(section.text) : null
+  let sectionNo = null
+  if (own && own.includes('.')) sectionNo = own
+  else if (path.length) {
+    sectionNo = path.map(h => {
+      const n = headingNumber(h.text)
+      if (n) return n
+      const parent = pathOf(headings, h.line).filter(x => x !== docTitle && x.level < h.level).at(-1)
+      return String(headings.filter(x => x !== docTitle && x.level === h.level && x.line <= h.line &&
+        (parent ? x.line > parent.line && x.line < parent.end : true)).length)
+    }).join('.')
+  }
+  return {
+    sectionTitle: section ? section.text : null,
+    sectionNo,
+    index: idx + 1,
+    line: item.line,
+    text: (lines[item.line - 1] || '').trim().slice(0, 500)
+  }
+}
+
 // ---------------- 验收标准: 文档里是一段文字, 落 task.acceptance_criteria(Json [{acNo,text}]) ----------------
 export function acceptanceToJson(text) {
   const parts = String(text || '').split(/\n+/).map(s => s.trim()).filter(Boolean)

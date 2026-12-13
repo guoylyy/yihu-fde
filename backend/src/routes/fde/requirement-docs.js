@@ -106,7 +106,17 @@ async function listFunctions(docId) {
     where: { requirementDocId: docId, deletedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }]   // P2-a 拖拽顺序; 存量都是 0, 按 id 兜底
   })
-  return rows.map(functionView)
+  // 0.7.4 功能清单 → 功能详情双向导航: 每行带功能状态 taskStatus 与负责人姓名 assigneeName(一次查询, 负责人已离开项目也能显示)
+  const engIds = [...new Set(rows.map(t => t.assigneeId).filter(Boolean).map(String))]
+  const engs = engIds.length
+    ? await prisma.engineer.findMany({ where: { id: { in: engIds.map(BigInt) } }, select: { id: true, user: { select: { name: true, username: true } } } })
+    : []
+  const names = new Map(engs.map(e => [String(e.id), e.user?.name || e.user?.username || null]))
+  return rows.map(t => ({
+    ...functionView(t),
+    taskStatus: t.status,
+    assigneeName: t.assigneeId ? names.get(String(t.assigneeId)) || null : null
+  }))
 }
 
 // ---------------- 上传 ----------------

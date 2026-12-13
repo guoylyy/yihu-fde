@@ -28,6 +28,16 @@
       <template #header><span class="block-title">{{ $t('tasks.archived', { p0: list.length }) }}</span></template>
       <el-table :data="list" stripe>
         <el-table-column prop="title" :label="$t('common.task')" min-width="200" />
+        <el-table-column :label="$t('tasks.source_doc')" min-width="180" class-name="col-src-doc">
+          <template #default="{ row }">
+            <router-link
+              v-if="row.requirementDoc && !row.requirementDoc.deleted" :to="docLinkOf(row.requirementDoc.id, row.id)" class="src-doc" :title="docLabel(row.requirementDoc)"
+              data-test="row-reqdoc" @click.stop
+            >{{ docLabel(row.requirementDoc) }}</router-link>
+            <span v-else-if="row.requirementDoc" class="src-doc muted" :title="docLabel(row.requirementDoc)">{{ docLabel(row.requirementDoc) }}</span>
+            <span v-else class="src-manual" :title="$t('tasks.manual_created_hint')" data-test="row-manual">{{ $t('tasks.manual_created') }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="$t('common.project')" width="220">
           <template #default="{ row }">{{ row.project?.code }} · {{ row.project?.name }}</template>
         </el-table-column>
@@ -52,7 +62,7 @@
     <!-- 筛选区: 置于看板之上 (v1.4.x 体验反馈: 「仅我的」要一眼可见) -->
     <el-card v-if="!viewArchived" shadow="never" class="block-card filter-bar" :class="{ 'mobile-filter-collapsed': filterCollapsed }">
       <el-button class="filter-toggle mobile-only" text size="small" @click="filterCollapsed = !filterCollapsed">
-        {{ $t('common.p0', { p0: filterCollapsed ? $t('common.show_filters') : $t('common.hide_filters') }) }}
+        {{ $t('common.p0', { p0: filterCollapsed ? $t('common.show_filters') : $t('common.hide_filters') }) }}<template v-if="activeFilters">{{ $t('tasks.filters_active', { n: activeFilters }) }}</template>
       </el-button>
       <el-form :inline="true" @submit.prevent style="margin-bottom: -14px;">
         <el-form-item>
@@ -70,6 +80,24 @@
         <el-form-item :label="$t('common.project')">
           <el-select v-model="filterProjectId" clearable :placeholder="$t('common.all')" style="width: 200px;" @change="onFilterProjectChange">
             <el-option v-for="p in projects" :key="p.id" :label="`${p.code} ${p.name}`" :value="String(p.id)" />
+          </el-select>
+        </el-form-item>
+        <!-- 0.7.4 按来源需求文档筛(多选; 选项 = 挂了功能的文档 + 功能数, 选了项目只列该项目的); 选中状态进 URL ?doc= -->
+        <el-form-item :label="$t('tasks.filter_reqdoc')" class="doc-filter-item">
+          <el-select
+            v-model="filterDocIds" multiple collapse-tags collapse-tags-tooltip filterable clearable :fit-input-width="true"
+            :placeholder="$t('tasks.filter_reqdoc_ph')" :no-data-text="$t('tasks.filter_reqdoc_empty')" popper-class="task-doc-popper"
+            class="doc-filter-select" data-test="filter-reqdoc" @change="loadList"
+          >
+            <el-option v-for="d in docOptions" :key="d.id" :value="String(d.id)" :label="docLabel(d)" :data-test="`filter-reqdoc-${d.id}`">
+              <div class="doc-opt" :title="`${docLabel(d)}${d.projectName ? ' · ' + d.projectName : ''}`">
+                <span class="doc-opt-main"><span class="doc-opt-name">{{ docLabel(d) }}</span><span v-if="d.projectName" class="doc-opt-proj">{{ d.projectName }}</span></span>
+                <span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: d.count }) }}</span>
+              </div>
+            </el-option>
+            <el-option v-if="manualCount" value="none" :label="$t('tasks.manual_created')" data-test="filter-reqdoc-none">
+              <div class="doc-opt"><span class="doc-opt-main"><span class="doc-opt-name muted">{{ $t('tasks.manual_created') }}</span></span><span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: manualCount }) }}</span></div>
+            </el-option>
           </el-select>
         </el-form-item>
         <!-- v1.9.3: 里程碑/成员筛选, 跨项目无意义, 只在选中项目后出现 -->
@@ -136,6 +164,13 @@
               <!-- v2.12.0(#1255) 谁在做徽标 -->
               <ActiveWorkBadge :active-work="t.activeWork" :task-id="t.id" :task-title="t.title" />
             </div>
+            <!-- 0.7.4 来源文档: 标题过长截断, 悬浮看全名; 点了去文档并高亮这条(不触发卡片的打开详情) -->
+            <router-link
+              v-if="t.requirementDoc && !t.requirementDoc.deleted" :to="docLinkOf(t.requirementDoc.id, t.id)" class="task-doc" :title="docLabel(t.requirementDoc)"
+              data-test="card-reqdoc" @click.stop
+            ><span class="task-doc-icon">📄</span><span class="task-doc-name">{{ docLabel(t.requirementDoc) }}</span></router-link>
+            <span v-else-if="t.requirementDoc" class="task-doc muted" :title="docLabel(t.requirementDoc)"><span class="task-doc-name">{{ docLabel(t.requirementDoc) }}</span></span>
+            <span v-else-if="!boardCompact" class="task-doc muted" :title="$t('tasks.manual_created_hint')" data-test="card-manual">{{ $t('tasks.manual_created') }}</span>
             <!-- v2.0.1(#396): 精简模式只留编号+标题 -->
             <div v-if="!boardCompact && t.description" class="task-desc">{{ t.description }}</div>
             <div v-if="!boardCompact" class="task-foot">
@@ -192,6 +227,17 @@
           <template #default="{ row }">
             <div class="table-title-cell">{{ row.title }}</div>
             <ActiveWorkBadge :active-work="row.activeWork" :task-id="row.id" :task-title="row.title" />
+          </template>
+        </el-table-column>
+        <!-- 0.7.4 来源文档列: 点进文档并高亮该条; 没挂文档的灰字「手工创建」 -->
+        <el-table-column :label="$t('tasks.source_doc')" min-width="180" class-name="col-src-doc">
+          <template #default="{ row }">
+            <router-link
+              v-if="row.requirementDoc && !row.requirementDoc.deleted" :to="docLinkOf(row.requirementDoc.id, row.id)" class="src-doc" :title="docLabel(row.requirementDoc)"
+              data-test="row-reqdoc" @click.stop
+            >{{ docLabel(row.requirementDoc) }}</router-link>
+            <span v-else-if="row.requirementDoc" class="src-doc muted" :title="docLabel(row.requirementDoc)">{{ docLabel(row.requirementDoc) }}</span>
+            <span v-else class="src-manual" :title="$t('tasks.manual_created_hint')" data-test="row-manual">{{ $t('tasks.manual_created') }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="$t('common.project')" width="220">
@@ -316,6 +362,7 @@ import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
+import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount } from '@/utils/taskDocSource.js'   // 0.7.4
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
@@ -366,6 +413,21 @@ const filterMembers = ref([])
 // v2.1.13(#563): 来源筛选('none'=未标注)
 const filterSource = ref('')
 const quickFilter = ref('')         // '' | 'overdue' | 'due_today', 两者互斥
+// 0.7.4 需求文档多选筛选: 选中的文档 id(字符串; 'none' = 手工创建) + 下拉选项(GET /tasks/filters)
+const filterDocIds = ref([])
+const allDocOptions = ref([])
+const manualCount = ref(0)
+const docOptions = computed(() => docFilterOptions(allDocOptions.value, { projectId: filterProjectId.value, selected: filterDocIds.value }))
+const activeFilters = computed(() => activeFilterCount([
+  filterProjectId.value, filterDocIds.value, filterMilestoneId.value, filterAssigneeId.value, filterStatus.value, filterPriority.value, filterSource.value, quickFilter.value
+]))
+async function loadDocOptions() {
+  try {
+    const r = await fde.tasks.filters(viewArchived.value ? { archived: 'true' } : {})
+    allDocOptions.value = r.requirementDocs || []
+    manualCount.value = r.manualCount || 0
+  } catch { /* 筛选项拉不到不挡看板 */ }
+}
 function toggleQuickFilter(kind) {
   quickFilter.value = quickFilter.value === kind ? '' : kind
   loadList()
@@ -405,6 +467,7 @@ function resetFilters() {
   filterMilestones.value = []
   filterMembers.value = []
   filterSource.value = ''
+  filterDocIds.value = []
   quickFilter.value = ''
   loadList()
 }
@@ -479,6 +542,8 @@ async function loadList(silent) {
     if (quickFilter.value === 'overdue') params.overdue = '1'
     if (quickFilter.value === 'due_today') params.due_today = '1'
     if (filterSource.value) params.source = filterSource.value
+    if (filterDocIds.value.length) params.requirementDocId = docQueryValue(filterDocIds.value)   // 0.7.4
+    if (silent !== true) loadDocOptions()   // 0.7.4 下拉里的功能数跟着刷新(后台, 不等)
     syncFiltersToQuery()   // v2.5.5(#914) 筛选状态写入 URL, 刷新/返回不丢
     const data = await fde.tasks.list(params)
     list.value = data.list
@@ -723,6 +788,7 @@ const FILTER_QUERY = {
 function syncFiltersToQuery() {
   const q = {}
   for (const [k, r] of Object.entries(FILTER_QUERY)) if (r.value) q[k] = String(r.value)
+  if (filterDocIds.value.length) q.doc = docQueryValue(filterDocIds.value)   // 0.7.4 ?doc=408,527
   if (mineOnly.value) q.mine = '1'
   if (viewArchived.value) q.archived = '1'
   const cur = { ...route.query }; delete cur.open
@@ -731,6 +797,7 @@ function syncFiltersToQuery() {
 function applyQuery() {
   const q = route.query
   for (const [k, r] of Object.entries(FILTER_QUERY)) if (q[k] != null && q[k] !== '') r.value = String(q[k])
+  if (q.doc) filterDocIds.value = parseDocQuery(q.doc)
   if (q.mine === '1') mineOnly.value = true
   if (q.archived === '1') viewArchived.value = true
   if (filterProjectId.value) {
@@ -792,6 +859,17 @@ onUnmounted(() => {
 .block-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 
 .filter-bar { padding-bottom: 0; }
+/* 0.7.4 需求文档筛选 / 来源文档 */
+.doc-filter-select { width: 260px; }
+.task-doc { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin-top: 4px; font-size: 12px; color: #9a5b13; text-decoration: none; }
+.task-doc:hover .task-doc-name { text-decoration: underline; }
+.task-doc.muted { color: #b5b0a8; }
+.task-doc-icon { flex-shrink: 0; font-size: 11px; }
+.task-doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-doc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: #9a5b13; text-decoration: none; line-height: 1.4; }
+.src-doc:hover { text-decoration: underline; }
+.src-doc.muted { color: #b5b0a8; }
+.src-manual { color: #b5b0a8; font-size: 12px; }
 .att-row { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.8; }
 .att-size { font-size: 11px; color: #909399; }
 /* v1.9.13(#363): 列最小宽度兜底, 空列/窄屏不再被压瘪, 放不下时横向滚动 */
@@ -886,9 +964,22 @@ onUnmounted(() => {
   .filter-bar.mobile-filter-collapsed :deep(.el-form) { display: none; }
   .filter-bar :deep(.el-form-item) { margin-right: 0; width: 100%; }
   .filter-bar :deep(.el-form-item .el-select) { width: 100%; }
+  .doc-filter-select { width: 100%; }
   .filter-toggle { width: 100%; text-align: left; }
   /* 看板六列保持横向滑动, 触屏加惯性滚动; 列稍窄让两条半露出来提示可滑 */
   .kanban { grid-template-columns: repeat(6, minmax(160px, 72vw)); -webkit-overflow-scrolling: touch; }
   .kanban-col { min-height: 300px; }
 }
+</style>
+
+<!-- 0.7.4 需求文档下拉挂在 body 上(teleport), scoped 样式够不着: 选项两行(文档名 + 项目), 长名截断, 宽度跟输入框走, 375 下不撑破 -->
+<style>
+.task-doc-popper { max-width: calc(100vw - 16px); }
+.task-doc-popper .el-select-dropdown__item { height: auto; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
+.task-doc-popper .doc-opt { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.task-doc-popper .doc-opt-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.task-doc-popper .doc-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-doc-popper .doc-opt-name.muted { color: #8f8a82; }
+.task-doc-popper .doc-opt-proj { font-size: 11px; color: #a8a29e; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-doc-popper .doc-opt-count { flex-shrink: 0; font-size: 12px; color: #8f8a82; font-weight: 400; }
 </style>

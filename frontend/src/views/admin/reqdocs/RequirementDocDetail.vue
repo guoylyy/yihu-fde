@@ -176,6 +176,11 @@
                       v-if="!drafts" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
                       @click="openFunctionComposer(row, $event)"
                     ><el-icon><ChatDotRound /></el-icon></el-button>
+                    <!-- 0.7.4 双向导航: 清单这一行 → 功能详情(功能页 ?open= 直接弹详情) -->
+                    <router-link
+                      v-if="!drafts && row.id" :to="{ path: '/admin/tasks', query: { open: String(row.id) } }" class="rdd-fn-open"
+                      :title="$t('reqdoc.open_function_hint')" data-test="rdd-fn-open"
+                    >{{ $t('reqdoc.open_function') }} →</router-link>
                   </template>
                 </el-table-column>
                 <el-table-column v-if="!drafts" :label="$t('reqdoc.f_plan')" width="66">
@@ -204,7 +209,7 @@
                     <el-tag v-if="drafts" size="small" type="info" effect="plain">{{ $t('reqdoc.draft_tag') }}</el-tag>
                     <template v-else>
                       <div :class="{ 'rdd-done': row.done }">{{ taskStatusLabel(row.status) }}</div>
-                      <div class="rdd-fn-owner" :title="$t('reqdoc.f_assignee')" data-test="rdd-fn-owner">{{ assigneeName(row.assigneeId) }}</div>
+                      <div class="rdd-fn-owner" :title="$t('reqdoc.f_assignee')" data-test="rdd-fn-owner">{{ row.assigneeName || assigneeName(row.assigneeId) }}</div>
                     </template>
                   </template>
                 </el-table-column>
@@ -977,6 +982,38 @@ function findHeading(root, text) {
   const t = squash(text)
   return t ? [...root.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(h => squash(h.textContent) === t) || null : null
 }
+// 0.7.4 从功能列表 / 功能详情带 ?fn=<功能id> 过来: 切到功能清单, 高亮这一行; 正文里对应的表格行 / 列表项也闪一下
+let fnFocusDone = ''
+async function focusFunctionFromQuery() {
+  const fid = String(route.query.fn || '')
+  if (!fid || !doc.value || fnFocusDone === `${doc.value.id}:${fid}`) return
+  fnFocusDone = `${doc.value.id}:${fid}`
+  sideTab.value = 'functions'
+  drafts.value = null
+  await nextTick()
+  const i = fnRows.value.findIndex(f => String(f.id) === fid)
+  if (i < 0) { ElMessage.info($t('reqdoc.fn_not_found')); return }
+  const f = fnRows.value[i]
+  const root = bodyRef.value
+  const block = root ? findTextBlock(root, f.name) : null
+  const inBody = block ? (block.closest('tr') || block) : null
+  if (inBody) { inBody.scrollIntoView({ behavior: 'smooth', block: 'center' }); flashEl(inBody) }
+  const row = document.querySelector(`.rdd-fn-row-${i}`)
+  if (row) {
+    row.classList.add('rdd-fn-focus')
+    // 宽屏右栏吸顶且自己滚动: 只滚右栏(不和正文的窗口滚动抢); 窄屏右栏在正文下面, 正文里找不到时才把窗口滚到清单这一行
+    const side = row.closest('.rdd-side')
+    if (side && side.scrollHeight > side.clientHeight + 1) {
+      const top = row.getBoundingClientRect().top - side.getBoundingClientRect().top + side.scrollTop
+      side.scrollTo({ top: Math.max(0, top - side.clientHeight / 2), behavior: 'smooth' })
+    } else if (!inBody) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    flashEl(row)
+  }
+}
+watch(() => [doc.value?.id, route.query.fn], () => { if (doc.value && route.query.fn) nextTick(focusFunctionFromQuery) })
+
 async function jumpToAnchor(c) {
   if (c.anchorType === 'FUNCTION') {
     sideTab.value = 'functions'
@@ -1113,6 +1150,10 @@ onBeforeUnmount(() => {
 .rdd-fn-table { width: 100%; }
 .rdd-fn-table :deep(.cell) { padding: 0 6px; }
 .rdd-fn-name { font-weight: 500; }
+/* 0.7.4 功能清单 → 功能详情 */
+.rdd-fn-open { display: inline-block; margin-left: 4px; font-size: 12px; color: #9a5b13; text-decoration: none; white-space: nowrap; }
+.rdd-fn-open:hover { text-decoration: underline; }
+:deep(.rdd-fn-focus) > td { background: #fff8e6 !important; }
 .rdd-ac { white-space: pre-line; font-size: 12px; color: #5c574f; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .rdd-done { color: #2e7d4f; }
 .rd-mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }

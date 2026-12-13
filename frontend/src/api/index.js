@@ -535,6 +535,11 @@ export const fde = {
       return request('/api/fde/tasks' + (q ? '?' + q : ''))
     },
     get: (id) => request(`/api/fde/tasks/${id}`),
+    // 0.7.4 筛选项: requirementDocs [{id, docNo, title, projectName, count}] + manualCount
+    filters: (params = {}) => {
+      const q = new URLSearchParams(params).toString()
+      return request('/api/fde/tasks/filters' + (q ? '?' + q : ''))
+    },
     create: (data) => request('/api/fde/tasks', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/api/fde/tasks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/api/fde/tasks/${id}`, { method: 'DELETE' }),

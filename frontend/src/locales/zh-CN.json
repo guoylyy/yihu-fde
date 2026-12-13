@@ -481,7 +481,13 @@
     "attachment": "（附件）",
     "timesheet_history": "历史工时记录 {h}h（{p0} 人）",
     "actual_hours_saved": "实际工时已保存",
-    "belongs_reqdoc": "所属需求文档："
+    "belongs_reqdoc": "来源文档：",
+    "source_pos": "第 {s} 节 第 {i} 条",
+    "source_item": "第 {i} 条",
+    "source_quote": "原文",
+    "source_manual": "手工创建",
+    "source_doc_deleted": "（文档已删除）",
+    "source_go_hint": "回到需求文档并高亮这一条"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 今日变化",
@@ -1937,7 +1943,16 @@
     "show_actual_hours": "实际工时列",
     "actual_hours": "实际工时",
     "actual_hours_hint": "小时，可填两位小数",
-    "timesheet_hours_hint": "未填实际工时，显示的是旧工时记录里已审批的合计"
+    "timesheet_hours_hint": "未填实际工时，显示的是旧工时记录里已审批的合计",
+    "source_doc": "来源文档",
+    "manual_created": "手工创建",
+    "manual_created_hint": "不是从需求文档解析生成的，手工新建",
+    "filter_reqdoc": "需求文档",
+    "filter_reqdoc_ph": "全部文档",
+    "filter_reqdoc_count": "{n} 条",
+    "filter_reqdoc_empty": "还没有挂了功能的需求文档",
+    "filters_active": "（已筛 {n} 项）",
+    "open_source_doc": "打开来源文档"
   },
   "teams": {
     "team_company_or_business_unit_sub": "团队 = 公司或事业部，公司下的小组在「小组管理」维护 · 一人可属多个团队 · 即时消息通知按成员所属团队定位接收群，未设团队的成员将无法精准触达",
@@ -3115,7 +3130,12 @@
     "draft_banner": "从正文解析出 {n} 条功能，核对后点「确认入库」；可先删掉不要的行。已入库的同编号功能会被更新，不会重复建。",
     "extract_src": "从「{title}」解析出 {n} 条（{how}）",
     "extract_src_nosec": "从正文解析出 {n} 条（{how}）",
-    "extract_how": {"S1": "按表格", "S2": "按表格", "S3": "全文找表", "S4": "按列表"},
+    "extract_how": {
+      "S1": "按表格",
+      "S2": "按表格",
+      "S3": "全文找表",
+      "S4": "按列表"
+    },
     "extract_draft_tip": "核对后点「确认入库」；可先删掉不要的行。已入库的同编号功能会被更新，不会重复建。",
     "extract_skipped": "已跳过：{list}",
     "extract_zero_title": "没解析出功能，可以这样办：",
@@ -3129,7 +3149,12 @@
     "extract_add_ph": "例如：装箱日报汇总",
     "extract_headings": "文档里的标题（{n}）",
     "extract_no_headings": "文档里没有标题",
-    "extract_reason": {"EXCLUDED": "已排除", "NO_TABLE": "下面没有功能表格", "NOT_MATCHED": "标题不像功能章节", "DOC_TITLE": "文档标题"},
+    "extract_reason": {
+      "EXCLUDED": "已排除",
+      "NO_TABLE": "下面没有功能表格",
+      "NOT_MATCHED": "标题不像功能章节",
+      "DOC_TITLE": "文档标题"
+    },
     "draft_tag": "草稿",
     "imported": "入库完成：新建 {c} 条，更新 {u} 条",
     "no_functions": "还没有功能。正文里有功能表格（或「F1 …」这样的列表）的话，点「解析功能清单」；标题叫功能清单 / 功能需求 / 功能描述 / 本期交付都认。",
@@ -3218,7 +3243,11 @@
     "ann_added": "已高亮",
     "ann_resolved_ok": "已标记为已解决",
     "ann_reopened_ok": "已重新打开",
-    "ann_too_long": "一次最多高亮 1000 字，请选短一点"
+    "ann_too_long": "一次最多高亮 1000 字，请选短一点",
+    "open_function": "打开功能",
+    "open_function_hint": "打开功能详情（状态、负责人、评论）",
+    "fn_located": "已定位到这条功能",
+    "fn_not_found": "这条功能不在本文档里（可能已删除）"
   },
   "delivery": {
     "title": "交付视图",
