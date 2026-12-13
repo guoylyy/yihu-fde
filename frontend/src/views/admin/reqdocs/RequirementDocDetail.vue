@@ -93,27 +93,27 @@
               <el-alert v-if="drafts" type="info" :closable="false" show-icon class="rdd-draft-alert" :title="$t('reqdoc.draft_banner', { n: drafts.length })" />
               <el-table
                 v-if="fnRows.length" :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
-                :row-key="r => r._key" max-height="640"
+                :row-key="r => r._key" 
               >
-                <el-table-column :label="$t('reqdoc.f_no')" width="64">
+                <el-table-column :label="$t('reqdoc.f_no')" width="56">
                   <template #default="{ row }"><span class="rd-mono">{{ row.itemNo || '—' }}</span></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_name')" min-width="120">
+                <el-table-column :label="$t('reqdoc.f_name')" min-width="96">
                   <template #default="{ row }"><span class="rdd-fn-name">{{ row.name }}</span></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_ac')" min-width="140">
+                <el-table-column :label="$t('reqdoc.f_ac')" min-width="110">
                   <template #default="{ row }"><span class="rdd-ac">{{ row.acceptanceCriteria || '—' }}</span></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_priority')" width="64">
+                <el-table-column :label="$t('reqdoc.f_priority')" width="60">
                   <template #default="{ row }"><el-tag size="small" :type="PRIORITY_TAG[row.priority] || undefined" effect="plain">{{ priorityLabel(row.priority) }}</el-tag></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_status')" width="80">
+                <el-table-column :label="$t('reqdoc.f_status')" width="72">
                   <template #default="{ row }">
                     <el-tag v-if="drafts" size="small" type="info" effect="plain">{{ $t('reqdoc.draft_tag') }}</el-tag>
                     <span v-else :class="{ 'rdd-done': row.done }">{{ taskStatusLabel(row.status) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column :label="drafts ? '' : $t('reqdoc.f_assignee')" width="76">
+                <el-table-column :label="drafts ? '' : $t('reqdoc.f_assignee')" width="68">
                   <template #default="{ row, $index }">
                     <el-button v-if="drafts" link type="danger" size="small" :title="$t('reqdoc.f_remove')" @click="drafts.splice($index, 1)"><el-icon><Delete /></el-icon></el-button>
                     <span v-else class="rdd-muted">{{ assigneeName(row.assigneeId) }}</span>
@@ -423,8 +423,8 @@ onBeforeUnmount(() => observer?.disconnect())
 .rdd-actions .el-button + .el-button { margin-left: 0; }
 .rdd-link-btn { text-decoration: none; }
 
-.rdd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 176px minmax(380px, 460px); gap: 14px; align-items: start; }
-.rdd-grid.no-toc { grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); }
+.rdd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 156px minmax(420px, 520px); gap: 14px; align-items: start; }
+.rdd-grid.no-toc { grid-template-columns: minmax(0, 1fr) minmax(420px, 520px); }
 .rdd-doc { background: #fff; border: 1px solid rgba(28, 25, 23, .08); border-radius: 12px; padding: 18px 22px; min-width: 0; }
 .rdd-pdf { width: 100%; height: 78vh; border: 1px solid rgba(28, 25, 23, .1); border-radius: 6px; background: #f6f5f2; }
 .rdd-pdf-open { display: inline-block; margin-top: 8px; font-size: 13px; color: #1c1917; }
@@ -440,7 +440,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .rdd-toc-inline { margin: -4px 0 12px; padding: 8px 12px; background: #faf9f7; border-radius: 8px; }
 .rdd-toc-inline summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #5c574f; }
 
-.rdd-side { background: #fff; border: 1px solid rgba(28, 25, 23, .08); border-radius: 12px; padding: 4px 14px 14px; min-width: 0; position: sticky; top: 76px; }
+.rdd-side { background: #fff; border: 1px solid rgba(28, 25, 23, .08); border-radius: 12px; padding: 4px 14px 14px; min-width: 0; position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; }
 .rdd-tabs :deep(.el-tabs__item) { padding: 0 12px; }
 .rdd-count { font-style: normal; font-size: 11px; color: #8a847a; font-family: ui-monospace, Menlo, monospace; margin-left: 2px; }
 .rdd-fn-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -449,6 +449,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .rdd-draft-alert { margin-bottom: 8px; }
 .rdd-draft-alert :deep(.el-alert__title) { font-size: 12px; line-height: 1.5; }
 .rdd-fn-table { width: 100%; }
+.rdd-fn-table :deep(.cell) { padding: 0 6px; }
 .rdd-fn-name { font-weight: 500; }
 .rdd-ac { white-space: pre-line; font-size: 12px; color: #5c574f; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .rdd-done { color: #2e7d4f; }
@@ -468,7 +469,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 @media (max-width: 1023px) {
   .rdd-grid, .rdd-grid.no-toc { grid-template-columns: minmax(0, 1fr); }
-  .rdd-side { position: static; }
+  .rdd-side { position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 767px) {
   .rdd-head { flex-direction: column; padding: 14px; }
@@ -478,4 +479,10 @@ onBeforeUnmount(() => observer?.disconnect())
   .rdd-people { margin-left: 0; width: 100%; }
   .rdd-pdf { height: 60vh; }
 }
+</style>
+
+<style>
+/* 布局的 el-main 是 overflow:auto, 会让目录 / 右栏的 position:sticky 失效(页面是 window 滚动)。
+   只在需求文档详情页放开, 不动其他页面 */
+.el-main:has(.rdd-page) { overflow: visible; }
 </style>

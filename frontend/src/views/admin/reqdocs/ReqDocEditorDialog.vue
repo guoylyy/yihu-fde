@@ -296,6 +296,9 @@ async function submit() {
 .rd-md .md-table-wrap { max-width: 100%; overflow-x: auto; margin: 10px 0; }
 .rd-md table { border-collapse: collapse; min-width: 100%; font-size: 13px; }
 .rd-md th, .rd-md td { border: 1px solid rgba(28, 25, 23, .12); padding: 6px 10px; text-align: left; vertical-align: top; }
+/* 窄屏多列表格不压成一字一行: 单元格保底宽度, 放不下就在 .md-table-wrap 里横滑 */
+.rd-md td { min-width: 5.5em; }
+.rd-md th { min-width: 4em; }
 .rd-md th { background: #f6f5f2; white-space: nowrap; }
 .rd-md img { max-width: 100%; }
 .rd-md a { color: #1c1917; }
