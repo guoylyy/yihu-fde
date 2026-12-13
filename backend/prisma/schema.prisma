@@ -696,6 +696,14 @@ model Task {
 
   timesheets Timesheet[] @relation("TimesheetTask") // v2.1.7(#492) 报工关联
 
+  // 0.7.0 P1-a 需求文档: task 语义改为「功能」(表名与既有数据不动)。
+  // requirementDocId = 来源需求文档; docItemNo = 文档第四节功能清单的「编号」列(回跳原文用);
+  // planBucket = 粗排三档 THIS_WEEK/NEXT_WEEK/THIS_MONTH。
+  // 验收标准沿用上面已有的 acceptance_criteria(Json [{acNo,text}]), 不另起一列
+  requirementDocId BigInt? @map("requirement_doc_id")
+  docItemNo        String? @map("doc_item_no") @db.VarChar(50)
+  planBucket       String? @map("plan_bucket") @db.VarChar(20)
+
   // v2.8.0(#1143) 路径图: 我作为前置的边 / 我作为后继的边
   successorEdges   TaskDependency[] @relation("DepPredecessor")
   predecessorEdges TaskDependency[] @relation("DepSuccessor")
@@ -706,6 +714,7 @@ model Task {
   @@index([assigneeId])
   @@index([status])
   @@index([source])
+  @@index([requirementDocId])
   @@map("tasks")
 }
 
@@ -1823,4 +1832,85 @@ model DevExperience {
 
   @@index([projectId])
   @@map("dev_experiences")
+}
+
+// =====================================================
+// 0.7.0 P1-a FDE 定位重构: 需求文档 → 功能(task) → 实现细节(subtask)
+// 需求文档承担原里程碑的角色(一个交付节点)。不建外键(与 okr_* 表一致)
+// =====================================================
+
+model RequirementDoc {
+  id           BigInt    @id @default(autoincrement())
+  projectId    BigInt    @map("project_id")
+  docNo        String?   @map("doc_no") @db.VarChar(20) // RD-0001, 项目内递增唯一
+  version      Int       @default(1)
+  title        String    @db.VarChar(200)
+  docType      String    @map("doc_type") @db.VarChar(10) // MD / DOCX / PDF
+  originalFile String?   @map("original_file") @db.VarChar(500) // 原件存储 key(UPLOAD_DIR 下相对路径)
+  originalName String?   @map("original_name") @db.VarChar(255) // 原件文件名(下载展示用)
+  contentMd    String?   @map("content_md") @db.LongText
+  status       String    @default("DRAFT") @db.VarChar(20) // LEGACY/DRAFT/PENDING_REVIEW/APPROVED/REJECTED
+  // 「每项目只能一份 LEGACY」: MySQL 没有部分唯一索引, 用这一列兜 —— LEGACY 文档写 'LEGACY', 其余 NULL,
+  // (project_id, legacy_slot) 唯一, 多个 NULL 互不冲突
+  legacySlot   String?   @map("legacy_slot") @db.VarChar(10)
+  submittedBy  BigInt?   @map("submitted_by")
+  submittedAt  DateTime? @map("submitted_at")
+  createdBy    BigInt    @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  @@unique([projectId, docNo])
+  @@unique([projectId, legacySlot])
+  @@index([projectId])
+  @@index([status])
+  @@map("requirement_doc")
+}
+
+// 评论不可删除, 只能标记已解决(resolvedAt/resolvedBy 可置回 NULL, 每次变化写 audit_logs)
+model DocComment {
+  id         BigInt    @id @default(autoincrement())
+  docId      BigInt    @map("doc_id")
+  docVersion Int       @map("doc_version")
+  anchorType String    @default("DOC") @map("anchor_type") @db.VarChar(20) // DOC/SECTION/LINE/FUNCTION
+  anchorRef  String?   @map("anchor_ref") @db.VarChar(255) // 段落标题 / 行号 / task id
+  parentId   BigInt?   @map("parent_id")
+  authorId   BigInt    @map("author_id")
+  body       String    @db.Text
+  resolvedAt DateTime? @map("resolved_at")
+  resolvedBy BigInt?   @map("resolved_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([docId])
+  @@index([parentId])
+  @@map("doc_comment")
+}
+
+// 审批记录: 只增不改不删
+model DocApproval {
+  id           BigInt   @id @default(autoincrement())
+  docId        BigInt   @map("doc_id")
+  docVersion   Int      @map("doc_version")
+  action       String   @db.VarChar(20) // SUBMIT/APPROVE/REJECT/REVOKE
+  operatorId   BigInt   @map("operator_id")
+  operatorName String   @map("operator_name") @db.VarChar(100)
+  decidedAt    DateTime @default(now()) @map("decided_at")
+  comment      String?  @db.Text
+
+  @@index([docId])
+  @@map("doc_approval")
+}
+
+// 功能交付流水: 功能状态每变一次写一条, 日/周/月视图只读这张表, 禁止回算(视图 P2 做)
+model DeliveryLog {
+  id         BigInt   @id @default(autoincrement())
+  functionId BigInt   @map("function_id") // = tasks.id
+  event      String   @db.VarChar(20) // COMPLETED/STARTED/BLOCKED/UNBLOCKED/REOPENED
+  occurredAt DateTime @default(now()) @map("occurred_at")
+  operatorId BigInt?  @map("operator_id")
+  note       String?  @db.VarChar(500)
+
+  @@index([functionId])
+  @@index([occurredAt])
+  @@map("delivery_log")
 }
