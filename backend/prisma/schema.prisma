@@ -1919,3 +1919,20 @@ model DeliveryLog {
   @@index([occurredAt])
   @@map("delivery_log")
 }
+
+// 0.7.0 P2-b 项目总结(需求目标 2): 自动汇总部分(交付了什么 / 没交付什么 / 卡在哪)实时算, 不落库;
+// 这里只存人写的部分 —— 一句话结论 + 补充说明。同一项目同一期间(YYYY-MM)一条, 覆盖保存, 每次改动进 audit_logs
+model ProjectSummary {
+  id        BigInt   @id @default(autoincrement())
+  projectId BigInt   @map("project_id")
+  period    String   @db.VarChar(7) // YYYY-MM(东八区月份)
+  headline  String   @default("") @db.VarChar(200)
+  note      String?  @db.Text
+  createdBy BigInt   @map("created_by")
+  updatedBy BigInt?  @map("updated_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([projectId, period])
+  @@map("project_summary")
+}

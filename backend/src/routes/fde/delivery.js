@@ -49,7 +49,7 @@ function wrap(name, fn) {
 function fail(status, code, error, message) { return Object.assign(new Error(message), { status, code, error }) }
 
 /** 任务表上的项目过滤(数据范围 + 可选 projectId); projectId 不在范围内 → 404 */
-async function projectFilter(user, projectIdRaw) {
+export async function projectFilter(user, projectIdRaw) {
   const scope = await buildScopeWhere(user, 'project')
   if (projectIdRaw) {
     const id = toBigInt(projectIdRaw)
@@ -72,7 +72,7 @@ async function eventsIn(period, event, extraIds = null) {
 }
 
 /** 功能 id → 最新一条某类事件(不限区间, 可加上限) */
-async function latestEvent(ids, event, before = null) {
+export async function latestEvent(ids, event, before = null) {
   if (!ids.length) return new Map()
   const rows = await prisma.deliveryLog.findMany({
     where: { functionId: { in: ids }, event, ...(before ? { occurredAt: { lt: before } } : {}) },
@@ -83,14 +83,14 @@ async function latestEvent(ids, event, before = null) {
   return m
 }
 
-const TASK_SELECT = {
+export const TASK_SELECT = {
   id: true, title: true, status: true, projectId: true, requirementDocId: true, docItemNo: true,
   assigneeId: true, dueDate: true, planBucket: true, startedAt: true, acceptanceCriteria: true, sortOrder: true,
   project: { select: { id: true, code: true, name: true } }
 }
 
 /** 补上需求文档(编号 / 标题)与负责人(userId / 姓名) */
-async function decorate(tasks) {
+export async function decorate(tasks) {
   const docIds = [...new Set(tasks.map(t => t.requirementDocId).filter(Boolean).map(String))]
   const engIds = [...new Set(tasks.map(t => t.assigneeId).filter(Boolean).map(String))]
   const [docs, engs] = await Promise.all([
@@ -110,7 +110,7 @@ async function decorate(tasks) {
   })
 }
 
-function itemOut(t, extra = {}) {
+export function itemOut(t, extra = {}) {
   return {
     id: sid(t.id), name: t.title, itemNo: t.docItemNo || null, status: t.status,
     projectId: sid(t.projectId), projectName: t.project?.name || null,
@@ -122,7 +122,7 @@ function itemOut(t, extra = {}) {
 }
 
 /** 区间内 COMPLETED 的功能(范围内、未删), 带该区间最晚一次完成时间 */
-async function completedIn(period, taskWhere) {
+export async function completedIn(period, taskWhere) {
   const ev = await eventsIn(period, 'COMPLETED')
   if (!ev.size) return []
   const tasks = await prisma.task.findMany({
@@ -133,7 +133,7 @@ async function completedIn(period, taskWhere) {
 }
 
 /** 区间内「计划」的功能: dueDate 落在区间 或 粗排档落在区间 */
-async function plannedIn(kind, period, taskWhere) {
+export async function plannedIn(kind, period, taskWhere) {
   const first = new Date(`${cstDateStr(period.start)}T00:00:00Z`)
   const last = new Date(`${cstDateStr(new Date(period.end.getTime() - 1))}T00:00:00Z`)
   const buckets = bucketsInPeriod(kind, period)
@@ -191,7 +191,7 @@ router.get('/today', requirePermission('project.view'), wrap('today', async (req
 }))
 
 /** 计划未完成的原因 */
-function unfinishedReason(t, blockNote, now = new Date()) {
+export function unfinishedReason(t, blockNote, now = new Date()) {
   const overdue = t.dueDate && dueDateEnd(t.dueDate) <= now
   let reason
   if (t.status === 'BLOCKED') reason = blockNote ? `阻塞：${blockNote}` : '阻塞'

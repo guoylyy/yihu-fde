@@ -17,6 +17,7 @@ import publicEditionRouter from './routes/public/edition.js'
 import meRouter from './routes/fde/me.js'
 import customersRouter from './routes/fde/customers.js'
 import projectsRouter from './routes/fde/projects.js'
+import projectSummaryRouter from './routes/fde/project-summary.js'
 import projectRecordsRouter from './routes/fde/project-records.js'
 import requirementDocsRouter from './routes/fde/requirement-docs.js'
 import deliveryRouter from './routes/fde/delivery.js'
@@ -106,6 +107,7 @@ app.use('/api/fde', usageMiddleware)
 
 app.use('/api/fde/me', meRouter)
 app.use('/api/fde/customers', customersRouter)
+app.use('/api/fde/projects', projectSummaryRouter) // 0.7.0 P2-b 项目总结 /:id/summary(挂在项目路由前)
 app.use('/api/fde/projects', projectsRouter)
 app.use('/api/fde/project-records', projectRecordsRouter)
 app.use('/api/fde/requirement-docs', requirementDocsRouter) // 0.7.0 P1-a 需求文档
