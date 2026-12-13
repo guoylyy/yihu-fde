@@ -271,17 +271,42 @@ router.post('/comments/:id/resolve', requirePermission('project.view'), wrap('re
     resourceType: 'doc_comment', resourceId: id,
     details: { docId: String(c.docId), before: { resolvedAt: c.resolvedAt, resolvedBy: c.resolvedBy ? String(c.resolvedBy) : null }, resolved }
   })
-  const names = await userNames([updated.authorId, updated.resolvedBy])
+  const names = await userNames([updated.authorId, updated.resolvedBy, ...mentionIds(updated)])
   res.json({ code: 0, data: commentView(updated, names) })
 }))
 
+const mentionIds = c => (Array.isArray(c.mentionedUserIds) ? c.mentionedUserIds.map(String) : [])
+
 function commentView(c, names) {
+  const mentioned = mentionIds(c)
   return {
     id: c.id, docId: c.docId, docVersion: c.docVersion, anchorType: c.anchorType, anchorRef: c.anchorRef,
+    anchorQuote: c.anchorQuote ?? null,
     parentId: c.parentId, authorId: c.authorId, authorName: names.get(String(c.authorId)) || null,
     body: c.body, resolved: !!c.resolvedAt, resolvedAt: c.resolvedAt, resolvedBy: c.resolvedBy,
-    resolvedByName: c.resolvedBy ? names.get(String(c.resolvedBy)) || null : null, createdAt: c.createdAt
+    resolvedByName: c.resolvedBy ? names.get(String(c.resolvedBy)) || null : null, createdAt: c.createdAt,
+    mentionedUserIds: mentioned,
+    mentions: mentioned.map(id => ({ userId: id, name: names.get(id) || null }))
   }
+}
+
+/**
+ * P1-b2 能被 @ 的人 = 文档所在项目的团队: 项目负责人 + 在册成员(leaveDate 为空), 账号未删除且启用。
+ * 返回 Map<userIdString, name>
+ */
+async function projectTeam(projectId) {
+  const [project, members] = await Promise.all([
+    prisma.project.findUnique({ where: { id: projectId }, select: { managerId: true } }),
+    prisma.projectMember.findMany({ where: { projectId, leaveDate: null }, select: { userId: true, engineer: { select: { userId: true } } } })
+  ])
+  const ids = [...new Set([project?.managerId, ...members.map(m => m.userId ?? m.engineer?.userId)].filter(v => v != null).map(String))]
+  if (!ids.length) return new Map()
+  const users = await prisma.user.findMany({
+    where: { id: { in: ids.map(BigInt) }, deletedAt: null, status: 1 },
+    select: { id: true, name: true, username: true },
+    orderBy: { id: 'asc' }
+  })
+  return new Map(users.map(u => [String(u.id), u.name || u.username]))
 }
 
 // ---------------- 详情 / 修改 ----------------
@@ -518,7 +543,19 @@ router.get('/:id/functions', requirePermission('project.view'), wrap('functions'
 
 // ---------------- 评论 ----------------
 
-/** POST /:id/comments {body, anchorType?, anchorRef?, parentId?} */
+/** GET /:id/mentionable 评论里能 @ 的人(本项目团队) [{userId, name}] */
+router.get('/:id/mentionable', requirePermission('project.view'), wrap('mentionable', async (req, res) => {
+  const doc = await loadDoc(req)
+  const team = await projectTeam(doc.projectId)
+  res.json({ code: 0, data: { list: [...team].map(([userId, name]) => ({ userId, name })) } })
+}))
+
+/**
+ * POST /:id/comments {body, anchorType?, anchorRef?, anchorQuote?, mentionedUserIds?, parentId?}
+ *   锚点(P1-b2 行级评论): SECTION → anchorRef = 段落标题; LINE → anchorRef = 源文行号(正整数); FUNCTION → anchorRef = 功能编号
+ *   anchorQuote: 选中的原文片段(≤500, 跳回定位与列表展示用); DOC 不带锚点
+ *   mentionedUserIds: @ 到的人, 必须是本项目团队成员(否则 400); 本期只存不通知
+ */
 router.post('/:id/comments', requirePermission('project.view'), wrap('comment', async (req, res) => {
   const doc = await loadDoc(req)
   const b = req.body || {}
@@ -527,7 +564,23 @@ router.post('/:id/comments', requirePermission('project.view'), wrap('comment', 
   if (body.length > 10000) throw new DocError('VALIDATION', '评论内容过长(上限 10000 字)')
   const anchorType = b.anchorType == null || b.anchorType === '' ? 'DOC' : String(b.anchorType)
   if (!ANCHOR_TYPES.includes(anchorType)) throw new DocError('VALIDATION', `anchorType 只能是 ${ANCHOR_TYPES.join('/')}`)
-  const anchorRef = b.anchorRef == null || b.anchorRef === '' ? null : String(b.anchorRef).slice(0, 255)
+  const anchorRef = b.anchorRef == null || b.anchorRef === '' ? null : String(b.anchorRef).trim().slice(0, 255) || null
+  if (anchorType !== 'DOC' && !anchorRef) throw new DocError('VALIDATION', `anchorType=${anchorType} 需要 anchorRef(段落标题 / 行号 / 功能编号)`)
+  if (anchorType === 'LINE' && !/^[1-9]\d{0,6}$/.test(anchorRef)) throw new DocError('VALIDATION', 'anchorType=LINE 时 anchorRef 必须是正整数行号')
+  const quoteRaw = typeof b.anchorQuote === 'string' ? b.anchorQuote.replace(/\s+/g, ' ').trim() : ''
+  const anchorQuote = anchorType === 'DOC' || !quoteRaw ? null : quoteRaw.slice(0, 500)
+  let mentionedUserIds = null
+  if (b.mentionedUserIds != null) {
+    if (!Array.isArray(b.mentionedUserIds)) throw new DocError('VALIDATION', 'mentionedUserIds 必须是数组')
+    const ids = [...new Set(b.mentionedUserIds.map(v => String(v ?? '').trim()).filter(Boolean))]
+    if (ids.length > 50) throw new DocError('VALIDATION', '一条评论最多 @ 50 人')
+    if (ids.length) {
+      const team = await projectTeam(doc.projectId)
+      const outsider = ids.find(id => !team.has(id))
+      if (outsider) throw new DocError('VALIDATION', `只能 @ 本项目团队成员(用户 ${outsider} 不在团队里)`)
+      mentionedUserIds = ids
+    }
+  }
   let parentId = null
   if (b.parentId != null && b.parentId !== '') {
     parentId = toBigInt(b.parentId)
@@ -535,20 +588,20 @@ router.post('/:id/comments', requirePermission('project.view'), wrap('comment', 
     if (!parent || parent.docId !== doc.id) throw new DocError('VALIDATION', 'parentId 不是本文档的评论')
   }
   const c = await prisma.docComment.create({
-    data: { docId: doc.id, docVersion: doc.version, anchorType, anchorRef, parentId, authorId: uid(req), body }
+    data: { docId: doc.id, docVersion: doc.version, anchorType, anchorRef, anchorQuote, parentId, authorId: uid(req), body, mentionedUserIds: mentionedUserIds ?? Prisma.DbNull }
   })
   await logInternalAction(req, 'REQDOC_COMMENT_CREATE', {
     resourceType: 'doc_comment', resourceId: c.id,
-    details: { docId: String(doc.id), docVersion: doc.version, anchorType, anchorRef, parentId: parentId ? String(parentId) : null }
+    details: { docId: String(doc.id), docVersion: doc.version, anchorType, anchorRef, parentId: parentId ? String(parentId) : null, ...(mentionedUserIds ? { mentionedUserIds } : {}) }
   })
-  res.json({ code: 0, data: commentView(c, await userNames([c.authorId])) })
+  res.json({ code: 0, data: commentView(c, await userNames([c.authorId, ...(mentionedUserIds || [])])) })
 }))
 
 /** GET /:id/comments 按时间正序, 含 resolved 状态与作者 */
 router.get('/:id/comments', requirePermission('project.view'), wrap('comments', async (req, res) => {
   const doc = await loadDoc(req)
   const list = await prisma.docComment.findMany({ where: { docId: doc.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
-  const names = await userNames(list.flatMap(c => [c.authorId, c.resolvedBy]))
+  const names = await userNames(list.flatMap(c => [c.authorId, c.resolvedBy, ...mentionIds(c)]))
   res.json({ code: 0, data: { list: list.map(c => commentView(c, names)), total: list.length, openCount: list.filter(c => !c.resolvedAt).length } })
 }))
 

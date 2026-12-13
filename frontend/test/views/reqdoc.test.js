@@ -208,11 +208,12 @@ test('文案: reqdoc 段中英 key 一致, 没有 vue-i18n 特殊字符(| @); �
   const zh = load('zh-CN.json')
   const en = load('en.json')
   assert.deepEqual(keys(zh.reqdoc), keys(en.reqdoc))
-  for (const v of [...vals(zh.reqdoc), ...vals(en.reqdoc)]) assert.doesNotMatch(v, /[|@]/, v)
+  // @ 只允许以字面量 {'@'} 出现(P1-b2 @ 提及提示)
+  for (const v of [...vals(zh.reqdoc), ...vals(en.reqdoc)]) assert.doesNotMatch(v.replaceAll("{'@'}", ''), /[|@]/, v)
   assert.equal(zh.nav.requirement_docs, '需求文档')
   assert.equal(zh.nav.functions, '功能')
   // 页面里用到的 reqdoc.* key 都有
-  const used = ['views/admin/reqdocs/RequirementDocs.vue', 'views/admin/reqdocs/RequirementDocDetail.vue', 'views/admin/reqdocs/ReqDocEditorDialog.vue', 'views/admin/reqdocs/reqDocUtils.js']
+  const used = ['views/admin/reqdocs/RequirementDocs.vue', 'views/admin/reqdocs/RequirementDocDetail.vue', 'views/admin/reqdocs/ReqDocEditorDialog.vue', 'views/admin/reqdocs/reqDocUtils.js', 'views/admin/reqdocs/ReqDocCommentBox.vue', 'views/admin/reqdocs/reqDocComments.js']
     .flatMap(f => [...read(f).matchAll(/'(reqdoc\.[a-z_]+(?:\.[A-Z_]+)?)'/g)].map(m => m[1]))
   const flat = new Set(keys(zh))
   for (const k of new Set(used)) {
@@ -222,7 +223,7 @@ test('文案: reqdoc 段中英 key 一致, 没有 vue-i18n 特殊字符(| @); �
 })
 
 test('三个页面模板能编译', () => {
-  for (const f of ['views/admin/reqdocs/RequirementDocs.vue', 'views/admin/reqdocs/RequirementDocDetail.vue', 'views/admin/reqdocs/ReqDocEditorDialog.vue']) {
+  for (const f of ['views/admin/reqdocs/RequirementDocs.vue', 'views/admin/reqdocs/RequirementDocDetail.vue', 'views/admin/reqdocs/ReqDocEditorDialog.vue', 'views/admin/reqdocs/ReqDocCommentBox.vue']) {
     assert.equal(typeof compileView(f), 'function', f)
   }
 })

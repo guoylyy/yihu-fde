@@ -59,7 +59,8 @@
               <summary>{{ $t('reqdoc.toc') }}</summary>
               <a v-for="h in toc" :key="h.id" :href="`#${h.id}`" :class="`d${h.depth}`" @click.prevent="jump(h.id)">{{ h.text }}</a>
             </details>
-            <div v-if="contentHtml" ref="bodyRef" class="rd-md rdd-md" data-test="rdd-md" v-html="contentHtml"></div>
+            <div v-if="contentHtml" ref="bodyRef" class="rd-md rdd-md" data-test="rdd-md" @mouseup="onBodyMouseUp" @click="onBodyClick" v-html="contentHtml"></div>
+            <div v-if="contentHtml" class="rdd-sel-tip">{{ $t(isMobile ? 'reqdoc.select_tip_mobile' : 'reqdoc.select_tip') }}</div>
             <el-empty v-else :description="$t('reqdoc.no_content')" :image-size="80" />
           </template>
         </section>
@@ -95,13 +96,19 @@
               <el-alert v-if="drafts" type="info" :closable="false" show-icon class="rdd-draft-alert" :title="$t('reqdoc.draft_banner', { n: drafts.length })" />
               <el-table
                 v-if="fnRows.length" :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
-                :row-key="r => r._key" 
+                :row-key="r => r._key" :row-class-name="fnRowClass"
               >
                 <el-table-column :label="$t('reqdoc.f_no')" width="56">
                   <template #default="{ row }"><span class="rd-mono">{{ row.itemNo || '—' }}</span></template>
                 </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_name')" min-width="96">
-                  <template #default="{ row }"><span class="rdd-fn-name">{{ row.name }}</span></template>
+                  <template #default="{ row }">
+                    <span class="rdd-fn-name">{{ row.name }}</span>
+                    <el-button
+                      v-if="!drafts" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
+                      @click="openFunctionComposer(row, $event)"
+                    ><el-icon><ChatDotRound /></el-icon></el-button>
+                  </template>
                 </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_ac')" min-width="110">
                   <template #default="{ row }"><span class="rdd-ac">{{ row.acceptanceCriteria || '—' }}</span></template>
@@ -126,21 +133,40 @@
             </el-tab-pane>
 
             <el-tab-pane name="comments">
-              <template #label><span data-test="rdd-tab-comments">{{ $t('reqdoc.tab_comments') }} <em class="rdd-count">{{ comments.length || doc.commentCount }}</em></span></template>
+              <template #label><span data-test="rdd-tab-comments">{{ $t('reqdoc.tab_comments') }} <em class="rdd-count" :title="$t('reqdoc.comments_open_title', { n: openCommentCount })" data-test="rdd-comment-count">{{ comments.length }}</em></span></template>
               <div class="rdd-comments" data-test="rdd-comments">
-                <div v-for="c in comments" :key="c.id" class="rdd-comment" data-test="rdd-comment">
+                <div
+                  v-for="c in sortedComments" :key="c.id" class="rdd-comment" :class="{ resolved: c.resolved, flash: flashComment === String(c.id) }"
+                  :data-comment-id="c.id" data-test="rdd-comment"
+                >
                   <div class="rdd-comment-head">
-                    <b>{{ c.authorName || '—' }}</b>
-                    <span class="rdd-muted">{{ fmtTime(c.createdAt) }} · {{ $t('reqdoc.comment_version', { v: c.docVersion }) }}</span>
-                    <el-tag v-if="c.resolved" size="small" type="success" effect="plain">{{ $t('reqdoc.comment_resolved') }}</el-tag>
+                    <b class="rdd-comment-author">{{ c.authorName || '—' }}</b>
+                    <span class="rdd-muted">{{ fmtTime(c.createdAt) }}</span>
+                    <span class="rdd-spacer"></span>
+                    <el-tag size="small" :type="c.resolved ? 'success' : 'warning'" effect="plain" data-test="rdd-comment-status">{{ c.resolved ? $t('reqdoc.comment_resolved') : $t('reqdoc.comment_open') }}</el-tag>
                   </div>
-                  <div class="rdd-comment-body">{{ c.body }}</div>
+                  <a v-if="c.anchorType && c.anchorType !== 'DOC'" href="#" class="rdd-anchor" data-test="rdd-comment-anchor" @click.prevent="jumpToAnchor(c)">
+                    <el-icon><Location /></el-icon>{{ anchorLabel(c) }}
+                  </a>
+                  <span v-else class="rdd-anchor plain" data-test="rdd-comment-anchor-doc">{{ anchorLabel(c) }}</span>
+                  <div v-if="c.anchorQuote && c.anchorType !== 'FUNCTION'" class="rdd-comment-quote">「{{ c.anchorQuote }}」</div>
+                  <!-- eslint-disable-next-line vue/no-v-html -->
+                  <div class="rdd-comment-body" v-html="commentHtml(c)"></div>
+                  <div class="rdd-comment-foot">
+                    <span class="rdd-muted">{{ $t('reqdoc.comment_version', { v: c.docVersion }) }}</span>
+                    <span v-if="c.resolved && c.resolvedByName" class="rdd-muted">{{ $t('reqdoc.resolved_by', { name: c.resolvedByName }) }}</span>
+                    <span class="rdd-spacer"></span>
+                    <el-button
+                      link size="small" :type="c.resolved ? 'warning' : 'success'" :loading="busy === `resolve-${c.id}`" data-test="rdd-comment-toggle"
+                      @click="toggleResolved(c)"
+                    >{{ c.resolved ? $t('reqdoc.reopen') : $t('reqdoc.mark_resolved') }}</el-button>
+                  </div>
                 </div>
-                <div v-if="!comments.length" class="rdd-empty-tab">{{ $t('reqdoc.no_comments') }}</div>
+                <div v-if="!comments.length" class="rdd-empty-tab">{{ $t('reqdoc.no_comments_hint') }}</div>
               </div>
               <div class="rdd-comment-new">
-                <el-input v-model="newComment" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="10000" :placeholder="$t('reqdoc.comment_ph')" data-test="rdd-comment-input" />
-                <el-button type="primary" size="small" :disabled="!newComment.trim()" :loading="busy === 'comment'" data-test="rdd-comment-send" @click="sendComment">{{ $t('reqdoc.comment_send') }}</el-button>
+                <div class="rdd-comment-new-label">{{ $t('reqdoc.comment_doc_level') }}</div>
+                <ReqDocCommentBox ref="docBoxRef" :team="team" :busy="busy === 'comment'" @submit="sendComment" />
               </div>
             </el-tab-pane>
 
@@ -162,25 +188,48 @@
       </div>
 
       <ReqDocEditorDialog v-model="editOpen" :doc="doc" @saved="onSaved" />
+
+      <Teleport to="body">
+        <button
+          v-if="selBtn && !composer" type="button" class="rdd-sel-btn" :style="{ top: `${selBtn.top}px`, left: `${selBtn.left}px` }"
+          data-test="rdd-sel-comment" @mousedown.prevent @touchstart.prevent="openSelectionComposer" @click="openSelectionComposer"
+        >💬 {{ $t('reqdoc.comment_btn') }}</button>
+        <div
+          v-if="composer" class="rdd-composer" :class="{ sheet: isMobile }" :style="isMobile ? {} : { top: `${composer.top}px`, left: `${composer.left}px` }"
+          data-test="rdd-composer"
+        >
+          <div class="rdd-composer-head">
+            <el-icon><Location /></el-icon><span>{{ anchorLabel(composer.anchor) }}</span>
+          </div>
+          <ReqDocCommentBox
+            ref="anchorBoxRef" :team="team" :quote="composer.anchor.anchorType === 'FUNCTION' ? '' : composer.anchor.anchorQuote"
+            :busy="busy === 'comment-anchor'" cancelable @submit="submitAnchored" @cancel="composer = null"
+          />
+        </div>
+      </Teleport>
     </template>
   </div>
 </template>
 
 <script setup>
 // 0.7.0 P1-b1 需求文档详情: 头部(状态 / 版本 / 人 / 按状态与权限的按钮) + 正文(Markdown 渲染 + 目录锚点; PDF 内嵌原件)
-// + 右栏 Tabs(功能清单: 解析 → 草稿核对 → 确认入库; 评论: 只读列表 + 文档级新评论; 审批轨迹)。
+// + 右栏 Tabs(功能清单: 解析 → 草稿核对 → 确认入库; 评论; 审批轨迹)。
 // 宽屏三栏(正文 / 目录 / 右栏), <1280 目录折进正文上方, 手机单列
+// P1-b2 行级评论: 正文选中一段 / 标题旁 💬 / 功能行 💬 → 就地输入框; 锚点 SECTION|LINE|FUNCTION(存法见 reqDocComments.js);
+// 右栏评论按时间正序, 锚点可点回正文; 已解决 ⇄ 重新打开, 无删除; 输入 @ 弹本项目团队, 记 mentionedUserIds(本期不发通知)
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Edit, Download, Share, Delete } from '@element-plus/icons-vue'
+import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location } from '@element-plus/icons-vue'
 import { $t } from '@/i18n'
 import { taskStatusLabel } from '@/utils/labels.js'
 import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
-import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
+import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { useResponsive } from '@/composables/useResponsive.js'
 import ReqDocEditorDialog from './ReqDocEditorDialog.vue'
+import ReqDocCommentBox from './ReqDocCommentBox.vue'
+import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
   exportFilename, filenameFromDisposition
@@ -198,11 +247,17 @@ const busy = ref('')
 const sideTab = ref('functions')
 const drafts = ref(null)
 const comments = ref([])
-const newComment = ref('')
 const editOpen = ref(false)
 const bodyRef = ref(null)
 const toc = ref([])
 const activeHead = ref('')
+const team = ref([])            // 能 @ 的人(本项目团队)
+const selBtn = ref(null)        // 选区旁浮出的「评论」按钮 { top, left }(页面坐标)
+const composer = ref(null)      // 就地输入框 { anchor, top, left }
+const flashComment = ref('')
+const docBoxRef = ref(null)
+const anchorBoxRef = ref(null)
+const isMobile = computed(() => width.value < 768)
 
 const isPdf = computed(() => doc.value?.docType === 'PDF' && !!doc.value?.originalUrl)
 const showTocColumn = computed(() => !isPdf.value && width.value >= 1280)
@@ -237,6 +292,7 @@ async function load() {
     doc.value = d
     loadProject(d.projectId)
     loadComments()
+    loadTeam()
   } catch (e) {
     loadError.value = e.message
   } finally {
@@ -257,6 +313,12 @@ async function loadComments() {
     comments.value = r.list || []
   } catch { /* 评论加载失败不挡正文 */ }
 }
+async function loadTeam() {
+  try {
+    const r = await fde.requirementDocs.mentionable(route.params.id)
+    team.value = r.list || []
+  } catch { team.value = [] }
+}
 async function reload() {
   const d = await fde.requirementDocs.detail(route.params.id)
   doc.value = d
@@ -269,7 +331,18 @@ function buildToc() {
   const root = bodyRef.value
   if (!root) { toc.value = []; return }
   const nodes = [...root.querySelectorAll('h1, h2, h3')]
-  nodes.forEach((n, i) => { n.id = `rd-h-${i + 1}` })
+  nodes.forEach((n, i) => {
+    n.id = `rd-h-${i + 1}`
+    if (!n.querySelector('.rdd-h-cmt')) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'rdd-h-cmt'
+      b.title = $t('reqdoc.comment_section')
+      b.setAttribute('aria-label', $t('reqdoc.comment_section'))
+      b.setAttribute('data-test', 'rdd-h-comment')
+      n.appendChild(b)
+    }
+  })
   toc.value = tocFromHeadings(nodes.map(n => ({ tag: n.tagName, text: n.textContent, id: n.id })))
   if (typeof IntersectionObserver !== 'undefined' && nodes.length) {
     observer = new IntersectionObserver((entries) => {
@@ -357,20 +430,177 @@ async function doConfirm() {
 }
 
 // ---------------- 评论 ----------------
-async function sendComment() {
-  const body = newComment.value.trim()
-  if (!body) return
-  busy.value = 'comment'
+const sortedComments = computed(() => sortComments(comments.value))
+const openCommentCount = computed(() => comments.value.filter(c => !c.resolved).length)
+const mentionNames = computed(() => [...new Set([...team.value.map(m => m.name), ...comments.value.flatMap(c => (c.mentions || []).map(m => m.name))])])
+const commentHtml = c => renderMentionText(c.body, mentionNames.value)
+function anchorLabel(c) {
+  const { key, params } = anchorText(c, doc.value?.contentMd || '')
+  return $t(key, params)
+}
+
+async function postComment(payload, kind) {
+  busy.value = kind
   try {
-    const c = await fde.requirementDocs.addComment(doc.value.id, { body })
+    const c = await fde.requirementDocs.addComment(doc.value.id, payload)
     comments.value = [...comments.value, c]
-    newComment.value = ''
     ElMessage.success($t('reqdoc.comment_sent'))
+    sideTab.value = 'comments'
+    revealComment(c.id)
+    return c
+  } catch (e) {
+    ElMessage.error(e.message)
+    return null
+  } finally {
+    busy.value = ''
+  }
+}
+async function sendComment({ body, mentionedUserIds }) {
+  if (await postComment({ body, mentionedUserIds }, 'comment')) docBoxRef.value?.clear()
+}
+async function submitAnchored({ body, mentionedUserIds }) {
+  const a = composer.value?.anchor
+  if (!a) return
+  if (await postComment({ body, mentionedUserIds, ...a }, 'comment-anchor')) composer.value = null
+}
+async function toggleResolved(c) {
+  busy.value = `resolve-${c.id}`
+  try {
+    const u = await fde.requirementDocs.resolveComment(c.id, !c.resolved)
+    comments.value = comments.value.map(x => (String(x.id) === String(u.id) ? u : x))
+    ElMessage.success($t(u.resolved ? 'reqdoc.comment_resolved_ok' : 'reqdoc.comment_reopened_ok'))
   } catch (e) {
     ElMessage.error(e.message)
   } finally {
     busy.value = ''
   }
+}
+function revealComment(id) {
+  flashComment.value = String(id)
+  nextTick(() => {
+    document.querySelector(`[data-comment-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    setTimeout(() => { if (flashComment.value === String(id)) flashComment.value = '' }, 1800)
+  })
+}
+
+// ---- 选区 → 浮出「评论」按钮 → 就地输入框 ----
+let pendingSel = null
+let selTimer = null
+const isHeading = el => !!el && /^H[1-6]$/.test(el.tagName)
+function topBlock(node) {
+  let n = node?.nodeType === 1 ? node : node?.parentElement
+  while (n && n.parentElement !== bodyRef.value) n = n.parentElement
+  return n
+}
+function sectionFor(block) {
+  if (!block) return { text: '', onHeading: false }
+  if (isHeading(block)) return { text: squash(block.textContent), onHeading: true }
+  let p = block.previousElementSibling
+  while (p && !isHeading(p)) p = p.previousElementSibling
+  return { text: p ? squash(p.textContent) : '', onHeading: false }
+}
+function readSelection() {
+  const root = bodyRef.value
+  const sel = typeof window !== 'undefined' ? window.getSelection?.() : null
+  if (!root || !sel || sel.isCollapsed || !sel.rangeCount) return null
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return null
+  const quote = squash(sel.toString())
+  if (!quote) return null
+  return { quote, ...sectionFor(topBlock(range.startContainer)), rect: range.getBoundingClientRect() }
+}
+function updateSelBtn() {
+  if (composer.value) return
+  pendingSel = readSelection()
+  if (!pendingSel) { selBtn.value = null; return }
+  const r = pendingSel.rect
+  // 放在选区下方(手机上系统菜单在上方), 页面坐标, 随页面滚
+  selBtn.value = {
+    top: Math.round(r.bottom + window.scrollY + 8),
+    left: Math.round(Math.min(Math.max(8, r.left + r.width / 2 - 40 + window.scrollX), window.scrollX + document.documentElement.clientWidth - 96))
+  }
+}
+function onSelectionChange() {
+  clearTimeout(selTimer)
+  selTimer = setTimeout(updateSelBtn, 150)
+}
+function onBodyMouseUp() { setTimeout(updateSelBtn, 0) }
+function openComposer(anchor, rect) {
+  const vw = document.documentElement.clientWidth
+  const w = Math.min(360, vw - 16)
+  composer.value = {
+    anchor,
+    top: Math.round(rect.bottom + window.scrollY + 8),
+    left: Math.round(Math.min(Math.max(8, rect.left), vw - w - 8) + window.scrollX)
+  }
+  selBtn.value = null
+  nextTick(() => anchorBoxRef.value?.focus())
+}
+function openSelectionComposer() {
+  const s = pendingSel || readSelection()
+  if (!s || !doc.value) return
+  const anchor = anchorFromSelection({ md: doc.value.contentMd || '', quote: s.quote, section: s.text, onHeading: s.onHeading, fallback: doc.value.title })
+  openComposer(anchor, s.rect)
+  window.getSelection?.()?.removeAllRanges()
+  pendingSel = null
+}
+function onBodyClick(e) {
+  const btn = e.target?.closest?.('.rdd-h-cmt')
+  if (!btn) return
+  e.preventDefault()
+  const h = btn.parentElement
+  openComposer({ anchorType: 'SECTION', anchorRef: squash(h.textContent).slice(0, 255), anchorQuote: '' }, btn.getBoundingClientRect())
+}
+function openFunctionComposer(row, e) {
+  const anchor = anchorFromFunction(row)
+  if (!anchor.anchorRef) return
+  openComposer(anchor, (e?.currentTarget || e?.target)?.getBoundingClientRect?.() || { bottom: 120, left: 20 })
+}
+
+// ---- 锚点跳回正文 ----
+const fnRowClass = ({ rowIndex }) => `rdd-fn-row-${rowIndex}`
+function flashEl(el) {
+  el.classList.remove('rdd-flash')
+  void el.offsetWidth
+  el.classList.add('rdd-flash')
+  setTimeout(() => el.classList.remove('rdd-flash'), 2000)
+}
+/** 渲染后的正文里含这段字的最小块(段落 / 列表项 / 单元格 / 标题…); 片段太长就逐级缩短再找 */
+function findTextBlock(root, quote) {
+  const q = squash(quote)
+  const els = [...root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,td,th,pre,blockquote,dt,dd')]
+  for (const probe of [q.slice(0, 40), q.slice(0, 16), q.slice(0, 6)]) {
+    if (!probe) continue
+    const hits = els.filter(e => squash(e.textContent).includes(probe))
+    if (hits.length) return hits.sort((a, b) => a.textContent.length - b.textContent.length)[0]
+  }
+  return null
+}
+function findHeading(root, text) {
+  const t = squash(text)
+  return t ? [...root.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(h => squash(h.textContent) === t) || null : null
+}
+async function jumpToAnchor(c) {
+  if (c.anchorType === 'FUNCTION') {
+    sideTab.value = 'functions'
+    drafts.value = null
+    await nextTick()
+    const i = fnRows.value.findIndex(f => anchorFromFunction(f).anchorRef === c.anchorRef)
+    const row = i >= 0 ? document.querySelector(`.rdd-fn-row-${i}`) : null
+    if (!row) { ElMessage.info($t('reqdoc.anchor_missing')); return }
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    flashEl(row)
+    return
+  }
+  const root = bodyRef.value
+  if (!root) { ElMessage.info($t('reqdoc.anchor_missing')); return }
+  let el = null
+  if (c.anchorQuote && c.anchorType === 'LINE') el = findTextBlock(root, c.anchorQuote)
+  if (!el) el = findHeading(root, c.anchorType === 'SECTION' ? c.anchorRef : sectionOfLine(doc.value?.contentMd || '', Number(c.anchorRef) || 0))
+  if (!el && c.anchorQuote) el = findTextBlock(root, c.anchorQuote)
+  if (!el) { ElMessage.info($t('reqdoc.anchor_missing')); return }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  flashEl(el)
 }
 
 // ---------------- 导出 / 编辑 ----------------
@@ -404,8 +634,15 @@ function explainNewVersion() {
 }
 
 watch(() => route.params.id, (id, old) => { if (id && id !== old) { drafts.value = null; load() } })
-onMounted(load)
-onBeforeUnmount(() => observer?.disconnect())
+onMounted(() => {
+  load()
+  document.addEventListener('selectionchange', onSelectionChange)
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  document.removeEventListener('selectionchange', onSelectionChange)
+  clearTimeout(selTimer)
+})
 </script>
 
 <style scoped>
@@ -464,10 +701,23 @@ onBeforeUnmount(() => observer?.disconnect())
 .rdd-empty-tab { color: #8a847a; font-size: 13px; padding: 18px 4px; line-height: 1.6; }
 
 .rdd-comments { max-height: 52vh; overflow-y: auto; }
-.rdd-comment { padding: 10px 0; border-bottom: 1px solid rgba(28, 25, 23, .06); }
+.rdd-comment { padding: 10px 6px; border-bottom: 1px solid rgba(28, 25, 23, .06); border-radius: 6px; transition: background-color .3s; }
+.rdd-comment.resolved .rdd-comment-body, .rdd-comment.resolved .rdd-comment-quote { color: #a29d94; }
+.rdd-comment.flash { background: #fff6e0; }
 .rdd-comment-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.rdd-anchor { display: inline-flex; align-items: center; gap: 3px; margin-top: 4px; font-size: 12px; color: #9a5b13; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
+.rdd-anchor:hover { text-decoration: underline; }
+.rdd-anchor.plain { color: #8a847a; }
+.rdd-comment-quote { margin-top: 4px; font-size: 12px; color: #5c574f; background: #faf9f7; border-left: 3px solid #d9b26f; padding: 3px 8px; border-radius: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .rdd-comment-body { margin-top: 4px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rdd-comment-new { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.rdd-comment-body :deep(.at-mention) { color: #d2521e; font-weight: 600; background: #fdf3ee; padding: 0 3px; border-radius: 3px; }
+.rdd-comment-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.rdd-comment-new { margin-top: 12px; }
+.rdd-comment-new-label { font-size: 12px; color: #8a847a; margin-bottom: 6px; }
+.rdd-sel-tip { margin-top: 14px; font-size: 12px; color: #a29d94; }
+.rdd-fn-cmt { margin-left: 4px; color: #a29d94; opacity: 0; transition: opacity .15s; vertical-align: -2px; }
+.rdd-fn-table :deep(.el-table__row:hover) .rdd-fn-cmt, .rdd-fn-cmt:focus-visible { opacity: 1; }
+@media (hover: none) { .rdd-fn-cmt { opacity: 1; } }
 
 .rdd-trail { padding: 6px 0 0 2px; }
 .rdd-trail-line { font-size: 13px; }
@@ -476,6 +726,7 @@ onBeforeUnmount(() => observer?.disconnect())
 @media (max-width: 1023px) {
   .rdd-grid, .rdd-grid.no-toc { grid-template-columns: minmax(0, 1fr); }
   .rdd-side { position: static; max-height: none; overflow: visible; }
+  .rdd-comments { max-height: none; overflow: visible; }
 }
 @media (max-width: 767px) {
   .rdd-head { flex-direction: column; padding: 14px; }
@@ -491,4 +742,20 @@ onBeforeUnmount(() => observer?.disconnect())
 /* 布局的 el-main 是 overflow:auto, 会让目录 / 右栏的 position:sticky 失效(页面是 window 滚动)。
    只在需求文档详情页放开, 不动其他页面 */
 .el-main:has(.rdd-page) { overflow: visible; }
+
+/* P1-b2 行级评论: 正文是 v-html, 以下不能 scoped。浮层 z-index 1990: 盖住页面, 但要在 Element Plus 弹层(@ 下拉 / 消息框, 2000 起)之下 */
+.rdd-md h1, .rdd-md h2, .rdd-md h3 { position: relative; }
+.rdd-h-cmt { margin-left: 8px; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; vertical-align: middle; opacity: 0; transition: opacity .15s, background-color .15s; padding: 0; }
+.rdd-h-cmt::before { content: '💬'; font-size: 13px; line-height: 22px; }
+.rdd-md h1:hover .rdd-h-cmt, .rdd-md h2:hover .rdd-h-cmt, .rdd-md h3:hover .rdd-h-cmt, .rdd-h-cmt:focus-visible { opacity: .75; }
+.rdd-h-cmt:hover { opacity: 1 !important; background: #f3efe8; }
+@media (hover: none) { .rdd-h-cmt { opacity: .6; } }
+.rdd-flash { animation: rdd-flash 2s ease-out; }
+.rdd-md .rdd-flash { border-radius: 4px; }
+@keyframes rdd-flash { 0%, 35% { background-color: #ffe7a8; box-shadow: 0 0 0 4px #ffe7a8; } 100% { background-color: transparent; box-shadow: 0 0 0 4px transparent; } }
+.rdd-sel-btn { position: absolute; z-index: 1990; padding: 5px 12px; font-size: 13px; color: #fff; background: #1c1917; border: 0; border-radius: 16px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); cursor: pointer; white-space: nowrap; }
+.rdd-sel-btn:hover { background: #3a3530; }
+.rdd-composer { position: absolute; z-index: 1990; width: min(360px, calc(100vw - 16px)); background: #fff; border: 1px solid rgba(28, 25, 23, .12); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .16); padding: 10px 12px 12px; box-sizing: border-box; }
+.rdd-composer.sheet { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: 100%; border-radius: 14px 14px 0 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); }
+.rdd-composer-head { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #9a5b13; margin-bottom: 8px; overflow-wrap: anywhere; }
 </style>

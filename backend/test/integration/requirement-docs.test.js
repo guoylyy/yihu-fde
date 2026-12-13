@@ -495,6 +495,59 @@ describe('需求文档 P1-a', () => {
     assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(d.id), deletedAt: null } }), 3, '功能清单没被改')
   })
 
+  test('P1-b2 行级评论: SECTION / LINE / FUNCTION 锚点 + 原文片段; @ 只能 @ 本项目团队, 存 mentionedUserIds; 已解决 ⇄ 重新打开', async () => {
+    const d = await mkMd()
+    // 能 @ 的人 = 项目负责人 PM + 在册成员(PM2; ENG 是否在取决于「数据范围」用例有没有先跑); BOSS(ADMIN) 不在项目里
+    const team = await api(PM.token).get(`${R}/${d.id}/mentionable`)
+    assert.equal(team.status, 200, team.message)
+    const teamIds = team.data.list.map(u => u.userId)
+    assert.ok(teamIds.includes(PM.id) && teamIds.includes(PM2.id), JSON.stringify(teamIds))
+    assert.equal(teamIds.includes(BOSS.id), false, 'ADMIN 能看文档, 但不在团队里不能被 @')
+    assert.equal(team.data.list.find(u => u.userId === PM2.id).name, PM2.name)
+
+    const sec = await api(BOSS.token).post(`${R}/${d.id}/comments`, { body: '背景太短', anchorType: 'SECTION', anchorRef: '一、背景', anchorQuote: '现场装箱靠手抄。' })
+    assert.equal(sec.status, 200, sec.message)
+    assert.deepEqual([sec.data.anchorType, sec.data.anchorRef, sec.data.anchorQuote], ['SECTION', '一、背景', '现场装箱靠手抄。'])
+    assert.deepEqual(sec.data.mentionedUserIds, [])
+
+    const line = await api(BOSS.token).post(`${R}/${d.id}/comments`, {
+      body: `@${PM2.name} 这条的模板谁给?`, anchorType: 'LINE', anchorRef: '12', anchorQuote: '  试搭通知单 PDF \n  ', mentionedUserIds: [PM2.id, PM2.id]
+    })
+    assert.equal(line.status, 200, line.message)
+    assert.equal(line.data.anchorQuote, '试搭通知单 PDF', '片段压空白')
+    assert.deepEqual(line.data.mentionedUserIds, [PM2.id], '去重')
+    assert.deepEqual(line.data.mentions, [{ userId: PM2.id, name: PM2.name }])
+    const row = await prisma.docComment.findUnique({ where: { id: BigInt(line.data.id) } })
+    assert.deepEqual(row.mentionedUserIds, [PM2.id], '库里存 userId 字符串数组')
+
+    const fn = await api(PM.token).post(`${R}/${d.id}/comments`, { body: '要支持离线', anchorType: 'FUNCTION', anchorRef: 'F-03' })
+    assert.equal(fn.data.anchorRef, 'F-03')
+    assert.equal(fn.data.anchorQuote, null)
+
+    // 校验: 非 DOC 必须有 anchorRef; LINE 必须是正整数; @ 团队外的人 400
+    const bad = async (body, why) => assert.equal((await api(PM.token).post(`${R}/${d.id}/comments`, { body: 'x', ...body })).status, 400, why)
+    await bad({ anchorType: 'SECTION' }, 'SECTION 没 anchorRef')
+    await bad({ anchorType: 'LINE', anchorRef: 'abc' }, 'LINE 不是数字')
+    await bad({ anchorType: 'LINE', anchorRef: '0' }, 'LINE 从 1 起')
+    await bad({ mentionedUserIds: [BOSS.id] }, '@ 团队外的人')
+    await bad({ mentionedUserIds: 'x' }, 'mentionedUserIds 不是数组')
+    const doc0 = await api(PM.token).post(`${R}/${d.id}/comments`, { body: '文档级', anchorRef: '无视', anchorQuote: '无视' })
+    assert.equal(doc0.data.anchorType, 'DOC')
+    assert.equal(doc0.data.anchorQuote, null, 'DOC 不存片段')
+
+    // 列表正序, 带锚点与 @ 的人名
+    const list = await api(PM2.token).get(`${R}/${d.id}/comments`)
+    assert.deepEqual(list.data.list.map(c => c.anchorType), ['SECTION', 'LINE', 'FUNCTION', 'DOC'])
+    assert.equal(list.data.list[1].mentions[0].name, PM2.name)
+    // 已解决 → 重新打开, 不提供删除
+    let r = await api(PM2.token).post(`${R}/comments/${line.data.id}/resolve`, { resolved: true })
+    assert.equal(r.data.resolved, true)
+    assert.deepEqual(r.data.mentionedUserIds, [PM2.id])
+    r = await api(PM2.token).post(`${R}/comments/${line.data.id}/resolve`, { resolved: false })
+    assert.equal(r.data.resolved, false)
+    assert.equal(r.data.resolvedBy, null)
+  })
+
   test('导出 Markdown: 正文 + 功能清单表格 + 审批轨迹一行 + 评论摘要', async () => {
     const d = await mkMd()
     const { data: { items } } = await api(PM.token).post(`${R}/${d.id}/extract`)

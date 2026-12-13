@@ -1873,7 +1873,9 @@ model DocComment {
   docId      BigInt    @map("doc_id")
   docVersion Int       @map("doc_version")
   anchorType String    @default("DOC") @map("anchor_type") @db.VarChar(20) // DOC/SECTION/LINE/FUNCTION
-  anchorRef  String?   @map("anchor_ref") @db.VarChar(255) // 段落标题 / 行号 / task id
+  anchorRef  String?   @map("anchor_ref") @db.VarChar(255) // SECTION=段落标题 / LINE=源文行号 / FUNCTION=功能编号
+  anchorQuote String?  @map("anchor_quote") @db.VarChar(500) // P1-b2 行级评论选中的原文片段(跳回定位 + 列表展示)
+  mentionedUserIds Json? @map("mentioned_user_ids") // P1-b2 @ 到的人(userId 字符串数组); 本期只存关系不发通知
   parentId   BigInt?   @map("parent_id")
   authorId   BigInt    @map("author_id")
   body       String    @db.Text

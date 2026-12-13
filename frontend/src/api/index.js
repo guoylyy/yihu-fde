@@ -715,6 +715,9 @@ export const fde = {
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
     comments: (id) => request(`/api/fde/requirement-docs/${id}/comments`),
     addComment: (id, data) => request(`/api/fde/requirement-docs/${id}/comments`, { method: 'POST', body: JSON.stringify(data) }),
+    // 0.7.0 P1-b2 行级评论: 已解决 ⇄ 重新打开(无删除); 能 @ 的人 = 本项目团队
+    resolveComment: (commentId, resolved) => request(`/api/fde/requirement-docs/comments/${commentId}/resolve`, { method: 'POST', body: JSON.stringify({ resolved: !!resolved }) }),
+    mentionable: (id) => request(`/api/fde/requirement-docs/${id}/mentionable`),
     // 导出是 text/markdown 附件, 不走 JSON 的 request(): 带上登录头拿 Response, 由页面转 blob 下载
     exportFile: (id) => fetch(`/api/fde/requirement-docs/${id}/export`, { headers: { Authorization: 'Bearer ' + getInternalToken() } })
   },
