@@ -705,6 +705,10 @@ model Task {
   planBucket       String? @map("plan_bucket") @db.VarChar(20)
   // 0.7.0 P2-a 功能清单排序: 文档内显示顺序(拖拽 / 上下移动落这里, 同一文档内从 0 递增; 存量 0 按 id 兜底)
   sortOrder        Int     @default(0) @map("sort_order")
+  // 0.7.7 来源文档被删除 / 作废后解除绑定: detachedDocId 记原文档(点开仍能看到原文档号, 恢复删除时按它重新挂回);
+  // fromVoidedDoc = 原文档已作废(DETACH 处理), 卡片 / 列表显示灰标「来源文档已作废」
+  detachedDocId    BigInt? @map("detached_doc_id")
+  fromVoidedDoc    Boolean @default(false) @map("from_voided_doc")
 
   // v2.8.0(#1143) 路径图: 我作为前置的边 / 我作为后继的边
   successorEdges   TaskDependency[] @relation("DepPredecessor")
@@ -718,6 +722,7 @@ model Task {
   @@index([source])
   @@index([requirementDocId])
   @@index([requirementDocId, sortOrder])
+  @@index([detachedDocId])
   @@map("tasks")
 }
 
@@ -1852,7 +1857,7 @@ model RequirementDoc {
   originalFile String?   @map("original_file") @db.VarChar(500) // 原件存储 key(UPLOAD_DIR 下相对路径)
   originalName String?   @map("original_name") @db.VarChar(255) // 原件文件名(下载展示用)
   contentMd    String?   @map("content_md") @db.LongText
-  status       String    @default("DRAFT") @db.VarChar(20) // LEGACY/DRAFT/PENDING_REVIEW/APPROVED/REJECTED
+  status       String    @default("DRAFT") @db.VarChar(20) // LEGACY/DRAFT/PENDING_REVIEW/APPROVED/REJECTED/VOIDED(0.7.7 作废)
   // 「每项目只能一份 LEGACY」: MySQL 没有部分唯一索引, 用这一列兜 —— LEGACY 文档写 'LEGACY', 其余 NULL,
   // (project_id, legacy_slot) 唯一, 多个 NULL 互不冲突
   legacySlot   String?   @map("legacy_slot") @db.VarChar(10)
@@ -1862,6 +1867,12 @@ model RequirementDoc {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
   deletedAt    DateTime? @map("deleted_at")
+  // 0.7.7 草稿 / 已驳回直接删(软删, 不审批); 已批准走作废审批, 通过后 status=VOIDED 并记下面四列
+  deletedBy    BigInt?   @map("deleted_by")
+  voidedAt     DateTime? @map("voided_at")
+  voidedBy     BigInt?   @map("voided_by")   // 批准作废的人
+  voidReason   String?   @map("void_reason") @db.Text
+  voidHandleFunctions String? @map("void_handle_functions") @db.VarChar(10) // DETACH / ARCHIVE
 
   @@unique([projectId, docNo])
   @@unique([projectId, legacySlot])
@@ -1896,7 +1907,7 @@ model DocApproval {
   id           BigInt   @id @default(autoincrement())
   docId        BigInt   @map("doc_id")
   docVersion   Int      @map("doc_version")
-  action       String   @db.VarChar(20) // SUBMIT/APPROVE/REJECT/REVOKE
+  action       String   @db.VarChar(20) // SUBMIT/APPROVE/REJECT/REVOKE + 0.7.7 VOID_SUBMIT/VOID_APPROVE/VOID_REJECT
   operatorId   BigInt   @map("operator_id")
   operatorName String   @map("operator_name") @db.VarChar(100)
   decidedAt    DateTime @default(now()) @map("decided_at")
@@ -1906,6 +1917,30 @@ model DocApproval {
 
   @@index([docId])
   @@map("doc_approval")
+}
+
+// 0.7.7 已批准文档的作废申请: 必须审批(ADMIN / 总经理 / 本项目负责人), 申请人在其中可自批。
+// 每份文档同时只能有一条在途(PENDING): pending_slot 在途时写 'PENDING', 结案置 NULL, (doc_id, pending_slot) 唯一兜并发
+model DocVoidRequest {
+  id              BigInt    @id @default(autoincrement())
+  docId           BigInt    @map("doc_id")
+  docVersion      Int       @map("doc_version")
+  reason          String    @db.Text
+  handleFunctions String    @map("handle_functions") @db.VarChar(10) // DETACH / ARCHIVE
+  status          String    @default("PENDING") @db.VarChar(20) // PENDING / APPROVED / REJECTED
+  pendingSlot     String?   @map("pending_slot") @db.VarChar(10)
+  requestedBy     BigInt    @map("requested_by")
+  requestedAt     DateTime  @default(now()) @map("requested_at")
+  decidedBy       BigInt?   @map("decided_by")
+  decidedAt       DateTime? @map("decided_at")
+  decideComment   String?   @map("decide_comment") @db.Text
+  selfApproved    Boolean   @default(false) @map("self_approved")
+  // 通过时实际处理的功能: [{id, from(原状态)}], 留痕 + 便于核对条数
+  affected        Json?
+
+  @@unique([docId, pendingSlot])
+  @@index([docId])
+  @@map("doc_void_request")
 }
 
 // 功能交付流水: 功能状态每变一次写一条, 日/周/月视图只读这张表, 禁止回算(视图 P2 做)

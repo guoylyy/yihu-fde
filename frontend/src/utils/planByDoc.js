@@ -2,7 +2,7 @@
 // 数据源唯一: 左侧列表与各看板下拉都是 GET /tasks/filters 的 requirementDocs; 右侧是 GET /projects/:id/roadmap 的 nodes
 
 /** 左侧排序档位: 已批准 → 待审批 → 历史 → 已驳回 → 草稿(垫底) */
-const RAIL_RANK = { APPROVED: 0, PENDING_REVIEW: 1, LEGACY: 2, REJECTED: 3, DRAFT: 4 }
+const RAIL_RANK = { APPROVED: 0, PENDING_REVIEW: 1, LEGACY: 2, REJECTED: 3, DRAFT: 4, VOIDED: 5 }   // 0.7.7 已作废垫底
 const ts = v => (v ? new Date(v).getTime() || 0 : 0)
 const idDesc = (a, b) => {
   try { const d = BigInt(b.id) - BigInt(a.id); return d > 0n ? 1 : d < 0n ? -1 : 0 } catch { return String(b.id).localeCompare(String(a.id)) }

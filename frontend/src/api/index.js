@@ -718,6 +718,12 @@ export const fde = {
     approve: (id, comment) => request(`/api/fde/requirement-docs/${id}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     reject: (id, comment) => request(`/api/fde/requirement-docs/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
     revoke: (id, comment) => request(`/api/fde/requirement-docs/${id}/revoke`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
+    // 0.7.7 移除 / 作废: 草稿 / 已驳回直接软删(不审批), ADMIN 可恢复; 已批准只能申请作废(需审批)
+    remove: (id) => request(`/api/fde/requirement-docs/${id}`, { method: 'DELETE' }),
+    restore: (id) => request(`/api/fde/requirement-docs/${id}/restore`, { method: 'POST', body: '{}' }),
+    requestVoid: (id, { reason, handleFunctions }) => request(`/api/fde/requirement-docs/${id}/void-requests`, { method: 'POST', body: JSON.stringify({ reason, handleFunctions }) }),
+    approveVoid: (id, rid, comment) => request(`/api/fde/requirement-docs/${id}/void-requests/${rid}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
+    rejectVoid: (id, rid, comment) => request(`/api/fde/requirement-docs/${id}/void-requests/${rid}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
     extract: (id) => request(`/api/fde/requirement-docs/${id}/extract`, { method: 'POST', body: '{}' }),
     confirmFunctions: (id, items) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items }) }),
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),

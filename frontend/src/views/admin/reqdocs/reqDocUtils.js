@@ -2,15 +2,54 @@
 // 不依赖 Vue 与 DOM, 便于 node --test 直接测; 文案只给 i18n key, 由页面翻译。
 // 后端口径见 backend/src/routes/fde/requirement-docs.js 与 services/requirementDocs.js
 
-export const DOC_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY']
+export const DOC_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY', 'VOIDED']
+/** 0.7.7 列表状态筛选的选项: 各状态 + 「已删除」(软删的文档只在这里看得到) */
+export const LIST_STATUS_OPTIONS = [...DOC_STATUSES, 'DELETED']
 export const EDITABLE_STATUSES = ['DRAFT', 'REJECTED']
 
 /** 状态 → el-tag type(草稿灰 / 待评审黄 / 已批准绿 / 已驳回红 / 历史灰) */
-export const STATUS_TAG = { DRAFT: 'info', PENDING_REVIEW: 'warning', APPROVED: 'success', REJECTED: 'danger', LEGACY: 'info' }
+export const STATUS_TAG = { DRAFT: 'info', PENDING_REVIEW: 'warning', APPROVED: 'success', REJECTED: 'danger', LEGACY: 'info', VOIDED: 'danger' }
 export const statusTag = s => STATUS_TAG[s] || 'info'
 export const statusKey = s => `reqdoc.status.${DOC_STATUSES.includes(s) ? s : 'DRAFT'}`
 export const actionKey = a => `reqdoc.action.${a}`
-export const ACTION_DOT = { SUBMIT: 'primary', APPROVE: 'success', REJECT: 'danger', REVOKE: 'info' }
+export const ACTION_DOT = { SUBMIT: 'primary', APPROVE: 'success', REJECT: 'danger', REVOKE: 'info', VOID_SUBMIT: 'warning', VOID_APPROVE: 'danger', VOID_REJECT: 'info' }
+
+// ---------------- 0.7.7 移除 / 作废 ----------------
+export const VOID_HANDLES = ['DETACH', 'ARCHIVE']
+export const VOID_REASON_MIN = 5
+
+/**
+ * 列表行 / 详情头部给哪个「移除类」按钮(后端 viewer 是权威, 这里只按状态选一个):
+ *   'restore' 已删除且能恢复(ADMIN) / 'delete' 草稿·已驳回且能删 / 'revoke' 审批中且是提交人 /
+ *   'void' 已批准、无在途申请且能申请 / 'void_pending' 已批准且作废审批中(只显示状态) / null
+ */
+export function rowAction(row, { userId } = {}) {
+  if (!row) return null
+  const v = row.viewer || {}
+  if (row.deleted) return v.canRestore ? 'restore' : null
+  if (EDITABLE_STATUSES.includes(row.status)) return v.canDelete ? 'delete' : null
+  if (row.status === 'PENDING_REVIEW') return same(row.submittedBy, userId) ? 'revoke' : null
+  if (row.status === 'APPROVED') {
+    if (row.voidRequest) return 'void_pending'
+    return v.canRequestVoid ? 'void' : null
+  }
+  return null
+}
+
+/** 作废申请表单就地校验: 返回 { field: i18nKey }, 空对象 = 通过 */
+export function validateVoidForm({ reason, handleFunctions } = {}) {
+  const errs = {}
+  if ([...String(reason || '').trim()].length < VOID_REASON_MIN) errs.reason = 'reqdoc.void_err_reason'
+  if (!VOID_HANDLES.includes(handleFunctions)) errs.handleFunctions = 'reqdoc.void_err_handle'
+  return errs
+}
+
+/** 影响条数那句话: { key, params } —— 「该文档下 3 个功能将被解除绑定」/「…将一并归档」/ 0 个时说明不影响功能 */
+export function voidImpact(handleFunctions, n) {
+  const count = Number(n) || 0
+  if (!count) return { key: 'reqdoc.void_impact_none', params: {} }
+  return { key: handleFunctions === 'ARCHIVE' ? 'reqdoc.void_impact_archive' : 'reqdoc.void_impact_detach', params: { n: count } }
+}
 
 // ---------------- 上传校验(与后端 multer 一致: .md/.markdown/.docx/.pdf, ≤20MB) ----------------
 export const ACCEPT_EXT = ['md', 'markdown', 'docx', 'pdf']
@@ -182,10 +221,18 @@ export function functionStats(functions) {
 export const sameOrder = (a, b) => a.length === b.length && a.every((v, i) => String(v) === String(b[i]))
 
 // ---------------- 列表: 前端筛选 + 分页(后端按项目一次给全) ----------------
-export function filterDocs(list, { status = '', keyword = '' } = {}) {
+/**
+ * 0.7.7 列表一次取全(含已作废 / 已删除), 前端筛:
+ *   status=DELETED 只看已删除; 其余一律不含已删除
+ *   status=VOIDED 只看已作废; 没选状态时, 已作废只在 showVoided 打开时出现
+ */
+export function filterDocs(list, { status = '', keyword = '', showVoided = false } = {}) {
   const kw = String(keyword || '').trim().toLowerCase()
   return (list || []).filter(d => {
-    if (status && d.status !== status) return false
+    if (status === 'DELETED') { if (!d.deleted) return false }
+    else if (d.deleted) return false
+    else if (status && d.status !== status) return false
+    else if (!status && d.status === 'VOIDED' && !showVoided) return false
     if (!kw) return true
     return [d.title, d.docNo, d.originalName, d.createdByName].some(v => String(v || '').toLowerCase().includes(kw))
   })
@@ -197,21 +244,23 @@ export function paginate(list, page, size) {
 }
 
 /** 列表 URL query ⇄ 筛选状态 */
-export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page']
-export function toListQuery({ projectId, status, keyword, page }) {
+export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page', 'voided']
+export function toListQuery({ projectId, status, keyword, page, showVoided }) {
   const q = {}
   if (projectId) q.projectId = String(projectId)
   if (status) q.status = status
   if (keyword) q.keyword = keyword
   if (page > 1) q.page = String(page)
+  if (showVoided) q.voided = '1'
   return q
 }
 export function fromListQuery(q = {}) {
   return {
     projectId: q.projectId ? String(q.projectId) : '',
-    status: DOC_STATUSES.includes(q.status) ? q.status : '',
+    status: LIST_STATUS_OPTIONS.includes(q.status) ? q.status : '',
     keyword: q.keyword ? String(q.keyword) : '',
-    page: Math.max(1, Number(q.page) || 1)
+    page: Math.max(1, Number(q.page) || 1),
+    showVoided: q.voided === '1'
   }
 }
 

@@ -77,7 +77,8 @@ describe('② 规划页', () => {
     assert.equal(existsSync(new URL('../../src/components/admin/roadmap/MilestoneNode.vue', import.meta.url)), false)
     const src = read('components/admin/roadmap/RoadmapView.vue')
     assert.match(src, /<RoadmapDocRail\s+v-model="docId" :docs="docs" :manual-count="manualCount"/)
-    assert.match(src, /const loadDocs = \(\) => loadDocFilters\(\{ projectId: props\.projectId \}\)/)
+    // 0.7.7 多带 includeVoided(「显示已作废」开关), 数据源仍是同一个 GET /tasks/filters
+    assert.match(src, /const loadDocs = \(\) => loadDocFilters\(\{ projectId: props\.projectId, includeVoided: showVoided\.value \}\)/)
     assert.match(src, /<RoadmapDocGroups v-else-if="!docId" :groups="groups"/)
     assert.match(src, /groupNodesByDoc\(data\.value\.nodes, docs\.value\)/)
     assert.match(src, /let nodes = orderDocNodes\(data\.value\.nodes\)/, '选中文档按清单编号排')
@@ -183,7 +184,8 @@ describe('④ 功能弹窗', () => {
     assert.match(src, /data-test="rdd-fn-title" @click="openFunction\(row\)"/)
     assert.match(src, /data-test="rdd-fn-open"\n\s+@click="openFunction\(row\)"/)
     assert.match(src, /function openFunction\(row\) \{ fnDialog\.id = String\(row\.id\); fnDialog\.open = true \}/)
-    assert.doesNotMatch(src.slice(src.indexOf('function openFunction')), /^\s*router\./m)
+    // 只看 openFunction / onFunctionChanged 这一段(0.7.7 删除文档后回列表的跳转在别处)
+    assert.doesNotMatch(src.slice(src.indexOf('function openFunction'), src.indexOf('function setDoc')), /^\s*router\./m)
     assert.match(src, /const y = window\.scrollY[\s\S]*?window\.scrollTo\(\{ top: y \}\)/, '刷新清单后滚动位置不丢')
   })
   test('弹窗: 验收标准、手机全屏、宿主没有编辑表单时不显示「编辑」、不再显示里程碑', () => {

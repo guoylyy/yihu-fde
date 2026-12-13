@@ -1927,11 +1927,13 @@
       "pending": "待审批",
       "draft": "草稿",
       "legacy": "历史",
-      "rejected": "已驳回"
+      "rejected": "已驳回",
+      "voided": "已作废"
     },
     "doc_empty_guide": "「{name}」还没有拆解功能，去文档详情 → 功能清单 → 从文档生成功能",
     "doc_empty_guide_pending": "「{name}」还没有拆解功能，文档还在审批中；批准后去文档详情 → 功能清单 → 从文档生成功能",
-    "doc_empty_guide_go": "打开这份文档"
+    "doc_empty_guide_go": "打开这份文档",
+    "voided_source": "来源文档已作废"
   },
   "teams": {
     "team_company_or_business_unit_sub": "团队 = 公司或事业部，公司下的小组在「小组管理」维护 · 一人可属多个团队 · 即时消息通知按成员所属团队定位接收群，未设团队的成员将无法精准触达",
@@ -3026,13 +3028,17 @@
       "PENDING_REVIEW": "待评审",
       "APPROVED": "已批准",
       "REJECTED": "已驳回",
-      "LEGACY": "历史"
+      "LEGACY": "历史",
+      "VOIDED": "已作废"
     },
     "action": {
       "SUBMIT": "提交",
       "APPROVE": "批准",
       "REJECT": "驳回",
-      "REVOKE": "撤回"
+      "REVOKE": "撤回",
+      "VOID_SUBMIT": "申请作废",
+      "VOID_APPROVE": "批准作废",
+      "VOID_REJECT": "驳回作废"
     },
     "doc_type": {
       "MD": "Markdown",
@@ -3226,7 +3232,61 @@
     "open_function": "打开功能",
     "open_function_hint": "打开功能详情（状态、负责人、评论）",
     "fn_located": "已定位到这条功能",
-    "fn_not_found": "这条功能不在本文档里（可能已删除）"
+    "fn_not_found": "这条功能不在本文档里（可能已删除）",
+    "status_deleted": "已删除",
+    "show_voided": "显示已作废",
+    "col_actions": "操作",
+    "btn_delete": "删除",
+    "btn_void": "申请作废",
+    "btn_restore": "恢复",
+    "btn_void_approve": "批准作废",
+    "btn_void_approve_self": "批准作废（自批）",
+    "btn_void_reject": "驳回",
+    "delete_title": "删除需求文档",
+    "delete_confirm_head": "确定删除 {no}「{title}」？",
+    "delete_confirm_keep": "文档与已拆解的功能都不会被删除，功能会转为手工创建。",
+    "delete_confirm_functions": "该文档下 {n} 个功能将解除与文档的绑定。",
+    "delete_confirm_restore": "删除后文档从列表移除，可在状态筛选「已删除」里找到，管理员可恢复。",
+    "done_delete": "已删除",
+    "restore_confirm": "恢复 {no}？恢复后回到原来的状态，删除时解除绑定的功能会重新挂回。",
+    "done_restore": "已恢复",
+    "void_title": "申请作废需求文档",
+    "void_tip": "已批准的文档不能直接删除，作废需要审批（管理员 / 总经理 / 项目负责人）。审批通过前文档保持「已批准」。",
+    "void_reason": "作废原因",
+    "void_reason_ph": "写清为什么作废，例如：客户取消本期需求、方案整体替换为 RD-0005",
+    "void_err_reason": "作废原因至少 {n} 个字",
+    "void_err_handle": "请选择功能的处理方式",
+    "void_handle": "已拆解的功能怎么处理",
+    "void_handle_opt": {
+      "DETACH": "保留功能，解除绑定",
+      "ARCHIVE": "功能一并归档"
+    },
+    "void_handle_desc": {
+      "DETACH": "功能照常在看板里，来源显示「来源文档已作废」，点开仍能看到原文档号",
+      "ARCHIVE": "功能状态改为已归档，看板默认不再显示（归档里能找到）"
+    },
+    "void_impact_detach": "该文档下 {n} 个功能将被解除绑定",
+    "void_impact_archive": "该文档下 {n} 个功能将一并归档",
+    "void_impact_none": "该文档下还没有功能，作废不影响任何功能",
+    "void_review_note": "提交后等审批；审批人通过后文档变为「已作废」并只读，驳回则保持已批准，可再次申请。",
+    "void_submit": "提交作废申请",
+    "void_submitted": "作废申请已提交，等待审批",
+    "void_pending_short": "作废审批中",
+    "void_pending_label": "作废审批中",
+    "void_pending_who": "{name} 于 {time} 申请",
+    "void_approve_prompt": "通过后文档变为「已作废」并只读。审批意见（选填）：",
+    "void_reject_prompt": "驳回后文档保持已批准，申请人可以再次申请。请填写驳回意见：",
+    "done_void_approve": "已作废",
+    "done_void_reject": "已驳回作废申请",
+    "voided_label": "已作废",
+    "voided_by": "{name} 批准",
+    "voided_handle": {
+      "DETACH": "功能已解除绑定",
+      "ARCHIVE": "功能已一并归档"
+    },
+    "voided_no_comment": "文档已作废，只读，不能再评论。",
+    "voided_no_functions": "文档已作废，没有挂着的功能。",
+    "voided_detached_tip": "以下 {n} 个功能在作废时已解除绑定（仍在看板里），这里只读列出。"
   },
   "delivery": {
     "title": "交付视图",
@@ -3392,7 +3452,8 @@
     "grouped": "按文档分组",
     "approved_on": "{d} 批准",
     "empty": "本项目还没有@:{'term.reqdoc'}。点上方「+ 新建@:{'term.reqdoc'}」上传一份，拆解出@:{'term.feature'}后就会出现在这里。",
-    "no_match": "没有匹配「{k}」的文档"
+    "no_match": "没有匹配「{k}」的文档",
+    "show_voided": "显示已作废"
   },
   "roadmapDocGroups": {
     "summary": "共 {n} 个@:{'term.feature'} · {g} 组",

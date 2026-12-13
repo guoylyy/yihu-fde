@@ -14,7 +14,11 @@ export const ERR = {
   VALIDATION:              { status: 400, code: 8308, error: 'VALIDATION' },
   LEGACY_EXISTS:           { status: 409, code: 8309, error: 'LEGACY_EXISTS' },
   // 0.7.0 P2-a 排序: ids 必须恰好等于该文档当前全部功能(不多不少不重复)
-  REORDER_MISMATCH:        { status: 422, code: 8310, error: 'REORDER_MISMATCH' }
+  REORDER_MISMATCH:        { status: 422, code: 8310, error: 'REORDER_MISMATCH' },
+  // 0.7.7 移除 / 作废
+  VOID_PENDING:            { status: 409, code: 8311, error: 'VOID_PENDING' },
+  DELETE_NOT_ALLOWED:      { status: 409, code: 8312, error: 'DELETE_NOT_ALLOWED' },
+  DOC_VOIDED:              { status: 409, code: 8313, error: 'DOC_VOIDED' }
 }
 
 export class DocError extends Error {
@@ -32,7 +36,7 @@ export function sendDocError(res, e) {
 }
 
 // ---------------- 状态机(4.6) ----------------
-export const DOC_STATUSES = ['LEGACY', 'DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED']
+export const DOC_STATUSES = ['LEGACY', 'DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'VOIDED']
 export const DOC_TYPES = ['MD', 'DOCX', 'PDF']
 export const EDITABLE_STATUSES = ['DRAFT', 'REJECTED']
 
@@ -80,8 +84,91 @@ export function selfApproveSummary(basis) {
   return `自批（${basis.map(b => SELF_APPROVE_BASIS_LABELS[b] || b).join(' / ')}）`
 }
 
-export const ACTION_LABELS = { SUBMIT: '提交', APPROVE: '批准', REJECT: '驳回', REVOKE: '撤回' }
-export const STATUS_LABELS = { LEGACY: '历史', DRAFT: '草稿', PENDING_REVIEW: '待评审', APPROVED: '已批准', REJECTED: '已驳回' }
+export const ACTION_LABELS = {
+  SUBMIT: '提交', APPROVE: '批准', REJECT: '驳回', REVOKE: '撤回',
+  VOID_SUBMIT: '申请作废', VOID_APPROVE: '批准作废', VOID_REJECT: '驳回作废'
+}
+export const STATUS_LABELS = { LEGACY: '历史', DRAFT: '草稿', PENDING_REVIEW: '待评审', APPROVED: '已批准', REJECTED: '已驳回', VOIDED: '已作废' }
+
+// ---------------- 0.7.7 移除 / 作废(老板 2026-12-13: 「需求文档需要有移除或者作废的功能, 同样也要审批, 草稿就不要审批了」) ----------------
+//   DRAFT / REJECTED  → 直接软删(不审批); 提交人本人 / 创建人 / ADMIN / 项目负责人可删; 功能不删, 解除绑定转为手工创建
+//   PENDING_REVIEW    → 409, 先撤回再删
+//   APPROVED          → 只能申请作废(必须审批), 通过后 VOIDED; 功能按申请时选的 DETACH(解除绑定) / ARCHIVE(一并归档) 处理
+//   LEGACY / VOIDED   → 不能删
+export const DELETABLE_STATUSES = ['DRAFT', 'REJECTED']
+export const VOID_HANDLES = ['DETACH', 'ARCHIVE']
+export const VOID_REASON_MIN = 5
+
+/**
+ * 删除前的状态校验: 能删返回 null; 不能删抛 DocError(DELETE_NOT_ALLOWED 409), data.next 提示下一步
+ *   PENDING_REVIEW → next='REVOKE'(先撤回); APPROVED → next='VOID'(申请作废); 其余 next=null
+ */
+export function assertDeletable(status) {
+  if (DELETABLE_STATUSES.includes(status)) return null
+  if (status === 'PENDING_REVIEW') throw new DocError('DELETE_NOT_ALLOWED', '审批中的文档不能直接删除, 请先撤回到草稿再删', { status, next: 'REVOKE' })
+  if (status === 'APPROVED') throw new DocError('DELETE_NOT_ALLOWED', '已批准的文档不能删除, 只能申请作废(需审批)', { status, next: 'VOID' })
+  if (status === 'VOIDED') throw new DocError('DELETE_NOT_ALLOWED', '已作废的文档不能删除', { status, next: null })
+  throw new DocError('DELETE_NOT_ALLOWED', `当前状态 ${status} 不能删除(仅草稿 / 已驳回可删)`, { status, next: null })
+}
+
+const truthy = v => ['1', 'true', 'yes'].includes(String(v ?? '').toLowerCase())
+
+/**
+ * 0.7.7 列表筛选 → where 片段:
+ *   默认: 不含已作废(VOIDED)、不含已删除
+ *   includeVoided=1 带上已作废; includeDeleted=1 带上已删除(任何状态)
+ *   status=A,B 只看这些状态; 状态里写 VOIDED 等同 includeVoided; 写 DELETED = 只看已删除
+ */
+export function listFilterWhere(q = {}) {
+  const parts = String(q.status ?? '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+  const bad = parts.find(s => s !== 'DELETED' && !DOC_STATUSES.includes(s))
+  if (bad) throw new DocError('VALIDATION', `status 只能是 ${[...DOC_STATUSES, 'DELETED'].join('/')}`)
+  const onlyDeleted = parts.includes('DELETED')
+  const statuses = parts.filter(s => s !== 'DELETED')
+  const includeVoided = truthy(q.includeVoided) || statuses.includes('VOIDED')
+  const includeDeleted = truthy(q.includeDeleted) || onlyDeleted
+  const where = {}
+  if (onlyDeleted && !statuses.length) where.deletedAt = { not: null }
+  else if (!includeDeleted) where.deletedAt = null
+  if (statuses.length) where.status = { in: statuses }
+  else if (!includeVoided && !onlyDeleted) where.status = { not: 'VOIDED' }
+  if (onlyDeleted && statuses.length) where.deletedAt = { not: null }
+  return where
+}
+
+/** 谁能删草稿 / 已驳回: 创建人、提交人本人、ADMIN、本项目负责人 */
+export function canDeleteDoc(doc, { userId, role, managerId } = {}) {
+  const me = userId == null ? null : String(userId)
+  if (!me) return false
+  if (role === 'ADMIN') return true
+  if (managerId != null && String(managerId) === me) return true
+  return String(doc.createdBy) === me || (doc.submittedBy != null && String(doc.submittedBy) === me)
+}
+
+/** POST /:id/void-requests 请求体 → {reason, handleFunctions}; 不合法抛 VALIDATION(400) */
+export function parseVoidRequestBody(body) {
+  const b = body && typeof body === 'object' ? body : {}
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
+  if ([...reason].length < VOID_REASON_MIN) throw new DocError('VALIDATION', `作废原因必填, 至少 ${VOID_REASON_MIN} 个字`)
+  if (reason.length > 2000) throw new DocError('VALIDATION', '作废原因过长(上限 2000 字)')
+  const handleFunctions = String(b.handleFunctions || '').trim().toUpperCase()
+  if (!VOID_HANDLES.includes(handleFunctions)) throw new DocError('VALIDATION', 'handleFunctions 只能是 DETACH(解除绑定, 功能保留) 或 ARCHIVE(功能一并归档)')
+  return { reason, handleFunctions }
+}
+
+/**
+ * 作废通过后每条功能要改成什么(纯函数, 便于单测):
+ *   DETACH  → requirementDocId=null, detachedDocId=原文档, fromVoidedDoc=true(状态不动)
+ *   ARCHIVE → status=ARCHIVED(已归档的不动), archivedAt=now(看板默认不显示); 仍挂在原文档下
+ */
+export function voidTaskPatch(handle, task, docId, now = new Date()) {
+  if (handle === 'DETACH') return { requirementDocId: null, detachedDocId: docId, fromVoidedDoc: true }
+  if (handle === 'ARCHIVE') {
+    if (task.status === 'ARCHIVED' && task.archivedAt) return null
+    return { status: 'ARCHIVED', archivedAt: task.archivedAt || now }
+  }
+  throw new DocError('VALIDATION', `未知的功能处理方式 ${handle}`)
+}
 
 // ---------------- 编号 ----------------
 export function formatDocNo(n) { return `RD-${String(n).padStart(4, '0')}` }
@@ -529,7 +616,7 @@ export function completionRate(functions) {
 export const PLAN_BUCKETS = ['THIS_WEEK', 'NEXT_WEEK', 'THIS_MONTH']
 export const PLAN_BUCKET_LABELS = { THIS_WEEK: '本周', NEXT_WEEK: '下周', THIS_MONTH: '本月' }
 /** 计划在可修改的文档状态下才能改; LEGACY 只读, 评审中冻结 */
-export const PLAN_EDITABLE_STATUSES = ['DRAFT', 'REJECTED', 'APPROVED']
+export const PLAN_EDITABLE_STATUSES = ['DRAFT', 'REJECTED', 'APPROVED']   // VOIDED 只读
 
 /** 计划的中文显示: 档名优先, 否则日期 YYYY-MM-DD, 都没有 '' */
 export function planText(t) {
@@ -611,6 +698,10 @@ export function buildExportMarkdown(doc, { functions, approvals, comments }) {
   const out = []
   out.push(`<!-- ${doc.docNo || ''} v${doc.version} · ${STATUS_LABELS[doc.status] || doc.status} · 导出于 ${fmt(new Date())} -->`)
   out.push('')
+  if (doc.status === 'VOIDED') {
+    // 0.7.7 已作废: 顶部一行写清原因 / 时间
+    out.push(`> **已作废**（${fmt(doc.voidedAt)}）：${String(doc.voidReason || '').replace(/\s+/g, ' ')}`, '')
+  }
   out.push((doc.contentMd || `# ${doc.title}\n\n（原件为 ${doc.docType}，无可导出的正文）`).trimEnd())
   out.push('', '---', '', '## 附：功能清单（系统确认）', '')
   if (functions.length) {

@@ -12,13 +12,14 @@ export function useDocFilters() {
   const loading = ref(false)
   let seq = 0
 
-  async function load({ projectId = '', archived = false } = {}) {
+  async function load({ projectId = '', archived = false, includeVoided = false } = {}) {
     const my = ++seq
     loading.value = true
     try {
       const params = {}
       if (projectId) params.projectId = String(projectId)
       if (archived) params.archived = 'true'
+      if (includeVoided) params.includeVoided = '1'   // 0.7.7 已作废默认不列(规划页「显示已作废」)
       const r = await fde.tasks.filters(params)
       if (my !== seq) return   // 切项目时旧请求晚回来, 丢掉
       docs.value = r.requirementDocs || []

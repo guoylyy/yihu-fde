@@ -47,7 +47,7 @@ export function activeFilterCount(values) {
 // ---------------- 0.7.5 0 条功能的文档也进下拉 ----------------
 
 /** 下拉里的文档状态徽标: 已批准(绿) / 待审批(黄) / 草稿(灰) / 历史(浅灰) / 已驳回(红); 文案 key 在 tasks.doc_badge.* */
-const DOC_BADGE = { APPROVED: 'approved', PENDING_REVIEW: 'pending', DRAFT: 'draft', LEGACY: 'legacy', REJECTED: 'rejected' }
+const DOC_BADGE = { APPROVED: 'approved', PENDING_REVIEW: 'pending', DRAFT: 'draft', LEGACY: 'legacy', REJECTED: 'rejected', VOIDED: 'voided' }
 export function docBadge(status) {
   const k = DOC_BADGE[status] || 'draft'
   return { key: `tasks.doc_badge.${k}`, cls: `doc-badge--${k}` }
@@ -70,4 +70,15 @@ export function emptyDocGuide(selected, docs) {
   const picked = sel.map(id => byId.get(id))
   if (picked.some(d => !d || d.count)) return null
   return picked[0]
+}
+
+// ---------------- 0.7.7 来源文档已作废 ----------------
+/**
+ * 功能的来源文档被作废(DETACH)后解除了绑定: 返回 {docId, docNo, title} 供灰标「来源文档已作废 · RD-0003」与悬浮全名; 否则 null。
+ * t: GET /tasks 列表项 / 详情(fromVoidedDoc + detachedDoc)
+ */
+export function voidedSource(t) {
+  if (!t || !t.fromVoidedDoc || t.requirementDoc) return null
+  const d = t.detachedDoc || {}
+  return { docId: d.id ?? null, docNo: d.docNo || null, title: d.title || null }
 }

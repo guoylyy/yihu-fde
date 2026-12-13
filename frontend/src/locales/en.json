@@ -1927,11 +1927,13 @@
       "pending": "Pending",
       "draft": "Draft",
       "legacy": "Legacy",
-      "rejected": "Rejected"
+      "rejected": "Rejected",
+      "voided": "Voided"
     },
     "doc_empty_guide": "“{name}” has no features yet. Open the doc → Features → Generate from doc",
     "doc_empty_guide_pending": "“{name}” has no features yet and is still under review. After approval, open the doc → Features → Generate from doc",
-    "doc_empty_guide_go": "Open this doc"
+    "doc_empty_guide_go": "Open this doc",
+    "voided_source": "Source doc voided"
   },
   "teams": {
     "team_company_or_business_unit_sub": "Team = company or business unit; sub-groups are managed under \"Sub-groups\" · people can belong to several teams · instant notifications go to each member's team group; members without a team can't be reached precisely",
@@ -3026,13 +3028,17 @@
       "PENDING_REVIEW": "In review",
       "APPROVED": "Approved",
       "REJECTED": "Rejected",
-      "LEGACY": "Legacy"
+      "LEGACY": "Legacy",
+      "VOIDED": "Voided"
     },
     "action": {
       "SUBMIT": "Submitted",
       "APPROVE": "Approved",
       "REJECT": "Rejected",
-      "REVOKE": "Withdrew"
+      "REVOKE": "Withdrew",
+      "VOID_SUBMIT": "Requested voiding",
+      "VOID_APPROVE": "Approved voiding",
+      "VOID_REJECT": "Rejected voiding"
     },
     "doc_type": {
       "MD": "Markdown",
@@ -3226,7 +3232,61 @@
     "open_function": "Open",
     "open_function_hint": "Open feature details (status, owner, comments)",
     "fn_located": "Feature located",
-    "fn_not_found": "This feature is not in this doc (it may have been deleted)"
+    "fn_not_found": "This feature is not in this doc (it may have been deleted)",
+    "status_deleted": "Deleted",
+    "show_voided": "Show voided",
+    "col_actions": "Actions",
+    "btn_delete": "Delete",
+    "btn_void": "Request void",
+    "btn_restore": "Restore",
+    "btn_void_approve": "Approve voiding",
+    "btn_void_approve_self": "Approve voiding (self)",
+    "btn_void_reject": "Reject",
+    "delete_title": "Delete document",
+    "delete_confirm_head": "Delete {no} \"{title}\"?",
+    "delete_confirm_keep": "Neither the document nor its extracted items are destroyed; the items become manually created.",
+    "delete_confirm_functions": "{n} item(s) under this document will be unlinked from it.",
+    "delete_confirm_restore": "The document leaves the list. Find it under the \"Deleted\" status filter; an admin can restore it.",
+    "done_delete": "Deleted",
+    "restore_confirm": "Restore {no}? It returns to its previous status and items unlinked on delete are linked back.",
+    "done_restore": "Restored",
+    "void_title": "Request to void document",
+    "void_tip": "Approved documents cannot be deleted. Voiding needs approval (admin / general manager / project lead). The document stays Approved until then.",
+    "void_reason": "Reason",
+    "void_reason_ph": "Why is it voided? e.g. the client cancelled this phase, replaced by RD-0005",
+    "void_err_reason": "The reason needs at least {n} characters",
+    "void_err_handle": "Choose how to handle the items",
+    "void_handle": "What happens to its items",
+    "void_handle_opt": {
+      "DETACH": "Keep items, unlink them",
+      "ARCHIVE": "Archive the items too"
+    },
+    "void_handle_desc": {
+      "DETACH": "Items stay on the board marked \"Source doc voided\"; the original doc number is still shown",
+      "ARCHIVE": "Items are set to Archived and hidden from the board by default (still in the archive)"
+    },
+    "void_impact_detach": "{n} item(s) under this document will be unlinked",
+    "void_impact_archive": "{n} item(s) under this document will be archived",
+    "void_impact_none": "This document has no items yet; voiding affects none",
+    "void_review_note": "After approval the document becomes Voided and read-only. If rejected it stays Approved and you can request again.",
+    "void_submit": "Submit request",
+    "void_submitted": "Void request submitted, waiting for approval",
+    "void_pending_short": "Void pending",
+    "void_pending_label": "Void request pending",
+    "void_pending_who": "requested by {name} at {time}",
+    "void_approve_prompt": "The document becomes Voided and read-only. Comment (optional):",
+    "void_reject_prompt": "The document stays Approved and the requester may ask again. Reason for rejecting:",
+    "done_void_approve": "Voided",
+    "done_void_reject": "Void request rejected",
+    "voided_label": "Voided",
+    "voided_by": "approved by {name}",
+    "voided_handle": {
+      "DETACH": "items unlinked",
+      "ARCHIVE": "items archived"
+    },
+    "voided_no_comment": "This document is voided and read-only; comments are closed.",
+    "voided_no_functions": "This document is voided and has no linked items.",
+    "voided_detached_tip": "These {n} item(s) were unlinked when the document was voided (they remain on the board). Listed read-only."
   },
   "delivery": {
     "title": "Delivery",
@@ -3392,7 +3452,8 @@
     "grouped": "grouped by doc",
     "approved_on": "approved {d}",
     "empty": "No @:{'term.reqdoc'} in this project yet. Click \"+ New @:{'term.reqdoc'}\" to upload one; once it is broken down into @:{'term.features'}, they show up here.",
-    "no_match": "No doc matches \"{k}\""
+    "no_match": "No doc matches \"{k}\"",
+    "show_voided": "Show voided"
   },
   "roadmapDocGroups": {
     "summary": "{n} @:{'term.features'} · {g} groups",

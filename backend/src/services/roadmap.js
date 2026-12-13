@@ -136,6 +136,7 @@ export function buildRoadmap({ tasks, edges, milestone = null, focusIds = null }
       requirementDocId: t.requirementDocId != null ? sid(t.requirementDocId) : null,
       docItemNo: t.docItemNo || null,
       sortOrder: t.sortOrder ?? 0,
+      fromVoidedDoc: !!t.fromVoidedDoc,   // 0.7.7 来源文档已作废(解除绑定), 规划卡片灰标
       assignee: t.assignee || null,
       subtaskStats: t.subtaskStats || { total: 0, done: 0 },
       durationDays: durationDays(t),

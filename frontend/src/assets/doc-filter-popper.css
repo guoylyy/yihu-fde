@@ -16,6 +16,7 @@
 .task-doc-popper .doc-badge--draft, .fde-doc-scope .doc-badge--draft { color: #6b665e; background: #f1efec; border-color: #dedad4; }
 .task-doc-popper .doc-badge--legacy, .fde-doc-scope .doc-badge--legacy { color: #8f8a82; background: #fafaf9; border-color: #e7e5e4; }
 .task-doc-popper .doc-badge--rejected, .fde-doc-scope .doc-badge--rejected { color: #b42318; background: #fdecea; border-color: #f5c2bc; }
+.task-doc-popper .doc-badge--voided, .fde-doc-scope .doc-badge--voided { color: #78716c; background: #f1efec; border-color: #d6d3d1; text-decoration: line-through; }
 .task-doc-popper .doc-opt.is-empty .doc-opt-name,
 .task-doc-popper .doc-opt.is-empty .doc-opt-count { color: #b5b0a8; }
 .task-doc-popper .doc-sum { font-size: 12px; color: #8f8a82; white-space: normal; }

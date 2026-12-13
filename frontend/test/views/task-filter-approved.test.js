@@ -78,7 +78,7 @@ describe('② 页面接线', () => {
   test('规划页: 左侧文档列表(项目内, 0.7.6 替代下拉) → roadmap?requirementDocId=, 0 条引导, 选中进 URL ?doc=', () => {
     const src = read('components/admin/roadmap/RoadmapView.vue')
     assert.match(src, /<RoadmapDocRail/)
-    assert.match(src, /loadDocFilters\(\{ projectId: props\.projectId \}\)/)
+    assert.match(src, /loadDocFilters\(\{ projectId: props\.projectId, includeVoided: showVoided\.value \}\)/)
     assert.match(src, /\{ requirementDocId: docId\.value \}/)
     assert.match(src, /data-test="rm-doc-empty-guide"/)
     assert.match(src, /emit\('doc-change', v \|\| ''\)/)
@@ -111,7 +111,7 @@ describe('③ 文案', () => {
     }
     const zh = load('zh-CN.json').tasks
     assert.equal(zh.doc_empty_guide, '「{name}」还没有拆解功能，去文档详情 → 功能清单 → 从文档生成功能')
-    assert.deepEqual(zh.doc_badge, { approved: '已批准', pending: '待审批', draft: '草稿', legacy: '历史', rejected: '已驳回' })
+    assert.deepEqual(zh.doc_badge, { approved: '已批准', pending: '待审批', draft: '草稿', legacy: '历史', rejected: '已驳回', voided: '已作废' })
     assert.equal(zh.filter_reqdoc_count, '{n} 条')
   })
 })

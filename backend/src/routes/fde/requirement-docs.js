@@ -10,7 +10,7 @@ import path from 'path'
 import { PDFParse } from 'pdf-parse'
 import { Prisma } from '@prisma/client'
 import prisma from '../../lib/prisma.js'
-import { internalAuth, requirePermission, buildScopeWhere, getRoleName } from '../../lib/auth.js'
+import { internalAuth, requirePermission, buildScopeWhere, getRoleName, hasPermission } from '../../lib/auth.js'
 import { buildScopedWhere } from '../../lib/scopedQuery.js'
 import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename } from '../../lib/storage.js'
 import { logInternalAction } from '../../lib/audit.js'
@@ -19,8 +19,10 @@ import {
   DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, parseFunctions,
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
   PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody,
-  selfApproveBasis, selfApproveSummary
+  selfApproveBasis, selfApproveSummary,
+  listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch
 } from '../../services/requirementDocs.js'
+import { logStatusChange } from '../../services/deliveryLog.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -34,6 +36,7 @@ function toBigInt(v) {
 }
 const uid = req => BigInt(req.user.userId ?? req.user.id)
 const isAdmin = req => req.user.role === 'ADMIN'
+const hasPerm = (req, p) => hasPermission(req.user, p)
 
 function wrap(name, fn) {
   return async (req, res) => {
@@ -57,10 +60,10 @@ async function scopedProject(user, projectIdRaw) {
   })
 }
 
-/** 按 id 取文档并校验其项目在当前用户数据范围内; 不存在或无权 → 404 */
-async function loadDoc(req, idRaw = req.params.id) {
+/** 按 id 取文档并校验其项目在当前用户数据范围内; 不存在或无权 → 404(0.7.7 withDeleted: 恢复时要能取到已软删的) */
+async function loadDoc(req, idRaw = req.params.id, { withDeleted = false } = {}) {
   const id = toBigInt(idRaw)
-  const doc = id ? await prisma.requirementDoc.findFirst({ where: { id, deletedAt: null } }) : null
+  const doc = id ? await prisma.requirementDoc.findFirst({ where: { id, ...(withDeleted ? {} : { deletedAt: null }) } }) : null
   if (!doc || !(await scopedProject(req.user, doc.projectId))) throw new DocError('NOT_FOUND', '需求文档不存在或无权访问')
   return doc
 }
@@ -79,14 +82,53 @@ async function userNames(ids) {
 }
 
 function docView(doc, names = new Map()) {
+  const nm = v => (v != null ? names.get(String(v)) || null : null)
   return {
     id: doc.id, projectId: doc.projectId, docNo: doc.docNo, version: doc.version, title: doc.title,
     docType: doc.docType, status: doc.status,
     originalName: doc.originalName, originalUrl: urlForKey(doc.originalFile),
-    submittedBy: doc.submittedBy, submittedByName: doc.submittedBy ? names.get(String(doc.submittedBy)) || null : null,
+    submittedBy: doc.submittedBy, submittedByName: nm(doc.submittedBy),
     submittedAt: doc.submittedAt,
-    createdBy: doc.createdBy, createdByName: names.get(String(doc.createdBy)) || null,
-    createdAt: doc.createdAt, updatedAt: doc.updatedAt
+    createdBy: doc.createdBy, createdByName: nm(doc.createdBy),
+    createdAt: doc.createdAt, updatedAt: doc.updatedAt,
+    // 0.7.7 软删 / 作废信息
+    deleted: !!doc.deletedAt, deletedAt: doc.deletedAt || null, deletedBy: doc.deletedBy ?? null, deletedByName: nm(doc.deletedBy),
+    voided: doc.status === 'VOIDED',
+    voidedAt: doc.voidedAt || null, voidedBy: doc.voidedBy ?? null, voidedByName: nm(doc.voidedBy),
+    voidReason: doc.voidReason ?? null, voidHandleFunctions: doc.voidHandleFunctions ?? null
+  }
+}
+
+/** 0.7.7 名字要查的人: 创建 / 提交 / 删除 / 作废 */
+const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy]
+
+function voidRequestView(v, names = new Map()) {
+  if (!v) return null
+  const nm = x => (x != null ? names.get(String(x)) || null : null)
+  return {
+    id: v.id, docId: v.docId, docVersion: v.docVersion, reason: v.reason, handleFunctions: v.handleFunctions, status: v.status,
+    requestedBy: v.requestedBy, requestedByName: nm(v.requestedBy), requestedAt: v.requestedAt,
+    decidedBy: v.decidedBy, decidedByName: nm(v.decidedBy), decidedAt: v.decidedAt, decideComment: v.decideComment,
+    selfApproved: v.selfApproved, affectedCount: Array.isArray(v.affected) ? v.affected.length : null
+  }
+}
+
+/**
+ * 0.7.7 当前用户对这份文档能做的移除 / 作废操作(前端据此给按钮; 后端各接口仍会再拦):
+ *   canDelete       草稿 / 已驳回, 且(创建人 / 提交人 / ADMIN / 项目负责人)
+ *   canRequestVoid  已批准、没有在途申请, 且有 milestone.manage
+ *   canDecideVoid   有在途申请, 且是 ADMIN / 总经理 / 本项目负责人(selfDecide = 申请人自己)
+ *   canRestore      已软删且 ADMIN
+ */
+function viewerDocActions(req, doc, { managerId, basis, pending }) {
+  const me = uid(req)
+  const okDeleter = canDeleteDoc(doc, { userId: me, role: req.user.role, managerId })
+  return {
+    canDelete: !doc.deletedAt && ['DRAFT', 'REJECTED'].includes(doc.status) && okDeleter,
+    canRequestVoid: !doc.deletedAt && doc.status === 'APPROVED' && !pending && hasPerm(req, 'milestone.manage'),
+    canDecideVoid: !!pending && doc.status === 'APPROVED' && basis.length > 0 && hasPerm(req, 'milestone.manage'),
+    selfDecideVoid: !!pending && basis.length > 0 && String(pending.requestedBy) === String(me),
+    canRestore: !!doc.deletedAt && isAdmin(req)
   }
 }
 
@@ -101,9 +143,9 @@ function functionView(t) {
   }
 }
 
-async function listFunctions(docId) {
+async function listFunctions(docId, { detached = false } = {}) {
   const rows = await prisma.task.findMany({
-    where: { requirementDocId: docId, deletedAt: null },
+    where: detached ? { detachedDocId: docId, requirementDocId: null, deletedAt: null } : { requirementDocId: docId, deletedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }]   // P2-a 拖拽顺序; 存量都是 0, 按 id 兜底
   })
   // 0.7.4 功能清单 → 功能详情双向导航: 每行带功能状态 taskStatus 与负责人姓名 assigneeName(一次查询, 负责人已离开项目也能显示)
@@ -197,13 +239,16 @@ async function ingestFile(file) {
 
 // ---------------- 列表 / 新建 ----------------
 
-/** GET /?projectId= 列表: 标题/版本/状态/功能数(含完成数 doneCount)/最近审批结论/更新时间 */
+/**
+ * GET /?projectId=&status=&includeVoided=&includeDeleted= 列表: 标题/版本/状态/功能数(含完成数 doneCount)/最近审批结论/更新时间
+ * 0.7.7 每行另带 删除 / 作废信息、在途作废申请 voidRequest、当前用户可做的操作 viewer{canDelete, canRequestVoid, canDecideVoid, canRestore}
+ */
 router.get('/', requirePermission('project.view'), wrap('list', async (req, res) => {
   if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
   const project = await scopedProject(req.user, req.query.projectId)
   if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
   const docs = await prisma.requirementDoc.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: { projectId: project.id, ...listFilterWhere(req.query) },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
   })
   const ids = docs.map(d => d.id)
@@ -211,23 +256,32 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
     ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null }, _count: { _all: true } }) : [],
     // P1-b1 列表要显示「完成数/功能数」
     ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null, status: { in: DONE_STATUSES } }, _count: { _all: true } }) : [],
-    ids.length ? prisma.docApproval.findMany({ where: { docId: { in: ids }, action: { in: ['APPROVE', 'REJECT'] } }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }] }) : []
+    ids.length ? prisma.docApproval.findMany({ where: { docId: { in: ids }, action: { in: ['APPROVE', 'REJECT', 'VOID_APPROVE'] } }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }] }) : []
   ])
+  const [pendings, mgr] = await Promise.all([
+    ids.length ? prisma.docVoidRequest.findMany({ where: { docId: { in: ids }, status: 'PENDING' } }) : [],
+    prisma.project.findUnique({ where: { id: project.id }, select: { managerId: true } })
+  ])
+  const pendingMap = new Map(pendings.map(v => [String(v.docId), v]))
+  const basis = selfApproveBasis({ role: req.user.role, roleName: getRoleName(req.user.role), userId: uid(req), managerId: mgr?.managerId })
   const countMap = new Map(counts.map(c => [String(c.requirementDocId), c._count._all]))
   const doneMap = new Map(doneCounts.map(c => [String(c.requirementDocId), c._count._all]))
   const lastDecision = new Map()
   for (const a of decisions) if (!lastDecision.has(String(a.docId))) lastDecision.set(String(a.docId), a)
-  const names = await userNames(docs.flatMap(d => [d.createdBy, d.submittedBy]))
+  const names = await userNames([...docs.flatMap(docPeople), ...pendings.map(v => v.requestedBy)])
   res.json({
     code: 0,
     data: {
       list: docs.map(d => {
         const a = lastDecision.get(String(d.id))
+        const pending = pendingMap.get(String(d.id)) || null
         return {
           ...docView(d, names),
           functionCount: countMap.get(String(d.id)) || 0,
           doneCount: doneMap.get(String(d.id)) || 0,
-          lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion, selfApproved: a.selfApproved } : null
+          lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion, selfApproved: a.selfApproved } : null,
+          voidRequest: voidRequestView(pending, names),
+          viewer: viewerDocActions(req, d, { managerId: mgr?.managerId, basis, pending })
         }
       }),
       total: docs.length
@@ -366,14 +420,19 @@ async function projectTeam(projectId) {
 /** GET /:id 详情: contentMd、原件下载地址、功能清单、评论数、审批轨迹 */
 router.get('/:id', requirePermission('project.view'), wrap('detail', async (req, res) => {
   const doc = await loadDoc(req)
-  const [functions, commentCount, openCommentCount, approvals, selfBasis] = await Promise.all([
+  const [functions, commentCount, openCommentCount, approvals, selfBasis, voidRequests, project] = await Promise.all([
     listFunctions(doc.id),
     prisma.docComment.count({ where: { docId: doc.id } }),
     prisma.docComment.count({ where: { docId: doc.id, resolvedAt: null } }),
     prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] }),
-    viewerSelfApproveBasis(req, doc)
+    viewerSelfApproveBasis(req, doc),
+    prisma.docVoidRequest.findMany({ where: { docId: doc.id }, orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }] }),
+    prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
   ])
-  const names = await userNames([doc.createdBy, doc.submittedBy])
+  // 0.7.7 DETACH 作废后功能已解除绑定, 详情仍要能列出「当时挂在这份文档下」的功能(只读)
+  const detachedFunctions = doc.status === 'VOIDED' && doc.voidHandleFunctions === 'DETACH' ? await listFunctions(doc.id, { detached: true }) : []
+  const pending = voidRequests.find(v => v.status === 'PENDING') || null
+  const names = await userNames([...docPeople(doc), ...voidRequests.flatMap(v => [v.requestedBy, v.decidedBy])])
   res.json({
     code: 0,
     data: {
@@ -383,7 +442,12 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
       commentCount, openCommentCount,
       approvals: approvals.map(a => ({ id: a.id, docVersion: a.docVersion, action: a.action, operatorId: a.operatorId, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, selfApproved: a.selfApproved })),
       // 0.7.3 当前用户能否批准自己提交的文档(前端据此显示「批准（自批）」); basis 见 selfApproveBasis
-      viewerSelfApprove: { allowed: selfBasis.length > 0, basis: selfBasis }
+      viewerSelfApprove: { allowed: selfBasis.length > 0, basis: selfBasis },
+      // 0.7.7 在途作废申请(没有为 null) + 全部作废申请历史 + 当前用户可做的移除 / 作废操作
+      voidRequest: voidRequestView(pending, names),
+      voidRequests: voidRequests.map(v => voidRequestView(v, names)),
+      detachedFunctions,
+      viewer: viewerDocActions(req, doc, { managerId: project?.managerId, basis: selfBasis, pending })
     }
   })
 }))
@@ -392,6 +456,7 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
 router.put('/:id', requirePermission('task.edit'), wrap('update', async (req, res) => {
   const doc = await loadDoc(req)
   if (String(doc.createdBy) !== String(uid(req)) && !isAdmin(req)) throw new DocError('FORBIDDEN', '只有文档创建人或管理员能修改内容')
+  assertNotVoided(doc, '修改内容')
   if (!EDITABLE_STATUSES.includes(doc.status)) {
     // TODO(P1-b 新版本流程): APPROVED 改内容 → 版本 +1 回到 PENDING_REVIEW, 本轮不做, 先 409 提示
     const hint = doc.status === 'APPROVED' ? '已批准的文档不能直接改, 需走新版本(版本 +1 后重新评审, 即将上线)' : `当前状态 ${doc.status} 不能改内容(仅草稿 / 已驳回可改)`
@@ -511,6 +576,193 @@ router.post('/:id/revoke', requirePermission('task.create'), wrap('revoke', asyn
   })
 }))
 
+// ---------------- 0.7.7 移除(草稿 / 已驳回, 不审批) ----------------
+
+async function operatorName(req) {
+  const me = await prisma.user.findUnique({ where: { id: uid(req) }, select: { name: true, username: true } })
+  return (me?.name || me?.username || '').slice(0, 100)
+}
+
+/**
+ * DELETE /:id 草稿 / 已驳回直接软删(deleted_at + deleted_by), 不审批。
+ *   权限: 创建人 / 提交人本人 / ADMIN / 本项目负责人, 其他人 403
+ *   审批中 → 409 DELETE_NOT_ALLOWED(next=REVOKE, 先撤回); 已批准 → 409(next=VOID, 走作废申请)
+ *   文档下已拆解的功能不删: 解除绑定转为手工创建(requirementDocId=null, detachedDocId=本文档, 恢复时挂回)
+ */
+router.delete('/:id', requirePermission('task.create'), wrap('delete', async (req, res) => {
+  const doc = await loadDoc(req)
+  const project = await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+  if (!canDeleteDoc(doc, { userId: uid(req), role: req.user.role, managerId: project?.managerId })) {
+    throw new DocError('FORBIDDEN', '只有提交人本人、管理员或项目负责人能删除这份文档')
+  }
+  assertDeletable(doc.status)
+  const now = new Date()
+  const detached = await prisma.$transaction(async tx => {
+    // CAS: 读后被提交 / 批准了就不删
+    const r = await tx.requirementDoc.updateMany({ where: { id: doc.id, status: doc.status, deletedAt: null }, data: { deletedAt: now, deletedBy: uid(req) } })
+    if (!r.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新', { status: doc.status })
+    const tasks = await tx.task.findMany({ where: { requirementDocId: doc.id, deletedAt: null }, select: { id: true } })
+    if (tasks.length) {
+      await tx.task.updateMany({ where: { id: { in: tasks.map(t => t.id) } }, data: { requirementDocId: null, detachedDocId: doc.id, fromVoidedDoc: false } })
+    }
+    return tasks.map(t => String(t.id))
+  })
+  await logInternalAction(req, 'REQDOC_DELETE', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { docNo: doc.docNo, title: doc.title, status: doc.status, version: doc.version, detachedTaskIds: detached }
+  })
+  res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, deleted: true, deletedAt: now, detachedCount: detached.length } })
+}))
+
+/** POST /:id/restore 恢复软删(仅 ADMIN): 状态不变, 删除时解除绑定、之后没被挂到别处的功能重新挂回 */
+router.post('/:id/restore', requirePermission('project.view'), wrap('restore', async (req, res) => {
+  if (!isAdmin(req)) throw new DocError('FORBIDDEN', '只有管理员能恢复已删除的需求文档')
+  const doc = await loadDoc(req, req.params.id, { withDeleted: true })
+  if (!doc.deletedAt) throw new DocError('STATE_INVALID', '文档没有被删除, 不需要恢复', { status: doc.status })
+  const rebound = await prisma.$transaction(async tx => {
+    const r = await tx.requirementDoc.updateMany({ where: { id: doc.id, deletedAt: { not: null } }, data: { deletedAt: null, deletedBy: null } })
+    if (!r.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新')
+    const back = await tx.task.updateMany({
+      where: { detachedDocId: doc.id, requirementDocId: null, fromVoidedDoc: false, deletedAt: null },
+      data: { requirementDocId: doc.id, detachedDocId: null }
+    })
+    return back.count
+  })
+  await logInternalAction(req, 'REQDOC_RESTORE', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { docNo: doc.docNo, status: doc.status, deletedAt: doc.deletedAt, deletedBy: doc.deletedBy ? String(doc.deletedBy) : null, reboundCount: rebound }
+  })
+  res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, status: doc.status, deleted: false, reboundCount: rebound } })
+}))
+
+// ---------------- 0.7.7 作废(已批准, 必须审批) ----------------
+
+const voidApproval = (tx, { doc, action, req, name, now, comment, selfApproved = false }) => tx.docApproval.create({
+  data: { docId: doc.id, docVersion: doc.version, action, operatorId: uid(req), operatorName: name, decidedAt: now, comment, selfApproved }
+})
+
+/**
+ * POST /:id/void-requests {reason(≥5 字), handleFunctions: DETACH|ARCHIVE} 申请作废已批准的文档
+ *   权限: milestone.manage(工程师 403); 文档须 APPROVED; 已有在途申请 → 409 VOID_PENDING
+ *   写 doc_void_request(PENDING) + doc_approval(VOID_SUBMIT, comment=原因); 文档状态不变, 等审批
+ */
+router.post('/:id/void-requests', requirePermission('milestone.manage'), wrap('void-submit', async (req, res) => {
+  const doc = await loadDoc(req)
+  if (doc.status !== 'APPROVED') {
+    const hint = ['DRAFT', 'REJECTED'].includes(doc.status) ? '草稿 / 已驳回的文档直接删除即可, 不需要作废' : `当前状态 ${doc.status} 不能申请作废(仅已批准的文档)`
+    throw new DocError('STATE_INVALID', hint, { status: doc.status })
+  }
+  const { reason, handleFunctions } = parseVoidRequestBody(req.body)
+  const existing = await prisma.docVoidRequest.findFirst({ where: { docId: doc.id, status: 'PENDING' } })
+  if (existing) throw new DocError('VOID_PENDING', '这份文档已有作废申请在审批中, 请等审批结果', { voidRequestId: existing.id })
+  const name = await operatorName(req)
+  const now = new Date()
+  const affectedCount = await prisma.task.count({ where: { requirementDocId: doc.id, deletedAt: null } })
+  let vr
+  try {
+    vr = await prisma.$transaction(async tx => {
+      const v = await tx.docVoidRequest.create({
+        data: { docId: doc.id, docVersion: doc.version, reason, handleFunctions, status: 'PENDING', pendingSlot: 'PENDING', requestedBy: uid(req), requestedAt: now }
+      })
+      // 申请期间文档仍须是已批准(并发下被别的流程改了就不提)
+      const still = await tx.requirementDoc.count({ where: { id: doc.id, status: 'APPROVED', deletedAt: null } })
+      if (!still) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新')
+      await voidApproval(tx, { doc, action: 'VOID_SUBMIT', req, name, now, comment: reason })
+      return v
+    })
+  } catch (e) {
+    if (e.code === 'P2002') throw new DocError('VOID_PENDING', '这份文档已有作废申请在审批中, 请等审批结果')
+    throw e
+  }
+  await logInternalAction(req, 'REQDOC_VOID_SUBMIT', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { voidRequestId: String(vr.id), version: doc.version, reason, handleFunctions, affectedCount }
+  })
+  const names = await userNames([vr.requestedBy])
+  res.json({ code: 0, data: { ...voidRequestView(vr, names), affectedCount } })
+}))
+
+/** 取在途作废申请 + 审批人校验(ADMIN / 总经理 / 本项目负责人); 返回 {doc, vr, basis, selfApproved} */
+async function loadPendingVoid(req) {
+  const doc = await loadDoc(req)
+  const rid = toBigInt(req.params.rid)
+  const vr = rid ? await prisma.docVoidRequest.findFirst({ where: { id: rid, docId: doc.id } }) : null
+  if (!vr) throw new DocError('NOT_FOUND', '作废申请不存在')
+  if (vr.status !== 'PENDING') throw new DocError('STATE_INVALID', `这条作废申请已${vr.status === 'APPROVED' ? '批准' : '驳回'}, 不能重复审批`, { status: vr.status })
+  const basis = await viewerSelfApproveBasis(req, doc)
+  if (!basis.length) throw new DocError('FORBIDDEN', '作废审批只能由管理员、总经理或本项目负责人处理')
+  return { doc, vr, basis, selfApproved: String(vr.requestedBy) === String(uid(req)) }
+}
+
+/**
+ * POST /:id/void-requests/:rid/approve {comment?}
+ *   通过: 文档 → VOIDED(voided_at / voided_by / void_reason / void_handle_functions 入库), 按申请处理功能:
+ *     DETACH  功能保留, 解除绑定(requirementDocId=null, detachedDocId=本文档, fromVoidedDoc=true)
+ *     ARCHIVE 功能一并归档(status=ARCHIVED, archivedAt=now; 看板默认不显示)
+ *   申请人自己批(在审批人之列)→ selfApproved=true(沿用 0.7.3 自批口径)
+ */
+router.post('/:id/void-requests/:rid/approve', requirePermission('milestone.manage'), wrap('void-approve', async (req, res) => {
+  const { doc, vr, basis, selfApproved } = await loadPendingVoid(req)
+  if (doc.status !== 'APPROVED') throw new DocError('STATE_INVALID', `文档当前状态 ${doc.status}, 不能作废`, { status: doc.status })
+  const comment = optComment(req.body)
+  const name = await operatorName(req)
+  const now = new Date()
+  const affected = await prisma.$transaction(async tx => {
+    const okVr = await tx.docVoidRequest.updateMany({ where: { id: vr.id, status: 'PENDING' }, data: { status: 'APPROVED', pendingSlot: null, decidedBy: uid(req), decidedAt: now, decideComment: comment, selfApproved } })
+    if (!okVr.count) throw new DocError('STATE_INVALID', '这条作废申请已被他人处理, 请刷新')
+    const okDoc = await tx.requirementDoc.updateMany({
+      where: { id: doc.id, status: 'APPROVED', deletedAt: null },
+      data: { status: 'VOIDED', voidedAt: now, voidedBy: uid(req), voidReason: vr.reason, voidHandleFunctions: vr.handleFunctions }
+    })
+    if (!okDoc.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新')
+    const tasks = await tx.task.findMany({ where: { requirementDocId: doc.id, deletedAt: null }, select: { id: true, status: true, archivedAt: true } })
+    const done = []
+    for (const t of tasks) {
+      const patch = voidTaskPatch(vr.handleFunctions, t, doc.id, now)
+      if (!patch) continue
+      await tx.task.update({ where: { id: t.id }, data: patch })
+      if (patch.status && patch.status !== t.status) {
+        await logStatusChange(tx, { taskId: t.id, from: t.status, to: patch.status, operatorId: uid(req), note: `需求文档 ${doc.docNo || ''} 作废, 功能一并归档`, at: now })
+      }
+      done.push({ id: String(t.id), from: t.status })
+    }
+    await tx.docVoidRequest.update({ where: { id: vr.id }, data: { affected: done } })
+    await voidApproval(tx, { doc, action: 'VOID_APPROVE', req, name, now, comment, selfApproved })
+    return done
+  })
+  await logInternalAction(req, 'REQDOC_VOID_APPROVE', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: {
+      voidRequestId: String(vr.id), from: 'APPROVED', to: 'VOIDED', version: doc.version, handleFunctions: vr.handleFunctions,
+      affected, ...(comment ? { comment } : {}),
+      ...(selfApproved ? { selfApproved: true, selfApproveBasis: basis, summary: selfApproveSummary(basis) } : {})
+    }
+  })
+  res.json({
+    code: 0,
+    data: { id: doc.id, docNo: doc.docNo, status: 'VOIDED', voidedAt: now, handleFunctions: vr.handleFunctions, affectedCount: affected.length, selfApproved, voidRequestId: vr.id }
+  })
+}))
+
+/** POST /:id/void-requests/:rid/reject {comment(必填)} 驳回: 文档保持已批准, 写 VOID_REJECT 轨迹; 申请人可再提 */
+router.post('/:id/void-requests/:rid/reject', requirePermission('milestone.manage'), wrap('void-reject', async (req, res) => {
+  const { doc, vr, selfApproved } = await loadPendingVoid(req)
+  const comment = optComment(req.body)
+  if (!comment) throw new DocError('COMMENT_REQUIRED', '驳回作废必须填写意见(comment)')
+  const name = await operatorName(req)
+  const now = new Date()
+  await prisma.$transaction(async tx => {
+    const ok = await tx.docVoidRequest.updateMany({ where: { id: vr.id, status: 'PENDING' }, data: { status: 'REJECTED', pendingSlot: null, decidedBy: uid(req), decidedAt: now, decideComment: comment, selfApproved } })
+    if (!ok.count) throw new DocError('STATE_INVALID', '这条作废申请已被他人处理, 请刷新')
+    await voidApproval(tx, { doc, action: 'VOID_REJECT', req, name, now, comment, selfApproved })
+  })
+  await logInternalAction(req, 'REQDOC_VOID_REJECT', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { voidRequestId: String(vr.id), version: doc.version, comment }
+  })
+  res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, status: doc.status, voidRequestId: vr.id, voidRequestStatus: 'REJECTED' } })
+}))
+
 // ---------------- 功能拆解 ----------------
 
 /**
@@ -518,7 +770,13 @@ router.post('/:id/revoke', requirePermission('task.create'), wrap('revoke', asyn
  * 0.7.5 例外: 已批准但还没有任何功能(批准后未拆解)的文档, 允许首次拆解 —— 只是把批准的范围落成功能, 不改文档;
  *   一旦有了功能就恢复只读(重新解析 / 改功能仍走新版本)
  */
+/** 0.7.7 已作废的文档只读: 不能再评论 / 标注 / 拆解 / 排计划 */
+function assertNotVoided(doc, what = '修改') {
+  if (doc.status === 'VOIDED') throw new DocError('DOC_VOIDED', `文档已作废, 只读, 不能${what}`, { status: doc.status })
+}
+
 async function assertFunctionsEditable(doc) {
+  assertNotVoided(doc, '重新解析 / 确认入库')
   if (doc.status === 'LEGACY') throw new DocError('STATE_INVALID', '历史需求文档(LEGACY)的功能走迁移, 不从表格确认', { status: doc.status })
   if (doc.status === 'APPROVED' && await prisma.task.count({ where: { requirementDocId: doc.id, deletedAt: null } }) === 0) return
   if (!EDITABLE_STATUSES.includes(doc.status)) {
@@ -625,6 +883,7 @@ router.get('/:id/functions', requirePermission('project.view'), wrap('functions'
 
 /** 排序 / 计划只在 DRAFT / REJECTED / APPROVED 下可改: LEGACY 只读, 评审中冻结 → 409 */
 function assertPlanEditable(doc, what) {
+  assertNotVoided(doc, what)
   if (PLAN_EDITABLE_STATUSES.includes(doc.status)) return
   const hint = doc.status === 'LEGACY'
     ? `历史需求文档(LEGACY)只读, 不能${what}`
@@ -706,6 +965,7 @@ router.get('/:id/mentionable', requirePermission('project.view'), wrap('mentiona
  */
 router.post('/:id/comments', requirePermission('project.view'), wrap('comment', async (req, res) => {
   const doc = await loadDoc(req)
+  assertNotVoided(doc, '评论')
   const b = req.body || {}
   const body = typeof b.body === 'string' ? b.body.trim() : ''
   if (!body) throw new DocError('VALIDATION', '评论内容(body)不能为空')
@@ -761,6 +1021,7 @@ router.get('/:id/comments', requirePermission('project.view'), wrap('comments', 
  */
 router.post('/:id/annotations', requirePermission('project.view'), wrap('annotate', async (req, res) => {
   const doc = await loadDoc(req)
+  assertNotVoided(doc, '标注')
   if (!doc.contentMd || !doc.contentMd.trim()) throw new DocError('VALIDATION', '这份文档没有可标注的正文')
   const b = parseAnnotationBody(req.body)
   const a = await prisma.docAnnotation.create({

@@ -1,5 +1,5 @@
 <template>
-  <div class="rdd-page" data-test="rdd-page">
+  <div class="rdd-page" :class="{ 'is-voided': doc?.voided }" data-test="rdd-page">
     <div class="rdd-crumb">
       <router-link :to="backTo" class="rdd-back"><el-icon><ArrowLeft /></el-icon>{{ $t('reqdoc.back_list') }}</router-link>
       <span v-if="project" class="rdd-proj">{{ project.code }} {{ project.name }}</span>
@@ -11,6 +11,28 @@
     </el-result>
 
     <template v-else-if="doc">
+      <!-- 0.7.7 已作废: 顶部红条「已作废 · 原因 · 时间 · 操作人」, 文档只读 -->
+      <div v-if="doc.voided" class="rdd-void-bar" role="status" data-test="rdd-voided-bar">
+        <b class="rdd-void-label">{{ $t('reqdoc.voided_label') }}</b>
+        <span class="rdd-void-reason" data-test="rdd-voided-reason">{{ doc.voidReason }}</span>
+        <span class="rdd-void-meta">{{ fmtTime(doc.voidedAt) }} · {{ $t('reqdoc.voided_by', { name: doc.voidedByName || '—' }) }}</span>
+        <span class="rdd-void-meta">{{ $t(`reqdoc.voided_handle.${doc.voidHandleFunctions || 'DETACH'}`) }}</span>
+      </div>
+      <!-- 0.7.7 作废审批中: 黄条(申请人 / 时间 / 原因 / 功能处理) + 审批人可批 / 驳 -->
+      <div v-else-if="doc.voidRequest" class="rdd-voidreq-bar" role="status" data-test="rdd-void-pending-bar">
+        <div class="rdd-voidreq-text">
+          <b>{{ $t('reqdoc.void_pending_label') }}</b>
+          <span>{{ $t('reqdoc.void_pending_who', { name: doc.voidRequest.requestedByName || '—', time: fmtTime(doc.voidRequest.requestedAt) }) }}</span>
+          <span>{{ $t(`reqdoc.void_handle_opt.${doc.voidRequest.handleFunctions}`) }}</span>
+          <div class="rdd-voidreq-reason" data-test="rdd-void-pending-reason">「{{ doc.voidRequest.reason }}」</div>
+        </div>
+        <div v-if="doc.viewer?.canDecideVoid" class="rdd-voidreq-acts">
+          <el-button type="danger" size="small" :loading="busy === 'void-approve'" data-test="rdd-void-approve" @click="doApproveVoid">
+            {{ doc.viewer.selfDecideVoid ? $t('reqdoc.btn_void_approve_self') : $t('reqdoc.btn_void_approve') }}
+          </el-button>
+          <el-button size="small" :loading="busy === 'void-reject'" data-test="rdd-void-reject" @click="doRejectVoid">{{ $t('reqdoc.btn_void_reject') }}</el-button>
+        </div>
+      </div>
       <!-- 头部: 标题 / 状态 / 版本 / 人 + 按钮 -->
       <header class="rdd-head" data-test="rdd-head">
         <div class="rdd-head-main">
@@ -47,6 +69,9 @@
             <el-button :icon="Download">{{ $t('reqdoc.btn_download') }}</el-button>
           </a>
           <el-button :icon="Share" data-test="rdd-export" :loading="busy === 'export'" @click="doExport">{{ $t('reqdoc.btn_export') }}</el-button>
+          <!-- 0.7.7 移除 / 作废 -->
+          <el-button v-if="doc.viewer?.canDelete" type="danger" plain :icon="Delete" data-test="rdd-delete" :loading="busy === 'delete'" @click="doDelete">{{ $t('reqdoc.btn_delete') }}</el-button>
+          <el-button v-if="doc.viewer?.canRequestVoid" type="danger" plain data-test="rdd-void" @click="voidOpen = true">{{ $t('reqdoc.btn_void') }}</el-button>
         </div>
       </header>
 
@@ -72,7 +97,7 @@
               <el-checkbox v-if="annStats.resolved" v-model="showResolvedAnn" size="small" class="rdd-ann-toggle" data-test="rdd-ann-show-resolved">{{ $t('reqdoc.ann_show_resolved') }}</el-checkbox>
             </div>
             <div v-if="contentHtml" ref="bodyRef" class="rd-md rdd-md" data-test="rdd-md" @mouseup="onBodyMouseUp" @click="onBodyClick" v-html="contentHtml"></div>
-            <div v-if="contentHtml" class="rdd-sel-tip">{{ $t(isMobile ? 'reqdoc.select_tip_mobile' : 'reqdoc.select_tip') }}</div>
+            <div v-if="contentHtml" v-show="!doc.voided" class="rdd-sel-tip">{{ $t(isMobile ? 'reqdoc.select_tip_mobile' : 'reqdoc.select_tip') }}</div>
             <el-empty v-else :description="$t('reqdoc.no_content')" :image-size="80" />
           </template>
         </section>
@@ -143,6 +168,7 @@
                 v-if="!drafts && doc.functionCount" :percentage="fnStats.rate" :stroke-width="4" :show-text="false"
                 :color="fnStats.rate === 100 ? '#2e7d4f' : '#d2521e'" class="rdd-fn-progress"
               />
+              <div v-if="showingDetached" class="rdd-detached-tip" data-test="rdd-detached-tip">{{ $t('reqdoc.voided_detached_tip', { n: fnRows.length }) }}</div>
               <div v-if="arranging && fnRows.length > 1" class="rdd-arrange-tip">{{ $t('reqdoc.arrange_tip') }}</div>
               <!-- 拖拽: 手柄 draggable, 行上的 dragover / drop 冒泡到这层统一处理(el-table 的 tr 不能直接挂事件) -->
               <div
@@ -150,7 +176,7 @@
                 @dragover="onDragOver" @drop="onDrop" @dragleave="onDragLeave"
               >
               <el-table
-                :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
+                :key="fnTableKey" :data="fnRows" size="small" class="rdd-fn-table" data-test="rdd-fn-table"
                 :row-key="r => r._key" :row-class-name="fnRowClass"
               >
                 <el-table-column v-if="arranging" :label="''" width="30" class-name="rdd-fn-order-col">
@@ -178,7 +204,7 @@
                     >{{ row.name }}</button>
                     <span v-else class="rdd-fn-name">{{ row.name }}</span>
                     <el-button
-                      v-if="!drafts" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
+                      v-if="!drafts && !doc.voided" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
                       @click="openFunctionComposer(row, $event)"
                     ><el-icon><ChatDotRound /></el-icon></el-button>
                     <!-- 0.7.4 双向导航: 清单这一行 → 功能详情; 0.7.6 改成弹窗(之前跳到功能页) -->
@@ -234,7 +260,7 @@
               <div v-if="drafts && drafts.length && acts.extract" class="rdd-add-row">
                 <el-button link type="primary" size="small" data-test="rdd-add-manual-more" @click="addManual">+ {{ $t('reqdoc.extract_add_manual') }}</el-button>
               </div>
-              <div v-if="!fnRows.length && !drafts" class="rdd-empty-tab">{{ $t('reqdoc.no_functions') }}</div>
+              <div v-if="!fnRows.length && !drafts" class="rdd-empty-tab">{{ $t(doc.voided ? 'reqdoc.voided_no_functions' : 'reqdoc.no_functions') }}</div>
               <div class="rdd-sr" aria-live="polite">{{ liveMsg }}</div>
             </el-tab-pane>
 
@@ -270,7 +296,8 @@
                 </div>
                 <div v-if="!comments.length" class="rdd-empty-tab">{{ $t('reqdoc.no_comments_hint') }}</div>
               </div>
-              <div class="rdd-comment-new">
+              <div v-if="doc.voided" class="rdd-empty-tab" data-test="rdd-comment-voided">{{ $t('reqdoc.voided_no_comment') }}</div>
+              <div v-else class="rdd-comment-new">
                 <div class="rdd-comment-new-label">{{ $t('reqdoc.comment_doc_level') }}</div>
                 <ReqDocCommentBox ref="docBoxRef" :team="team" :busy="busy === 'comment'" @submit="sendComment" />
               </div>
@@ -297,6 +324,7 @@
       </div>
 
       <ReqDocEditorDialog v-model="editOpen" :doc="doc" @saved="onSaved" />
+      <VoidRequestDialog v-model="voidOpen" :doc="doc" :function-count="doc.functionCount || 0" @submitted="reload" />
       <!-- 0.7.6 功能详情弹窗(与项目规划 / 看板同一个组件); 弹窗里改了状态等 → 静默刷新清单 -->
       <TaskDetailDialog v-model="fnDialog.open" :task-id="fnDialog.id" @changed="onFunctionChanged" />
 
@@ -371,7 +399,7 @@
 // P2-a 功能清单: 拖拽手柄(原生 HTML5 drag) / 手柄聚焦后 ↑↓ 键 / 触屏 ↑↓ 按钮 调顺序, 先改本地再存, 存失败回滚到上次存好的顺序;
 // 每行「计划」= 本周 / 下周 / 本月 或 指定日期(二选一); 草稿 / 已驳回 / 已批准可改, 评审中与 LEGACY 只读
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location } from '@element-plus/icons-vue'
 import { $t } from '@/i18n'
@@ -382,6 +410,8 @@ import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { useResponsive } from '@/composables/useResponsive.js'
 import ReqDocEditorDialog from './ReqDocEditorDialog.vue'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'   // 0.7.6 清单里点功能就地弹详情
+import VoidRequestDialog from './VoidRequestDialog.vue'
+import { confirmDeleteDoc } from './reqDocRemove.js'
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'
@@ -393,6 +423,8 @@ import {
 } from './reqDocUtils.js'
 
 const route = useRoute()
+const router = useRouter()
+const voidOpen = ref(false)
 const { width } = useResponsive()
 const me = (() => { try { return JSON.parse(localStorage.getItem('fde_internal_user') || 'null') } catch { return null } })()
 
@@ -431,9 +463,14 @@ const fnStats = computed(() => functionStats(doc.value?.functions || []))
 const arranging = computed(() => !drafts.value && !!acts.value.arrange)
 const backTo = computed(() => ({ path: '/admin/requirement-docs', query: doc.value ? { projectId: String(doc.value.projectId) } : {} }))
 
+// 0.7.7 作废(DETACH)后功能已解除绑定: 清单改列「当时挂在这份文档下」的功能(只读)
+// 列集合变了(排序列 / 草稿删除列 / 计划列 进出)就重建表格: el-table 原地增删 v-if 列时单元格会错位留空
+// (0.7.7 实测: 已批准 → 批准作废后, 编号列整列空白)
+const fnTableKey = computed(() => `${arranging.value ? 'arr' : 'ro'}-${drafts.value ? 'draft' : 'fn'}`)
+const showingDetached = computed(() => !drafts.value && !!doc.value?.voided && !(doc.value?.functions || []).length && (doc.value?.detachedFunctions || []).length > 0)
 const fnRows = computed(() => (drafts.value
   ? drafts.value.map((d, i) => ({ ...d, _key: `d${i}-${d.line}` }))
-  : (doc.value?.functions || []).map(f => ({ ...f, _key: `f${f.id}` }))))
+  : (showingDetached.value ? doc.value.detachedFunctions : (doc.value?.functions || [])).map(f => ({ ...f, _key: `f${f.id}` }))))
 
 const PRIORITY_KEYS = { URGENT: 'common.urgent', HIGH: 'common.high', MEDIUM: 'common.medium', LOW: 'common.low' }
 const priorityLabel = p => (PRIORITY_KEYS[p] ? $t(PRIORITY_KEYS[p]) : p || '—')
@@ -577,6 +614,48 @@ async function doReject() {
     comment = r.value
   } catch { return }
   run('reject', () => fde.requirementDocs.reject(doc.value.id, comment.trim()), 'reqdoc.done_reject')
+}
+// ---------------- 0.7.7 删除 / 作废审批 ----------------
+async function doDelete() {
+  if (!(await confirmDeleteDoc(doc.value))) return
+  busy.value = 'delete'
+  try {
+    await fde.requirementDocs.remove(doc.value.id)
+    ElMessage.success($t('reqdoc.done_delete'))
+    router.push(backTo.value)
+  } catch (e) {
+    ElMessage.error(e.message || String(e))
+  } finally {
+    busy.value = ''
+  }
+}
+async function doApproveVoid() {
+  const vr = doc.value?.voidRequest
+  if (!vr) return
+  let comment = ''
+  try {
+    const self = !!doc.value.viewer?.selfDecideVoid
+    const btn = $t(self ? 'reqdoc.btn_void_approve_self' : 'reqdoc.btn_void_approve')
+    const impact = $t(vr.handleFunctions === 'ARCHIVE' ? 'reqdoc.void_impact_archive' : 'reqdoc.void_impact_detach', { n: doc.value.functionCount || 0 })
+    const r = await ElMessageBox.prompt(`${impact} ${$t('reqdoc.void_approve_prompt')}`, btn, {
+      inputType: 'textarea', confirmButtonText: btn, confirmButtonClass: 'el-button--danger'
+    })
+    comment = r.value || ''
+  } catch { return }
+  run('void-approve', () => fde.requirementDocs.approveVoid(doc.value.id, vr.id, comment.trim()), 'reqdoc.done_void_approve')
+}
+async function doRejectVoid() {
+  const vr = doc.value?.voidRequest
+  if (!vr) return
+  let comment = ''
+  try {
+    const r = await ElMessageBox.prompt($t('reqdoc.void_reject_prompt'), $t('reqdoc.btn_void_reject'), {
+      inputType: 'textarea', confirmButtonText: $t('reqdoc.btn_void_reject'),
+      inputValidator: v => (String(v || '').trim() ? true : $t('reqdoc.reject_required'))
+    })
+    comment = r.value
+  } catch { return }
+  run('void-reject', () => fde.requirementDocs.rejectVoid(doc.value.id, vr.id, comment.trim()), 'reqdoc.done_void_reject')
 }
 async function doRevoke() {
   try { await ElMessageBox.confirm($t('reqdoc.revoke_confirm'), $t('reqdoc.btn_revoke'), { type: 'warning' }) } catch { return }
@@ -853,6 +932,7 @@ function readSelection() {
 }
 function updateSelBtn() {
   if (composer.value) return
+  if (doc.value?.voided) { selBtn.value = null; return }   // 0.7.7 已作废只读: 不能评论 / 标注
   pendingSel = readSelection()
   if (!pendingSel) { selBtn.value = null; return }
   const r = pendingSel.rect
@@ -890,7 +970,7 @@ function onBodyClick(e) {
   const mk = e.target?.closest?.('mark.rdd-hl')
   if (mk && window.getSelection?.()?.isCollapsed !== false) { openAnnPop(mk); return }
   const btn = e.target?.closest?.('.rdd-h-cmt')
-  if (!btn) return
+  if (!btn || doc.value?.voided) return
   e.preventDefault()
   const h = btn.parentElement
   openComposer({ anchorType: 'SECTION', anchorRef: squash(h.textContent).slice(0, 255), anchorQuote: '' }, btn.getBoundingClientRect())
@@ -1124,6 +1204,18 @@ onBeforeUnmount(() => {
 .rdd-self-hint { margin-top: 8px; font-size: 12px; color: #67708a; overflow-wrap: anywhere; }
 .rdd-self-tag { margin-left: 6px; vertical-align: 1px; }
 .rdd-readonly { margin-top: 8px; font-size: 12px; color: #2e7d4f; }
+/* 0.7.7 作废红条 / 作废审批黄条 */
+.rdd-void-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: #fdecea; border: 1px solid #f5c2bb; color: #a8321f; font-size: 13px; line-height: 1.6; }
+.rdd-void-label { font-weight: 700; }
+.rdd-void-reason { color: #7f1d1d; overflow-wrap: anywhere; min-width: 0; }
+.rdd-void-meta { color: #b4533f; font-size: 12px; }
+.rdd-voidreq-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: #fef9c3; border: 1px solid #fde68a; color: #854d0e; font-size: 13px; line-height: 1.6; }
+.rdd-voidreq-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.rdd-voidreq-reason { flex-basis: 100%; color: #713f12; overflow-wrap: anywhere; }
+.rdd-voidreq-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rdd-voidreq-acts .el-button + .el-button { margin-left: 0; }
+.rdd-page.is-voided :deep(.rdd-h-cmt) { display: none; }
+.rdd-detached-tip { margin: 6px 0; font-size: 12px; color: #8a847a; }
 .rdd-reject-note { margin-top: 8px; font-size: 13px; color: #c0392b; overflow-wrap: anywhere; }
 .rdd-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 50%; }
 .rdd-actions .el-button + .el-button { margin-left: 0; }

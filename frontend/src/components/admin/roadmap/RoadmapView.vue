@@ -39,7 +39,7 @@
     <div class="rm-body" v-loading="loading && !data">
       <div class="rm-rail-col">
         <RoadmapDocRail
-          v-model="docId" :docs="docs" :manual-count="manualCount" :loaded="docsLoaded"
+          v-model="docId" :docs="docs" :manual-count="manualCount" :loaded="docsLoaded" v-model:show-voided="showVoided"
           :project-id="projectId" :project="data?.project || null" :can-create="canCreateDoc" @created="onDocCreated"
         />
       </div>
@@ -142,7 +142,14 @@ watch(view, v => localStorage.setItem(VIEW_KEY, v))
 // ---- 左侧: 需求文档(与看板同一接口) ----
 const docId = ref(parsePlanDoc(props.initialDocId))
 const { docs, manualCount, loaded: docsLoaded, load: loadDocFilters } = useDocFilters()
-const loadDocs = () => loadDocFilters({ projectId: props.projectId })
+// 0.7.7 已作废的文档默认不在左侧; 打开「显示已作废」才列出(关掉时若正选着已作废的, 回到全部)
+const showVoided = ref(false)
+const loadDocs = () => loadDocFilters({ projectId: props.projectId, includeVoided: showVoided.value })
+watch(showVoided, async (on) => {
+  const cur = docId.value && docs.value.find(d => String(d.id) === String(docId.value))
+  await loadDocs()
+  if (!on && cur?.status === 'VOIDED') docId.value = ''
+})
 const docMap = computed(() => new Map(docs.value.map(d => [String(d.id), d])))
 const docNames = computed(() => new Map(docs.value.map(d => [String(d.id), d.title])))
 const selectedDoc = computed(() => (docId.value && docId.value !== 'none' ? docMap.value.get(docId.value) || null : null))

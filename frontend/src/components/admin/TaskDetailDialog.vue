@@ -29,6 +29,19 @@
               <b class="detail-reqdoc-title">{{ task.requirementDoc.title }}</b><span>{{ $t('taskDetailDialog.source_doc_deleted') }}</span>
             </span>
           </div>
+          <!-- 0.7.7 来源文档已作废(功能已解除绑定): 灰标 + 原文档号, 仍可点开看已作废的文档 -->
+          <router-link
+            v-else-if="voidedSource(task) && voidedSource(task).docId" :to="`/admin/requirement-docs/${voidedSource(task).docId}`" class="detail-reqdoc muted"
+            data-test="task-voided-src" @click="emit('update:modelValue', false)"
+          >
+            <span class="detail-reqdoc-head">
+              <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span>
+              <span class="detail-voided-tag">{{ $t('tasks.voided_source') }}</span>
+              <span class="detail-reqdoc-no" data-test="task-voided-docno">{{ voidedSource(task).docNo }}</span>
+              <span class="detail-voided-title">{{ voidedSource(task).title }}</span>
+              <span class="detail-reqdoc-go">→</span>
+            </span>
+          </router-link>
           <div v-else class="detail-reqdoc muted" data-test="task-reqdoc-manual">
             <span class="detail-reqdoc-head">
               <span class="detail-reqdoc-label">{{ $t('taskDetailDialog.belongs_reqdoc') }}</span><span>{{ $t('taskDetailDialog.source_manual') }}</span>
@@ -208,7 +221,7 @@ import { fde } from '@/api/index.js'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 资产下线: 不再推「可能用得上的资产」
 import { can } from '@/api/permissions.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
-import { docLinkOf, excerptText } from '@/utils/taskDocSource.js'   // 0.7.4
+import { docLinkOf, excerptText, voidedSource } from '@/utils/taskDocSource.js'   // 0.7.4
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -567,6 +580,9 @@ function renderContent(text) {
 </script>
 
 <style scoped>
+/* 0.7.7 来源文档已作废 */
+.detail-voided-tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 20px; }
+.detail-voided-title { color: #a8a29e; text-decoration: line-through; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-reqdoc { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding: 8px 12px; background: #faf6ee; border: 1px solid #efe3cc; border-radius: 8px; font-size: 13px; color: #1c1917; text-decoration: none; min-width: 0; }
 .detail-reqdoc:hover { border-color: #d9b26f; }
 .detail-reqdoc.muted { background: #f7f6f3; border-color: #ebe8e2; color: #8f8a82; }

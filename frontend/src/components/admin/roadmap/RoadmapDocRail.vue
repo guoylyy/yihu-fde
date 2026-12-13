@@ -16,7 +16,7 @@
       </div>
 
       <div
-        v-for="d in visible" :key="d.id" class="rdr-item" :class="{ active: modelValue === String(d.id), 'is-empty': !d.count }"
+        v-for="d in visible" :key="d.id" class="rdr-item" :class="{ active: modelValue === String(d.id), 'is-empty': !d.count, 'is-voided': d.status === 'VOIDED' }"
         :title="docLabel(d)" :data-test="`rm-docrail-${d.id}`" @click="pick(String(d.id))"
       >
         <div class="rdr-row1">
@@ -38,6 +38,11 @@
       <div v-if="loaded && !docs.length" class="rdr-empty" data-test="rm-docrail-empty">{{ $t('roadmapDocRail.empty') }}</div>
       <div v-else-if="keyword && !visible.length" class="rdr-empty">{{ $t('roadmapDocRail.no_match', { k: keyword.trim() }) }}</div>
     </div>
+    <!-- 0.7.7 已作废的文档默认不列 -->
+    <el-checkbox
+      :model-value="showVoided" size="small" class="rdr-voided" data-test="rm-docrail-show-voided"
+      @update:model-value="v => emit('update:showVoided', !!v)"
+    >{{ $t('roadmapDocRail.show_voided') }}</el-checkbox>
 
     <ReqDocEditorDialog
       v-if="canCreate" v-model="createOpen" :projects="project ? [project] : []" :default-project-id="String(projectId)"
@@ -63,9 +68,10 @@ const props = defineProps({
   loaded: { type: Boolean, default: false },
   projectId: { type: [String, Number], required: true },
   project: { type: Object, default: null },            // { id, code, name } 给上传框的项目下拉
-  canCreate: { type: Boolean, default: false }
+  canCreate: { type: Boolean, default: false },
+  showVoided: { type: Boolean, default: false }        // 0.7.7 是否列出已作废的文档
 })
-const emit = defineEmits(['update:modelValue', 'created'])
+const emit = defineEmits(['update:modelValue', 'created', 'update:showVoided'])
 
 const keyword = ref('')
 const createOpen = ref(false)
@@ -119,5 +125,7 @@ function onCreated(data) {
 .rdr-manual { border-style: dashed; border-color: #eae7e2; }
 .rdr-manual .rdr-name { color: #78716c; font-weight: 500; }
 .rdr-empty { font-size: 12px; color: #a8a29e; padding: 8px 4px; line-height: 1.6; }
+.rdr-voided { margin-top: 2px; color: #78716c; }
+.rdr-item.is-voided .rdr-name { color: #a8a29e; text-decoration: line-through; font-weight: 500; }
 .rd-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>

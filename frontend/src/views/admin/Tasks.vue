@@ -35,6 +35,8 @@
               data-test="row-reqdoc" @click.stop
             >{{ docLabel(row.requirementDoc) }}</router-link>
             <span v-else-if="row.requirementDoc" class="src-doc muted" :title="docLabel(row.requirementDoc)">{{ docLabel(row.requirementDoc) }}</span>
+            <!-- 0.7.7 来源文档已作废(解除绑定): 灰标 + 原文档号 -->
+            <span v-else-if="voidedSource(row)" class="src-voided" :title="docLabel(voidedSource(row))" data-test="row-voided-src">{{ $t('tasks.voided_source') }}<template v-if="voidedSource(row).docNo"> · {{ voidedSource(row).docNo }}</template></span>
             <span v-else class="src-manual" :title="$t('tasks.manual_created_hint')" data-test="row-manual">{{ $t('tasks.manual_created') }}</span>
           </template>
         </el-table-column>
@@ -164,6 +166,7 @@
               data-test="card-reqdoc" @click.stop
             ><span class="task-doc-icon">📄</span><span class="task-doc-name">{{ docLabel(t.requirementDoc) }}</span></router-link>
             <span v-else-if="t.requirementDoc" class="task-doc muted" :title="docLabel(t.requirementDoc)"><span class="task-doc-name">{{ docLabel(t.requirementDoc) }}</span></span>
+            <span v-else-if="voidedSource(t)" class="task-doc voided" :title="docLabel(voidedSource(t))" data-test="card-voided-src"><span class="task-doc-name">{{ $t('tasks.voided_source') }}<template v-if="voidedSource(t).docNo"> · {{ voidedSource(t).docNo }}</template></span></span>
             <span v-else-if="!boardCompact" class="task-doc muted" :title="$t('tasks.manual_created_hint')" data-test="card-manual">{{ $t('tasks.manual_created') }}</span>
             <!-- v2.0.1(#396): 精简模式只留编号+标题 -->
             <div v-if="!boardCompact && t.description" class="task-desc">{{ t.description }}</div>
@@ -231,6 +234,8 @@
               data-test="row-reqdoc" @click.stop
             >{{ docLabel(row.requirementDoc) }}</router-link>
             <span v-else-if="row.requirementDoc" class="src-doc muted" :title="docLabel(row.requirementDoc)">{{ docLabel(row.requirementDoc) }}</span>
+            <!-- 0.7.7 来源文档已作废(解除绑定): 灰标 + 原文档号 -->
+            <span v-else-if="voidedSource(row)" class="src-voided" :title="docLabel(voidedSource(row))" data-test="row-voided-src">{{ $t('tasks.voided_source') }}<template v-if="voidedSource(row).docNo"> · {{ voidedSource(row).docNo }}</template></span>
             <span v-else class="src-manual" :title="$t('tasks.manual_created_hint')" data-test="row-manual">{{ $t('tasks.manual_created') }}</span>
           </template>
         </el-table-column>
@@ -356,7 +361,7 @@ import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
-import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount, emptyDocGuide } from '@/utils/taskDocSource.js'   // 0.7.4 / 0.7.5
+import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount, emptyDocGuide, voidedSource } from '@/utils/taskDocSource.js'   // 0.7.4 / 0.7.5
 import '@/assets/doc-filter-popper.css'   // 0.7.5 需求文档下拉样式(与规划页共用)
 import DocFilterSelect from '@/components/admin/DocFilterSelect.vue'   // 0.7.6 与项目看板共用
 import { useDocFilters } from '@/composables/useDocFilters.js'      // 0.7.6 唯一数据源
@@ -848,6 +853,9 @@ onUnmounted(() => {
 .src-doc:hover { text-decoration: underline; }
 .src-doc.muted { color: #b5b0a8; }
 .src-manual { color: #b5b0a8; font-size: 12px; }
+/* 0.7.7 来源文档已作废: 灰底标签 */
+.src-voided, .task-doc.voided { display: inline-flex; align-items: center; max-width: 100%; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 20px; }
+.task-doc.voided { width: fit-content; }
 .att-row { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.8; }
 .att-size { font-size: 11px; color: #909399; }
 /* v1.9.13(#363): 列最小宽度兜底, 空列/窄屏不再被压瘪, 放不下时横向滚动 */

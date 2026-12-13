@@ -28,9 +28,13 @@ export function docFilterWhere(raw) {
   return none ? { requirementDocId: null } : { requirementDocId: { in: ids } }
 }
 
-/** 0.7.4 列表 / 看板每条功能的来源文档: {id, docNo, title, itemNo, status} | null(手工创建); 一次查询批量取 */
+/**
+ * 0.7.4 列表 / 看板每条功能的来源文档: {id, docNo, title, itemNo, status} | null(手工创建); 一次查询批量取
+ * 0.7.7 来源文档被删除 / 作废(DETACH)后功能解除绑定: detachedDoc = 原文档 {id, docNo, title, status, voided, deleted}(点开仍能看到原文档号),
+ *       fromVoidedDoc = 原文档已作废(前端灰标「来源文档已作废」)
+ */
 async function attachRequirementDocs(list) {
-  const ids = [...new Set(list.map(t => t.requirementDocId).filter(Boolean).map(String))]
+  const ids = [...new Set(list.flatMap(t => [t.requirementDocId, t.detachedDocId]).filter(Boolean).map(String))]
   const docs = ids.length
     ? await prisma.requirementDoc.findMany({ where: { id: { in: ids.map(BigInt) } }, select: { id: true, docNo: true, title: true, status: true, deletedAt: true } })
     : []
@@ -39,9 +43,20 @@ async function attachRequirementDocs(list) {
     const d = t.requirementDocId ? m.get(String(t.requirementDocId)) : null
     return {
       ...t,
-      requirementDoc: d ? { id: d.id, docNo: d.docNo, title: d.title, itemNo: t.docItemNo || null, status: d.status, deleted: !!d.deletedAt } : null
+      requirementDoc: d ? { id: d.id, docNo: d.docNo, title: d.title, itemNo: t.docItemNo || null, status: d.status, deleted: !!d.deletedAt, voided: d.status === 'VOIDED' } : null,
+      ...detachedDocOut(t, t.detachedDocId ? m.get(String(t.detachedDocId)) : null)
     }
   })
+}
+
+/** 0.7.7 解除绑定的功能: {fromVoidedDoc, detachedDoc} */
+function detachedDocOut(t, d) {
+  return {
+    fromVoidedDoc: !!t.fromVoidedDoc,
+    detachedDoc: t.detachedDocId && !t.requirementDocId
+      ? (d ? { id: d.id, docNo: d.docNo, title: d.title, itemNo: t.docItemNo || null, status: d.status, voided: d.status === 'VOIDED', deleted: !!d.deletedAt } : { id: t.detachedDocId, docNo: null, title: null, itemNo: t.docItemNo || null, status: null, voided: !!t.fromVoidedDoc, deleted: false })
+      : null
+  }
 }
 
 // 内部员工视角可看 agent 身份; 客户/外部角色只给「正在自动开发」一层
@@ -319,6 +334,8 @@ export function summarizeFilterDocs(items) {
  */
 router.get('/filters', requirePermission('task.view'), async (req, res) => {
   try {
+    // 0.7.7 已作废的文档默认不列(规划页「显示已作废」开关 → includeVoided=1)
+    const includeVoided = ['1', 'true'].includes(String(req.query.includeVoided ?? ''))
     const where = { deletedAt: null, archivedAt: req.query.archived === 'true' ? { not: null } : null }
     const projectScope = await buildScopeWhere(req.user, 'project')
     if (Object.keys(projectScope).length) where.project = { deletedAt: null, ...projectScope }
@@ -340,7 +357,8 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
           where: {
             projectId: { in: projects.map(p => p.id) },
             deletedAt: null,
-            OR: [{ status: { in: FILTER_DOC_STATUSES } }, ...(withTasks.length ? [{ id: { in: withTasks } }] : [])]
+            ...(includeVoided ? {} : { status: { not: 'VOIDED' } }),
+            OR: [{ status: { in: includeVoided ? [...FILTER_DOC_STATUSES, 'VOIDED'] : FILTER_DOC_STATUSES } }, ...(withTasks.length ? [{ id: { in: withTasks } }] : [])]
           },
           select: { id: true, docNo: true, title: true, status: true, projectId: true }
         })
@@ -357,9 +375,10 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
       count: cnt.get(String(d.id)) || 0,
       doneCount: doneCnt.get(String(d.id)) || 0,
       legacy: d.status === 'LEGACY',
+      voided: d.status === 'VOIDED',
       approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null
     })))
-    res.json({ code: 0, data: { requirementDocs, ...summarizeFilterDocs(requirementDocs), manualCount } })
+    res.json({ code: 0, data: { requirementDocs, ...summarizeFilterDocs(requirementDocs), voidedCount: requirementDocs.filter(d => d.voided).length, manualCount } })
   } catch (e) {
     console.error('[tasks filters]', e)
     res.status(500).json({ code: 9001, message: e.message })
@@ -467,6 +486,10 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
         ? prisma.requirementDoc.findFirst({ where: { id: task.requirementDocId }, select: { id: true, docNo: true, title: true, version: true, status: true, contentMd: true, deletedAt: true } })
         : null
     ])
+    // 0.7.7 来源文档已删除 / 作废后解除绑定: 仍给原文档号
+    const detachedRaw = !task.requirementDocId && task.detachedDocId
+      ? await prisma.requirementDoc.findFirst({ where: { id: task.detachedDocId }, select: { id: true, docNo: true, title: true, status: true, deletedAt: true } })
+      : null
     // 0.7.4 来源文档 + 原文摘录: 编号对应那一行原文、第几节第几条(正文改过对不上时 excerpt=null)
     let reqDocOut = null
     if (requirementDoc) {
@@ -488,7 +511,7 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     })
     let activeWork = fallbackActiveWork(task, activeWorkMap.get(String(id)))
     if (!isInternalView(req.user)) activeWork = redactActiveWork(activeWork)
-    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc: reqDocOut } })
+    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc: reqDocOut, ...detachedDocOut(task, detachedRaw) } })
   } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }

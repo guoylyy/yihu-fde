@@ -149,11 +149,17 @@ test('列表: 状态 + 关键字(标题 / 编号 / 文件名 / 创建人)筛选,
 })
 
 test('列表筛选进 URL query, 往返一致; 非法值丢弃; 第 1 页不写 page', () => {
-  const f = { projectId: '7', status: 'PENDING_REVIEW', keyword: '门户', page: 3 }
+  const f = { projectId: '7', status: 'PENDING_REVIEW', keyword: '门户', page: 3, showVoided: false }
   assert.deepEqual(toListQuery(f), { projectId: '7', status: 'PENDING_REVIEW', keyword: '门户', page: '3' })
   assert.deepEqual(fromListQuery(toListQuery(f)), f)
   assert.deepEqual(toListQuery({ projectId: '7', status: '', keyword: '', page: 1 }), { projectId: '7' })
-  assert.deepEqual(fromListQuery({ status: 'BOGUS', page: '-2' }), { projectId: '', status: '', keyword: '', page: 1 })
+  assert.deepEqual(fromListQuery({ status: 'BOGUS', page: '-2' }), { projectId: '', status: '', keyword: '', page: 1, showVoided: false })
+  // 0.7.7 「显示已作废」进 ?voided=1; 「已删除」是合法的状态筛选
+  const g = { projectId: '7', status: '', keyword: '', page: 1, showVoided: true }
+  assert.deepEqual(toListQuery(g), { projectId: '7', voided: '1' })
+  assert.deepEqual(fromListQuery(toListQuery(g)), g)
+  assert.equal(fromListQuery({ status: 'DELETED' }).status, 'DELETED')
+  assert.equal(fromListQuery({ status: 'VOIDED' }).status, 'VOIDED')
 })
 
 test('功能数: 有完成数显示 done/total, 老后端没有就只显示总数', () => {

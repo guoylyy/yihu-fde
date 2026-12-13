@@ -318,7 +318,7 @@
               <el-table v-loading="boardLoading" :data="boardTasks" size="small" border>
                 <el-table-column prop="title" :label="$t('common.task')" min-width="200" show-overflow-tooltip />
                 <el-table-column :label="$t('tasks.source_doc')" width="160" show-overflow-tooltip>
-                  <template #default="{ row }">{{ row.requirementDoc?.title || $t('tasks.manual_created') }}</template>
+                  <template #default="{ row }">{{ row.requirementDoc?.title || (row.fromVoidedDoc ? `${$t('tasks.voided_source')}${row.detachedDoc?.docNo ? ` · ${row.detachedDoc.docNo}` : ''}` : $t('tasks.manual_created')) }}</template>
                 </el-table-column>
                 <el-table-column :label="$t('common.owner')" width="110">
                   <template #default="{ row }">{{ row.assignee?.name || '—' }}</template>
@@ -360,6 +360,8 @@
                       <!-- v2.12.0(#1255) 谁在做徽标 -->
                       <ActiveWorkBadge :active-work="t.activeWork" :task-id="t.id" :task-title="t.title" />
                     </div>
+                    <!-- 0.7.7 来源文档已作废: 单独一行(放在头部那行 375 下会被截成「来源文…」) -->
+                    <span v-if="!t.requirementDoc && t.fromVoidedDoc" class="pd-voided-src" :title="t.detachedDoc?.title || ''" data-test="pd-card-voided-src"><span>{{ $t('tasks.voided_source') }}</span><span v-if="t.detachedDoc?.docNo" class="pd-voided-no">· {{ t.detachedDoc.docNo }}</span></span>
                     <!-- v2.8.0(#1144) 路径图: 阻塞角标(未完成的硬依赖前置) -->
                     <el-tooltip v-if="t.blockedBy?.length" placement="top" :content="$t('projectDetail.blocked_2') + t.blockedBy.map(b => '#' + b.id + ' ' + b.title).join($t('common.list_sep'))">
                       <div class="task-blocked">{{ $t('projectDetail.blocked_waiting_on_prerequisites', { p0: t.blockedBy.length }) }}</div>
@@ -2889,6 +2891,9 @@ watch(() => route.params.id, (id, old) => {
 .pd-board-doc { width: 220px; }
 .pd-board-count { font-size: 12px; color: #78716c; white-space: nowrap; }
 .task-milestone { font-size: 11px; color: #909399; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-voided-src { display: inline-flex; flex-wrap: wrap; column-gap: 4px; margin-top: 4px; max-width: 100%; background: #f1efec; color: #78716c; border-radius: 4px; padding: 1px 6px; font-size: 11px; line-height: 18px; }
+.pd-voided-src > span { white-space: nowrap; }
+.pd-voided-no { font-family: ui-monospace, Menlo, monospace; }
 .task-title { font-weight: 600; font-size: 14px; color: #1c1917; margin-bottom: 4px; line-height: 1.4; }
 /* v2.12.0(#1255): 标题+徽标, 窄屏堆叠 */
 .task-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
