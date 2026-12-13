@@ -17,14 +17,14 @@ import { logInternalAction } from '../../lib/audit.js'
 import { docxToMarkdown } from '../../services/docxMarkdown.js'
 import {
   DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, extractFunctions,
-  normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES
+  normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
+  PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds
 } from '../../services/requirementDocs.js'
 
 const router = express.Router()
 router.use(internalAuth)
 
 const ANCHOR_TYPES = ['DOC', 'SECTION', 'LINE', 'FUNCTION']
-const PLAN_BUCKETS = ['THIS_WEEK', 'NEXT_WEEK', 'THIS_MONTH']
 const MAX_ITEMS = 200
 
 // ---------------- 小工具 ----------------
@@ -87,7 +87,9 @@ function functionView(t) {
   return {
     id: t.id, itemNo: t.docItemNo, name: t.title, description: t.description,
     acceptanceCriteria: acceptanceToText(t.acceptanceCriteria), priority: t.priority, status: t.status,
-    planBucket: t.planBucket, assigneeId: t.assigneeId, dueDate: t.dueDate, completedAt: t.completedAt,
+    planBucket: t.planBucket, assigneeId: t.assigneeId,
+    dueDate: t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : null,   // @db.Date: 只给日历日
+    completedAt: t.completedAt, sortOrder: t.sortOrder,
     done: DONE_STATUSES.includes(t.status)
   }
 }
@@ -95,7 +97,7 @@ function functionView(t) {
 async function listFunctions(docId) {
   const rows = await prisma.task.findMany({
     where: { requirementDocId: docId, deletedAt: null },
-    orderBy: [{ id: 'asc' }]
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }]   // P2-a 拖拽顺序; 存量都是 0, 按 id 兜底
   })
   return rows.map(functionView)
 }
@@ -326,7 +328,7 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
     data: {
       ...docView(doc, names),
       contentMd: doc.contentMd,
-      functions, functionCount: functions.length, completionRate: completionRate(functions),
+      functions, functionCount: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions),
       commentCount, openCommentCount,
       approvals: approvals.map(a => ({ id: a.id, docVersion: a.docVersion, action: a.action, operatorId: a.operatorId, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment }))
     }
@@ -480,7 +482,9 @@ function cleanItem(raw, i) {
     description: it.description == null ? null : String(it.description).trim() || null,
     acceptanceCriteria: acceptanceToJson(it.acceptanceCriteria),
     priority: normalizePriority(it.priority),
-    planBucket
+    planBucket,
+    // P2-a: 没带 planBucket 的条目更新时不动已有计划(计划可能已在功能清单里单独设过)
+    hasPlan: Object.prototype.hasOwnProperty.call(it, 'planBucket')
   }
 }
 
@@ -505,6 +509,9 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
       ? await tx.task.findMany({ where: { requirementDocId: doc.id, docItemNo: { in: nos }, deletedAt: null }, select: { id: true, docItemNo: true } })
       : []
     const byNo = new Map(existing.map(t => [t.docItemNo, t.id]))
+    // P2-a 新建的功能排到现有功能后面(保持已拖好的顺序不被打乱)
+    const top = await tx.task.aggregate({ where: { requirementDocId: doc.id, deletedAt: null }, _max: { sortOrder: true }, _count: { _all: true } })
+    let nextOrder = top._count._all ? (top._max.sortOrder ?? 0) + 1 : 0
     const created = []
     const updated = []
     for (const it of items) {
@@ -514,10 +521,11 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
       }
       const hit = it.itemNo ? byNo.get(it.itemNo) : null
       if (hit) {
+        if (!it.hasPlan) delete data.planBucket
         await tx.task.update({ where: { id: hit }, data })
         updated.push(hit)
       } else {
-        const t = await tx.task.create({ data: { ...data, projectId: doc.projectId, requirementDocId: doc.id, status: 'TODO', createdBy: me } })
+        const t = await tx.task.create({ data: { ...data, projectId: doc.projectId, requirementDocId: doc.id, status: 'TODO', createdBy: me, sortOrder: nextOrder++ } })
         created.push(t.id)
       }
     }
@@ -539,6 +547,74 @@ router.get('/:id/functions', requirePermission('project.view'), wrap('functions'
     code: 0,
     data: { docId: doc.id, list: functions, total: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions) }
   })
+}))
+
+// ---------------- 排序 / 粗排计划(0.7.0 P2-a) ----------------
+
+/** 排序 / 计划只在 DRAFT / REJECTED / APPROVED 下可改: LEGACY 只读, 评审中冻结 → 409 */
+function assertPlanEditable(doc, what) {
+  if (PLAN_EDITABLE_STATUSES.includes(doc.status)) return
+  const hint = doc.status === 'LEGACY'
+    ? `历史需求文档(LEGACY)只读, 不能${what}`
+    : `当前状态 ${doc.status} 不能${what}(评审中冻结; 草稿 / 已驳回 / 已批准可以)`
+  throw new DocError('DOC_NOT_EDITABLE', hint, { status: doc.status })
+}
+
+/**
+ * PATCH /:id/functions/reorder {ids:[...按新顺序]}
+ * ids 必须恰好等于该文档当前全部功能(不多不少不重复), 否则 422 REORDER_MISMATCH; 顺序落 sort_order, 从 0 递增。
+ * 只改 sort_order, 不动 updated_at(排序不是内容修改)
+ */
+router.patch('/:id/functions/reorder', requirePermission('task.edit'), wrap('reorder', async (req, res) => {
+  const doc = await loadDoc(req)
+  assertPlanEditable(doc, '调整功能顺序')
+  const result = await prisma.$transaction(async tx => {
+    // 锁住本文档的功能行, 防两个人同时排序互相穿插
+    const rows = await tx.$queryRaw`SELECT id, sort_order AS sortOrder FROM tasks WHERE requirement_doc_id = ${doc.id} AND deleted_at IS NULL ORDER BY sort_order, id FOR UPDATE`
+    const ids = checkReorderIds(req.body?.ids, rows.map(r => r.id))
+    const before = rows.map(r => String(r.id))
+    if (ids.length) {
+      const cases = Prisma.join(ids.map((id, i) => Prisma.sql`WHEN ${id} THEN ${i}`), ' ')
+      await tx.$executeRaw`UPDATE tasks SET sort_order = CASE id ${cases} END WHERE requirement_doc_id = ${doc.id} AND id IN (${Prisma.join(ids)})`
+    }
+    return { before, after: ids.map(String) }
+  })
+  const changed = result.before.join() !== result.after.join()
+  if (changed) {
+    await logInternalAction(req, 'REQDOC_FUNCTIONS_REORDER', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: { version: doc.version, before: result.before, after: result.after }
+    })
+  }
+  const functions = await listFunctions(doc.id)
+  res.json({ code: 0, data: { docId: doc.id, changed, list: functions, total: functions.length } })
+}))
+
+/**
+ * PATCH /:id/functions/:taskId/plan {planBucket?, dueDate?}
+ * 粗排三档(THIS_WEEK/NEXT_WEEK/THIS_MONTH) 或 具体日期(YYYY-MM-DD) 二选一; 设其一即清掉另一个; 都传 null = 清空计划
+ */
+router.patch('/:id/functions/:taskId/plan', requirePermission('task.edit'), wrap('plan', async (req, res) => {
+  const doc = await loadDoc(req)
+  assertPlanEditable(doc, '修改功能计划')
+  const taskId = toBigInt(req.params.taskId)
+  const t = taskId ? await prisma.task.findFirst({ where: { id: taskId, requirementDocId: doc.id, deletedAt: null } }) : null
+  if (!t) throw new DocError('NOT_FOUND', '功能不存在或不属于这份需求文档')
+  const data = parsePlanBody(req.body)
+  const same = (t.planBucket || null) === data.planBucket &&
+    (t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : null) === (data.dueDate ? data.dueDate.toISOString().slice(0, 10) : null)
+  const fresh = same ? t : await prisma.task.update({ where: { id: t.id }, data })
+  if (!same) {
+    await logInternalAction(req, 'REQDOC_FUNCTION_PLAN', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: {
+        taskId: String(t.id), itemNo: t.docItemNo,
+        before: { planBucket: t.planBucket, dueDate: t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : null },
+        after: { planBucket: data.planBucket, dueDate: data.dueDate ? data.dueDate.toISOString().slice(0, 10) : null }
+      }
+    })
+  }
+  res.json({ code: 0, data: { changed: !same, function: functionView(fresh) } })
 }))
 
 // ---------------- 评论 ----------------

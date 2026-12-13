@@ -11,7 +11,7 @@ import prisma from '../../lib/prisma.js'
 import { internalAuth, requirePermission, requireRole, buildScopeWhere } from '../../lib/auth.js'
 import { buildScopedWhere } from '../../lib/scopedQuery.js'
 import { logInternalAction } from '../../lib/audit.js'
-import { createDoc, acceptanceToText } from '../../services/requirementDocs.js'
+import { createDoc, acceptanceToText, planText } from '../../services/requirementDocs.js'
 import {
   COMPLETE_STATUSES, PeriodError, parseDay, parseWeek, parseMonth, bucketsInPeriod,
   cstDateStr, dueDateEnd
@@ -85,7 +85,7 @@ async function latestEvent(ids, event, before = null) {
 
 const TASK_SELECT = {
   id: true, title: true, status: true, projectId: true, requirementDocId: true, docItemNo: true,
-  assigneeId: true, dueDate: true, planBucket: true, startedAt: true, acceptanceCriteria: true,
+  assigneeId: true, dueDate: true, planBucket: true, startedAt: true, acceptanceCriteria: true, sortOrder: true,
   project: { select: { id: true, code: true, name: true } }
 }
 
@@ -312,11 +312,26 @@ function csvCell(v) {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 const mdCell = s => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
-export const EXPORT_COLUMNS = ['需求文档编号', '需求文档标题', '功能编号', '功能名称', '验收标准', '状态', '负责人', '完成时间']
+// 0.7.0 P2-a: 补「项目名称」「计划」两列; CSV 首行就是表头(口径不再写进表里)
+export const EXPORT_COLUMNS = ['项目名称', '需求文档编号', '需求文档标题', '功能编号', '功能名称', '验收标准', '计划', '状态', '负责人', '完成时间']
+
+/** RFC 5987 filename*: encodeURIComponent 之外再编码 ' ( ) * (它们不是 attr-char) */
+export function rfc5987(s) {
+  return encodeURIComponent(s).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+/** Content-Disposition: filename 给 ASCII 兜底(老客户端), filename* 给 UTF-8 中文原名 */
+export function attachmentDisposition(filename, asciiFallback) {
+  const fb = String(asciiFallback || 'download').replace(/[^\x20-\x7E]/g, '_').replace(/["\\;]/g, '_')
+  return `attachment; filename="${fb}"; filename*=UTF-8''${rfc5987(filename)}`
+}
+/** 文件名里的项目编号: 去掉路径 / 保留字符 */
+const fileSafe = s => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || 'project'
 
 /**
  * GET /export?month=YYYY-MM&projectId=&format=csv|md
  * 行 = 该月有任何交付流水(完成 / 开始 / 阻塞 / 解除 / 重开)的功能; 完成时间 = 该月最后一次 COMPLETED
+ * 0.7.0 P2-a: 该月没有行 → 204(不下空表); 口径放响应头 X-Export-Basis(URL 编码) 与 Markdown 开头, CSV 首行是表头;
+ * 文件名 交付清单_<项目编号>_<YYYY-MM>.<csv|md>(不限项目时项目编号位写「全部」)
  */
 router.get('/export', requirePermission('project.view'), wrap('export', async (req, res) => {
   const format = String(req.query.format || 'csv').toLowerCase()
@@ -337,37 +352,41 @@ router.get('/export', requirePermission('project.view'), wrap('export', async (r
   const tasks = touched.size
     ? await decorate(await prisma.task.findMany({ where: { id: { in: [...touched].map(BigInt) }, deletedAt: null, ...taskWhere }, select: TASK_SELECT }))
     : []
+  // 同一需求文档内按功能清单的拖拽顺序(sort_order), 再按编号 / id 兜底
   tasks.sort((a, b) =>
     (a.project?.name || '').localeCompare(b.project?.name || '') ||
     (a._doc?.docNo || '~').localeCompare(b._doc?.docNo || '~') ||
+    ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)) ||
     (a.docItemNo || '~').localeCompare(b.docItemNo || '~', undefined, { numeric: true }) ||
     Number(a.id - b.id))
   const rows = tasks.map(t => [
-    t._doc?.docNo || '', t._doc?.title || '（未关联需求文档）', t.docItemNo || `#${t.id}`, t.title,
-    acceptanceToText(t.acceptanceCriteria) || '', STATUS_ZH[t.status] || t.status, t._assignee?.name || '',
+    t.project?.name || '', t._doc?.docNo || '', t._doc?.title || '（未关联需求文档）', t.docItemNo || `#${t.id}`, t.title,
+    acceptanceToText(t.acceptanceCriteria) || '', planText(t), STATUS_ZH[t.status] || t.status, t._assignee?.name || '',
     fmtCst(lastDone.get(String(t.id)))
   ])
   const scopeName = project ? `${project.name}（${project.code}）` : '全部可见项目'
   const doneN = tasks.filter(t => lastDone.has(String(t.id))).length
-  const note = `交付清单 ${period.key} · ${scopeName} · 口径：该月有交付流水（完成/开始/阻塞/解除阻塞/重新打开）的功能，共 ${tasks.length} 条，其中该月完成 ${doneN} 条；完成时间取该月最后一次完成事件（北京时间），不按完成时间字段回算 · 导出于 ${fmtCst(new Date())}`
-  const base = `交付清单-${project ? project.code : '全部'}-${period.key}`
+  const basis = `口径：该月有交付流水（完成/开始/阻塞/解除阻塞/重新打开）的功能，共 ${tasks.length} 条，其中该月完成 ${doneN} 条；` +
+    '完成时间取该月最后一次完成事件（北京时间），不按完成时间字段回算；计划为粗排档（本周/下周/本月，相对导出时）或计划日期'
+  res.setHeader('X-Export-Basis', encodeURIComponent(basis))
+  res.setHeader('X-Export-Rows', String(rows.length))
+  if (!rows.length) return res.status(204).end()   // 不下空表; 前端提示「本月没有交付记录」
 
+  const filename = `交付清单_${project ? fileSafe(project.code) : '全部'}_${period.key}.${format}`
+  const fallback = `delivery_${project ? fileSafe(project.code) : 'all'}_${period.key}.${format}`
   let body
   if (format === 'csv') {
-    const lines = [csvCell(`# ${note}`), EXPORT_COLUMNS.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))]
-    body = '﻿' + lines.join('\r\n') + '\r\n'   // BOM: Excel 直接双击打开不乱码
+    const lines = [EXPORT_COLUMNS.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))]
+    body = '﻿' + lines.join('\r\n') + '\r\n'   // BOM: Excel 直接双击打开不乱码; BOM 之后第一行就是表头
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
   } else {
-    const lines = [`<!-- ${note} -->`, '', `# 交付清单 ${period.key} · ${scopeName}`, '',
+    const lines = [`# 交付清单 ${period.key} · ${scopeName}`, '', `> ${basis}`, `> 导出于 ${fmtCst(new Date())}（北京时间）`, '',
       `| ${EXPORT_COLUMNS.join(' | ')} |`, `|${EXPORT_COLUMNS.map(() => '---').join('|')}|`,
       ...rows.map(r => `| ${r.map(mdCell).join(' | ')} |`)]
-    if (!rows.length) lines.push('', '（该月没有交付流水）')
     body = '﻿' + lines.join('\n') + '\n'
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
   }
-  const filename = `${base}.${format}`
-  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`)
-  res.setHeader('X-Export-Rows', String(rows.length))
+  res.setHeader('Content-Disposition', attachmentDisposition(filename, fallback))
   res.send(body)
 }))
 

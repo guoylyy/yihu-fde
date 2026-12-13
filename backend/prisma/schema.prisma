@@ -703,6 +703,8 @@ model Task {
   requirementDocId BigInt? @map("requirement_doc_id")
   docItemNo        String? @map("doc_item_no") @db.VarChar(50)
   planBucket       String? @map("plan_bucket") @db.VarChar(20)
+  // 0.7.0 P2-a 功能清单排序: 文档内显示顺序(拖拽 / 上下移动落这里, 同一文档内从 0 递增; 存量 0 按 id 兜底)
+  sortOrder        Int     @default(0) @map("sort_order")
 
   // v2.8.0(#1143) 路径图: 我作为前置的边 / 我作为后继的边
   successorEdges   TaskDependency[] @relation("DepPredecessor")
@@ -715,6 +717,7 @@ model Task {
   @@index([status])
   @@index([source])
   @@index([requirementDocId])
+  @@index([requirementDocId, sortOrder])
   @@map("tasks")
 }
 

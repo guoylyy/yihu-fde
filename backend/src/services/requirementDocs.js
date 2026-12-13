@@ -12,7 +12,9 @@ export const ERR = {
   FORBIDDEN:               { status: 403, code: 8306, error: 'FORBIDDEN' },
   NOT_FOUND:               { status: 404, code: 8307, error: 'NOT_FOUND' },
   VALIDATION:              { status: 400, code: 8308, error: 'VALIDATION' },
-  LEGACY_EXISTS:           { status: 409, code: 8309, error: 'LEGACY_EXISTS' }
+  LEGACY_EXISTS:           { status: 409, code: 8309, error: 'LEGACY_EXISTS' },
+  // 0.7.0 P2-a 排序: ids 必须恰好等于该文档当前全部功能(不多不少不重复)
+  REORDER_MISMATCH:        { status: 422, code: 8310, error: 'REORDER_MISMATCH' }
 }
 
 export class DocError extends Error {
@@ -215,10 +217,69 @@ export function acceptanceToText(json) {
 }
 
 // ---------------- 功能完成率 ----------------
-export const DONE_STATUSES = ['DONE', 'VERIFIED']
+// 0.7.0 P2-a 口径: 完成 = DONE | VERIFIED | ARCHIVED(历史迁移归档的也是做完了的); 完成率 = 完成功能数 / 全部功能数
+export const DONE_STATUSES = ['DONE', 'VERIFIED', 'ARCHIVED']
 export function completionRate(functions) {
   if (!functions.length) return 0
   return Math.round((functions.filter(f => DONE_STATUSES.includes(f.status)).length / functions.length) * 100)
+}
+
+// ---------------- 粗排计划(0.7.0 P2-a) ----------------
+// 计划 = 粗排三档(相对「现在」: 本周 / 下周 / 本月) 或 具体日期(dueDate), 二选一
+export const PLAN_BUCKETS = ['THIS_WEEK', 'NEXT_WEEK', 'THIS_MONTH']
+export const PLAN_BUCKET_LABELS = { THIS_WEEK: '本周', NEXT_WEEK: '下周', THIS_MONTH: '本月' }
+/** 计划在可修改的文档状态下才能改; LEGACY 只读, 评审中冻结 */
+export const PLAN_EDITABLE_STATUSES = ['DRAFT', 'REJECTED', 'APPROVED']
+
+/** 计划的中文显示: 档名优先, 否则日期 YYYY-MM-DD, 都没有 '' */
+export function planText(t) {
+  if (t?.planBucket && PLAN_BUCKET_LABELS[t.planBucket]) return PLAN_BUCKET_LABELS[t.planBucket]
+  if (t?.dueDate) return new Date(t.dueDate).toISOString().slice(0, 10)
+  return ''
+}
+
+/**
+ * PATCH .../plan 的请求体 → 要写的 {planBucket, dueDate}; 不合法抛 DocError(VALIDATION)。
+ *   {planBucket:'THIS_WEEK'}        → 档, 清掉日期
+ *   {dueDate:'2026-12-20'}          → 日期, 清掉档
+ *   {planBucket:null} / {dueDate:null} / 两个都 null → 清空计划
+ *   两个都给了非空值                 → 400(二选一)
+ */
+export function parsePlanBody(body) {
+  const b = body && typeof body === 'object' ? body : {}
+  const hasB = Object.prototype.hasOwnProperty.call(b, 'planBucket')
+  const hasD = Object.prototype.hasOwnProperty.call(b, 'dueDate')
+  if (!hasB && !hasD) throw new DocError('VALIDATION', '请给 planBucket 或 dueDate(二选一; 传 null 清空计划)')
+  const bucket = b.planBucket == null || b.planBucket === '' ? null : String(b.planBucket)
+  const due = b.dueDate == null || b.dueDate === '' ? null : String(b.dueDate)
+  if (bucket && due) throw new DocError('VALIDATION', 'planBucket 与 dueDate 只能二选一')
+  if (bucket && !PLAN_BUCKETS.includes(bucket)) throw new DocError('VALIDATION', `planBucket 只能是 ${PLAN_BUCKETS.join('/')}`)
+  if (due) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due)
+    const d = m ? new Date(`${due}T00:00:00Z`) : null
+    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== due) throw new DocError('VALIDATION', 'dueDate 格式应为 YYYY-MM-DD 且是有效日期')
+    return { planBucket: null, dueDate: d }
+  }
+  return { planBucket: bucket, dueDate: null }
+}
+
+/**
+ * 排序校验: ids 必须恰好等于 currentIds(不多不少不重复), 否则抛 REORDER_MISMATCH(422)。
+ * 返回 BigInt 数组(按新顺序)
+ */
+export function checkReorderIds(ids, currentIds) {
+  if (!Array.isArray(ids)) throw new DocError('VALIDATION', 'ids 必须是数组(按新顺序的全部功能 id)')
+  const want = ids.map(v => String(v ?? '').trim())
+  const cur = new Set(currentIds.map(String))
+  const seen = new Set()
+  const dup = want.find(v => (seen.has(v) ? true : (seen.add(v), false)))
+  if (dup !== undefined) throw new DocError('REORDER_MISMATCH', `ids 里 ${dup} 重复`)
+  const extra = want.filter(v => !cur.has(v))
+  const missing = [...cur].filter(v => !seen.has(v))
+  if (extra.length || missing.length) {
+    throw new DocError('REORDER_MISMATCH', `ids 必须恰好是该文档当前全部 ${cur.size} 个功能(多了 ${extra.length} 个, 少了 ${missing.length} 个), 请刷新后再排`, { extra, missing })
+  }
+  return want.map(v => BigInt(v))
 }
 
 // ---------------- 导出 ----------------

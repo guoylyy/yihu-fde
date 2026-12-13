@@ -1,6 +1,7 @@
 // 0.7.0 P1-c 交付三视图 + 交付清单导出 + 历史任务迁移 /api/fde/delivery
 // 规则: ① 功能状态真变化才写 delivery_log(重复提交同一状态不写) ② 完成只认流水里的 COMPLETED, 不按 completedAt 回算
-//       ③ 周 / 月数字与 SQL 直接数 delivery_log 一致 ④ 导出 UTF-8 BOM + 中文列名 + 口径注释
+//       ③ 周 / 月数字与 SQL 直接数 delivery_log 一致 ④ 导出 UTF-8 BOM + 中文列名; P2-a: CSV 首行即表头, 口径走
+//       X-Export-Basis 头与 Markdown 开头, 补「项目名称」「计划」列, 文件名 交付清单_<项目编号>_<YYYY-MM>, 无数据 204
 //       ⑤ 迁移默认 dryRun 不写; 实跑 orphan=0; 再跑 archived/attached=0(幂等); 已有 LEGACY 复用
 // 自建三个项目(P 主项目 / PL 带里程碑的历史项目 / PL2 已有 LEGACY 文档的历史项目) + 四个账号, after 里全删。
 // 迁移一律带 projectIds 只迁自己的项目, 不动共享库里的别人数据
@@ -219,20 +220,42 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.deepEqual([r.data.byDoc[0].total, r.data.byDoc[0].done], [3, 2])
   })
 
-  test('⑦ 导出 CSV: BOM + 口径注释 + 中文列名 + 防公式注入; md 也能导; 行数与流水一致', async () => {
+  test('⑦ 导出 CSV: BOM + 首行即表头 + 中文列名(含项目名称 / 计划) + 防公式注入; 口径在响应头; md 也能导; 行数与流水一致', async () => {
     const res = await fetch(`${BASE}${D}/export?month=2025-03&projectId=${P.id}&format=csv`, { headers: { Authorization: `Bearer ${PM.token}` } })
     assert.equal(res.status, 200)
     assert.match(res.headers.get('content-type'), /text\/csv/)
-    assert.match(decodeURIComponent(res.headers.get('content-disposition')), /交付清单-.*-2025-03\.csv/)
+    // 文件名: filename* 是 RFC 5987 编码的中文原名, filename 是 ASCII 兜底
+    const cd = res.headers.get('content-disposition')
+    const star = /filename\*=UTF-8''([^;]+)/.exec(cd)
+    assert.ok(star, cd)
+    assert.equal(decodeURIComponent(star[1]), `交付清单_${P.code}_2025-03.csv`)
+    assert.ok(!/[()'*]/.test(star[1]), 'filename* 里 ( ) \' * 也要编码')
+    assert.match(cd, /filename="delivery_[\x20-\x7E]+_2025-03\.csv"/)
+    // 口径: URL 编码的中文放 X-Export-Basis
+    const basis = decodeURIComponent(res.headers.get('x-export-basis') || '')
+    assert.match(basis, /^口径：该月有交付流水.*共 2 条，其中该月完成 2 条/)
     const buf = Buffer.from(await res.arrayBuffer())
     assert.deepEqual([...buf.subarray(0, 3)], [0xEF, 0xBB, 0xBF], 'UTF-8 BOM')
     const lines = buf.toString('utf8').slice(1).trimEnd().split('\r\n')
-    assert.match(lines[0], /^"?# 交付清单 2025-03 .*口径/)
-    assert.equal(lines[1], '需求文档编号,需求文档标题,功能编号,功能名称,验收标准,状态,负责人,完成时间')
-    assert.equal(lines.length - 2, 2, '2025-03 有流水的只有 F-01 / F-08')
-    const f1 = lines.find(l => l.includes(',F-01,'))
+    assert.equal(lines[0], '项目名称,需求文档编号,需求文档标题,功能编号,功能名称,验收标准,计划,状态,负责人,完成时间', '首行就是表头')
+    assert.ok(!buf.toString('utf8').includes('# 交付清单'), 'CSV 里不再有口径注释行')
+    assert.equal(Number(res.headers.get('x-export-rows')), 2)
+    const recs = lines.slice(1)   // 记录之间是 \r\n; 单元格里的换行是 \n(在引号里), 不会被切开
+    assert.equal(recs.length, 2, '2025-03 有流水的只有 F-01 / F-08')
+    const f1 = recs.find(l => l.includes(',F-01,'))
+    assert.ok(f1.startsWith(`${P.name},${doc.docNo},`), f1)
     assert.ok(f1.includes('"合计正确\n导出一致"') || f1.includes('合计正确'), f1)
-    assert.ok(f1.includes('已验收') && f1.includes(ENG.name) && f1.endsWith('2025-03-05 10:00'), f1)
+    assert.ok(f1.includes(',本周,已验收,') && f1.includes(ENG.name) && f1.endsWith('2025-03-05 10:00'), `计划列 = 粗排档: ${f1}`)
+    const f8 = recs.find(l => l.includes(',F-08,'))
+    assert.ok(f8.includes(',2025-03-10,已完成,'), `计划列 = 日期: ${f8}`)
+
+    // 没有交付记录的月份: 204, 不下空表(csv / md 都是)
+    for (const fmt of ['csv', 'md']) {
+      const empty = await fetch(`${BASE}${D}/export?month=2025-01&projectId=${P.id}&format=${fmt}`, { headers: { Authorization: `Bearer ${PM.token}` } })
+      assert.equal(empty.status, 204, fmt)
+      assert.equal(empty.headers.get('x-export-rows'), '0')
+      assert.equal((await empty.arrayBuffer()).byteLength, 0)
+    }
 
     // 本月: 行 = 本月有任何流水的功能(SQL 对数); F-05 名字以 = 开头被加 '
     const m = parseMonth()
@@ -249,8 +272,12 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     const md = await fetch(`${BASE}${D}/export?month=2025-03&projectId=${P.id}&format=md`, { headers: { Authorization: `Bearer ${PM.token}` } })
     const mdText = await md.text()
     assert.match(md.headers.get('content-type'), /text\/markdown/)
-    assert.match(mdText, /<!-- 交付清单 2025-03 .*口径/)
-    assert.match(mdText, /\| 需求文档编号 \| 需求文档标题 \| 功能编号 \| 功能名称 \| 验收标准 \| 状态 \| 负责人 \| 完成时间 \|/)
+    assert.equal(decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(md.headers.get('content-disposition'))[1]), `交付清单_${P.code}_2025-03.md`)
+    // 口径写在 Markdown 开头: 标题下第一段就是口径
+    const mdLines = mdText.replace(/^\uFEFF/, '').split('\n')
+    assert.match(mdLines[0], /^# 交付清单 2025-03 · /)
+    assert.match(mdLines[2], /^> 口径：该月有交付流水/)
+    assert.match(mdText, /\| 项目名称 \| 需求文档编号 \| 需求文档标题 \| 功能编号 \| 功能名称 \| 验收标准 \| 计划 \| 状态 \| 负责人 \| 完成时间 \|/)
     assert.equal((await pm.get(`${D}/export?month=2025-03&projectId=${P.id}&format=xlsx`)).status, 400)
   })
 

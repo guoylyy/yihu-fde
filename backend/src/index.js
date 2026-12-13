@@ -71,7 +71,8 @@ BigInt.prototype.toJSON = function () { return this.toString() }
 const app = express()
 const PORT = process.env.PORT || 3005
 
-app.use(cors())
+// 下载附件时前端要读文件名 / 行数 / 口径(0.7.0 P2-a), 跨域部署时也得暴露这几个头
+app.use(cors({ exposedHeaders: ['Content-Disposition', 'X-Export-Rows', 'X-Export-Basis'] }))
 
 // 本地存储驱动: 上传文件由后端直接托管。用户上传的内容与后台同源, 加 sandbox CSP + nosniff,
 // 防止上传的 HTML/SVG 在本域执行脚本读到登录 token
