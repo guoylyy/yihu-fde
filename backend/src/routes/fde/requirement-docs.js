@@ -1,0 +1,547 @@
+// 0.7.0 P1-a FDE 定位重构: 需求文档接口 /api/fde/requirement-docs
+// 需求文档 = 一个交付节点(取代里程碑); 第四节功能清单表格 → 功能草稿 → 人工确认落 tasks(语义「功能」)
+// 权限沿用既有权限点(本轮不动前端权限矩阵): 看 = project.view, 建/改/提交/拆解 = task.create,
+// 批准/驳回 = milestone.manage(需求文档接替里程碑); 全部再套项目数据范围
+import express from 'express'
+import multer from 'multer'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { PDFParse } from 'pdf-parse'
+import { Prisma } from '@prisma/client'
+import prisma from '../../lib/prisma.js'
+import { internalAuth, requirePermission, buildScopeWhere } from '../../lib/auth.js'
+import { buildScopedWhere } from '../../lib/scopedQuery.js'
+import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename } from '../../lib/storage.js'
+import { logInternalAction } from '../../lib/audit.js'
+import { docxToMarkdown } from '../../services/docxMarkdown.js'
+import {
+  DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, extractFunctions,
+  normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES
+} from '../../services/requirementDocs.js'
+
+const router = express.Router()
+router.use(internalAuth)
+
+const ANCHOR_TYPES = ['DOC', 'SECTION', 'LINE', 'FUNCTION']
+const PLAN_BUCKETS = ['THIS_WEEK', 'NEXT_WEEK', 'THIS_MONTH']
+const MAX_ITEMS = 200
+
+// ---------------- 小工具 ----------------
+function toBigInt(v) {
+  try { const b = BigInt(String(v)); return b > 0n ? b : null } catch { return null }
+}
+const uid = req => BigInt(req.user.userId ?? req.user.id)
+const isAdmin = req => req.user.role === 'ADMIN'
+
+function wrap(name, fn) {
+  return async (req, res) => {
+    try {
+      await fn(req, res)
+    } catch (e) {
+      if (e instanceof DocError) return sendDocError(res, e)
+      console.error(`[fde/requirement-docs ${name}]`, e)
+      res.status(500).json({ code: 9001, message: e.message })
+    }
+  }
+}
+
+async function scopedProject(user, projectIdRaw) {
+  const projectId = toBigInt(projectIdRaw)
+  if (!projectId) return null
+  const scope = await buildScopeWhere(user, 'project')
+  return prisma.project.findFirst({
+    where: buildScopedWhere({ id: projectId, deletedAt: null }, scope),
+    select: { id: true, code: true, name: true }
+  })
+}
+
+/** 按 id 取文档并校验其项目在当前用户数据范围内; 不存在或无权 → 404 */
+async function loadDoc(req, idRaw = req.params.id) {
+  const id = toBigInt(idRaw)
+  const doc = id ? await prisma.requirementDoc.findFirst({ where: { id, deletedAt: null } }) : null
+  if (!doc || !(await scopedProject(req.user, doc.projectId))) throw new DocError('NOT_FOUND', '需求文档不存在或无权访问')
+  return doc
+}
+
+async function userNames(ids) {
+  const list = [...new Set(ids.filter(v => v != null).map(String))]
+  if (!list.length) return new Map()
+  const users = await prisma.user.findMany({ where: { id: { in: list.map(BigInt) } }, select: { id: true, name: true } })
+  return new Map(users.map(u => [String(u.id), u.name]))
+}
+
+function docView(doc, names = new Map()) {
+  return {
+    id: doc.id, projectId: doc.projectId, docNo: doc.docNo, version: doc.version, title: doc.title,
+    docType: doc.docType, status: doc.status,
+    originalName: doc.originalName, originalUrl: urlForKey(doc.originalFile),
+    submittedBy: doc.submittedBy, submittedByName: doc.submittedBy ? names.get(String(doc.submittedBy)) || null : null,
+    submittedAt: doc.submittedAt,
+    createdBy: doc.createdBy, createdByName: names.get(String(doc.createdBy)) || null,
+    createdAt: doc.createdAt, updatedAt: doc.updatedAt
+  }
+}
+
+function functionView(t) {
+  return {
+    id: t.id, itemNo: t.docItemNo, name: t.title, description: t.description,
+    acceptanceCriteria: acceptanceToText(t.acceptanceCriteria), priority: t.priority, status: t.status,
+    planBucket: t.planBucket, assigneeId: t.assigneeId, dueDate: t.dueDate, completedAt: t.completedAt,
+    done: DONE_STATUSES.includes(t.status)
+  }
+}
+
+async function listFunctions(docId) {
+  const rows = await prisma.task.findMany({
+    where: { requirementDocId: docId, deletedAt: null },
+    orderBy: [{ id: 'asc' }]
+  })
+  return rows.map(functionView)
+}
+
+// ---------------- 上传 ----------------
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: path.join(os.tmpdir(), 'fde-uploads'),
+    filename: (req, file, cb) => {
+      file.originalname = decodeOriginalName(file.originalname)
+      cb(null, `${Date.now()}_${sanitizeFilename(file.originalname)}`)
+    }
+  }),
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!/\.(md|markdown|docx|pdf)$/i.test(decodeOriginalName(file.originalname))) {
+      return cb(new Error('需求文档仅支持 .md / .docx / .pdf（老版 .doc 请先另存为 .docx）'))
+    }
+    cb(null, true)
+  }
+})
+
+// multer 的 fileFilter/limits 错误转成 JSON 400(不走 Express 默认 500 HTML)
+function uploadSingle(req, res, next) {
+  upload.single('file')(req, res, (err) => {
+    if (err) return sendDocError(res, new DocError('VALIDATION', err.message))
+    next()
+  })
+}
+
+async function pdfText(buffer) {
+  const parser = new PDFParse({ data: new Uint8Array(buffer) })
+  try {
+    const r = await parser.getText()
+    return r.text || ''
+  } finally { await parser.destroy?.().catch(() => {}) }
+}
+
+function firstHeading(md) {
+  const m = /^#\s+(.+)$/m.exec(md || '')
+  return m ? m[1].trim() : null
+}
+
+/** 上传件 → { docType, contentMd, originalFile, originalName }; 原件一律留存 */
+async function ingestFile(file) {
+  const name = file.originalname
+  const buffer = await fs.promises.readFile(file.path)
+  let docType
+  let contentMd = null
+  if (/\.(md|markdown)$/i.test(name)) {
+    docType = 'MD'
+    contentMd = buffer.toString('utf8').replace(/^﻿/, '')
+  } else if (/\.docx$/i.test(name)) {
+    docType = 'DOCX'
+    try { contentMd = await docxToMarkdown(buffer) } catch (e) {
+      throw new DocError('VALIDATION', `docx 解析失败: ${e.message}`)
+    }
+  } else {
+    docType = 'PDF'
+    // PDF 只抽文本做预览, 不可编辑结构; 扫描件抽不出字也照收(原件是审批依据)
+    try { contentMd = (await pdfText(buffer)).trim() || null } catch (e) {
+      console.warn('[requirement-docs] pdf 抽文本失败(忽略, 原件照存):', e.message)
+    }
+  }
+  const up = await uploadFile(file)
+  return { docType, contentMd, originalFile: up.key, originalName: name }
+}
+
+// ---------------- 列表 / 新建 ----------------
+
+/** GET /?projectId= 列表: 标题/版本/状态/功能数/最近审批结论/更新时间 */
+router.get('/', requirePermission('project.view'), wrap('list', async (req, res) => {
+  if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
+  const project = await scopedProject(req.user, req.query.projectId)
+  if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
+  const docs = await prisma.requirementDoc.findMany({
+    where: { projectId: project.id, deletedAt: null },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
+  })
+  const ids = docs.map(d => d.id)
+  const [counts, decisions] = await Promise.all([
+    ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null }, _count: { _all: true } }) : [],
+    ids.length ? prisma.docApproval.findMany({ where: { docId: { in: ids }, action: { in: ['APPROVE', 'REJECT'] } }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }] }) : []
+  ])
+  const countMap = new Map(counts.map(c => [String(c.requirementDocId), c._count._all]))
+  const lastDecision = new Map()
+  for (const a of decisions) if (!lastDecision.has(String(a.docId))) lastDecision.set(String(a.docId), a)
+  const names = await userNames(docs.flatMap(d => [d.createdBy, d.submittedBy]))
+  res.json({
+    code: 0,
+    data: {
+      list: docs.map(d => {
+        const a = lastDecision.get(String(d.id))
+        return {
+          ...docView(d, names),
+          functionCount: countMap.get(String(d.id)) || 0,
+          lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion } : null
+        }
+      }),
+      total: docs.length
+    }
+  })
+}))
+
+/**
+ * POST / 新建: multipart(file + projectId [+ title]) 或 JSON {projectId, title, contentMd, docType:"MD"}
+ * 返回 {id, docNo, version, status}
+ */
+router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', async (req, res) => {
+  try {
+    const body = req.body || {}
+    if (!body.projectId) throw new DocError('VALIDATION', 'projectId 必填')
+    const project = await scopedProject(req.user, body.projectId)
+    if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
+
+    let data
+    if (req.file) {
+      data = await ingestFile(req.file)
+      data.title = String(body.title || '').trim() || firstHeading(data.contentMd) || req.file.originalname.replace(/\.[^.]+$/, '')
+    } else {
+      const docType = String(body.docType || 'MD').toUpperCase()
+      if (docType !== 'MD') throw new DocError('VALIDATION', '在线新建只支持 docType=MD; DOCX / PDF 请上传文件(字段名 file)')
+      const contentMd = typeof body.contentMd === 'string' ? body.contentMd : ''
+      const title = String(body.title || '').trim() || firstHeading(contentMd)
+      if (!title) throw new DocError('VALIDATION', 'title 必填')
+      data = { docType, contentMd, originalFile: null, originalName: null, title }
+    }
+    if (!DOC_TYPES.includes(data.docType)) throw new DocError('VALIDATION', `docType 只能是 ${DOC_TYPES.join('/')}`)
+    data.title = data.title.slice(0, 200)
+
+    const doc = await createDoc(prisma, { projectId: project.id, status: 'DRAFT', createdBy: uid(req), ...data })
+    await logInternalAction(req, 'REQDOC_CREATE', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: { projectId: String(project.id), docNo: doc.docNo, title: doc.title, docType: doc.docType, status: doc.status }
+    })
+    res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, version: doc.version, status: doc.status, docType: doc.docType, title: doc.title } })
+  } finally {
+    if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {})
+  }
+}))
+
+// ---------------- 评论解决(放在 /:id 系列之前) ----------------
+
+/** POST /comments/:id/resolve {resolved:true|false} —— 只能置真/假, 不提供删除; 每次变化写 audit 留历史 */
+router.post('/comments/:id/resolve', requirePermission('project.view'), wrap('resolve', async (req, res) => {
+  const id = toBigInt(req.params.id)
+  const c = id ? await prisma.docComment.findUnique({ where: { id } }) : null
+  if (!c) throw new DocError('NOT_FOUND', '评论不存在')
+  await loadDoc(req, c.docId)
+  if (typeof req.body?.resolved !== 'boolean') throw new DocError('VALIDATION', 'resolved 必须是 true 或 false')
+  const resolved = req.body.resolved
+  const updated = await prisma.docComment.update({
+    where: { id },
+    data: resolved ? { resolvedAt: new Date(), resolvedBy: uid(req) } : { resolvedAt: null, resolvedBy: null }
+  })
+  await logInternalAction(req, resolved ? 'REQDOC_COMMENT_RESOLVE' : 'REQDOC_COMMENT_REOPEN', {
+    resourceType: 'doc_comment', resourceId: id,
+    details: { docId: String(c.docId), before: { resolvedAt: c.resolvedAt, resolvedBy: c.resolvedBy ? String(c.resolvedBy) : null }, resolved }
+  })
+  const names = await userNames([updated.authorId, updated.resolvedBy])
+  res.json({ code: 0, data: commentView(updated, names) })
+}))
+
+function commentView(c, names) {
+  return {
+    id: c.id, docId: c.docId, docVersion: c.docVersion, anchorType: c.anchorType, anchorRef: c.anchorRef,
+    parentId: c.parentId, authorId: c.authorId, authorName: names.get(String(c.authorId)) || null,
+    body: c.body, resolved: !!c.resolvedAt, resolvedAt: c.resolvedAt, resolvedBy: c.resolvedBy,
+    resolvedByName: c.resolvedBy ? names.get(String(c.resolvedBy)) || null : null, createdAt: c.createdAt
+  }
+}
+
+// ---------------- 详情 / 修改 ----------------
+
+/** GET /:id 详情: contentMd、原件下载地址、功能清单、评论数、审批轨迹 */
+router.get('/:id', requirePermission('project.view'), wrap('detail', async (req, res) => {
+  const doc = await loadDoc(req)
+  const [functions, commentCount, openCommentCount, approvals] = await Promise.all([
+    listFunctions(doc.id),
+    prisma.docComment.count({ where: { docId: doc.id } }),
+    prisma.docComment.count({ where: { docId: doc.id, resolvedAt: null } }),
+    prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] })
+  ])
+  const names = await userNames([doc.createdBy, doc.submittedBy])
+  res.json({
+    code: 0,
+    data: {
+      ...docView(doc, names),
+      contentMd: doc.contentMd,
+      functions, functionCount: functions.length, completionRate: completionRate(functions),
+      commentCount, openCommentCount,
+      approvals: approvals.map(a => ({ id: a.id, docVersion: a.docVersion, action: a.action, operatorId: a.operatorId, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment }))
+    }
+  })
+}))
+
+/** PUT /:id 改内容(仅 DRAFT / REJECTED, 且仅创建人或 ADMIN); 版本不变, 不记 doc_approval, 记 audit */
+router.put('/:id', requirePermission('task.edit'), wrap('update', async (req, res) => {
+  const doc = await loadDoc(req)
+  if (String(doc.createdBy) !== String(uid(req)) && !isAdmin(req)) throw new DocError('FORBIDDEN', '只有文档创建人或管理员能修改内容')
+  if (!EDITABLE_STATUSES.includes(doc.status)) {
+    // TODO(P1-b 新版本流程): APPROVED 改内容 → 版本 +1 回到 PENDING_REVIEW, 本轮不做, 先 409 提示
+    const hint = doc.status === 'APPROVED' ? '已批准的文档不能直接改, 需走新版本(版本 +1 后重新评审, 即将上线)' : `当前状态 ${doc.status} 不能改内容(仅草稿 / 已驳回可改)`
+    throw new DocError('DOC_NOT_EDITABLE', hint, { status: doc.status })
+  }
+  const body = req.body || {}
+  const data = {}
+  if (body.title !== undefined) {
+    const t = String(body.title || '').trim()
+    if (!t) throw new DocError('VALIDATION', 'title 不能为空')
+    data.title = t.slice(0, 200)
+  }
+  if (body.contentMd !== undefined) {
+    if (typeof body.contentMd !== 'string') throw new DocError('VALIDATION', 'contentMd 必须是字符串')
+    data.contentMd = body.contentMd
+  }
+  if (!Object.keys(data).length) throw new DocError('VALIDATION', '没有要修改的字段(title / contentMd)')
+  // CAS: 读后状态被别人改(如刚被提交)就不覆盖
+  const r = await prisma.requirementDoc.updateMany({ where: { id: doc.id, status: { in: EDITABLE_STATUSES }, deletedAt: null }, data })
+  if (!r.count) throw new DocError('DOC_NOT_EDITABLE', '文档状态已变化, 请刷新后再改')
+  await logInternalAction(req, 'REQDOC_UPDATE', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { fields: Object.keys(data), version: doc.version, status: doc.status, ...(data.title ? { titleBefore: doc.title } : {}), ...(data.contentMd !== undefined ? { lengthBefore: (doc.contentMd || '').length, lengthAfter: data.contentMd.length } : {}) }
+  })
+  const fresh = await prisma.requirementDoc.findUnique({ where: { id: doc.id } })
+  const names = await userNames([fresh.createdBy, fresh.submittedBy])
+  res.json({ code: 0, data: { ...docView(fresh, names), contentMd: fresh.contentMd } })
+}))
+
+// ---------------- 状态机 ----------------
+
+/**
+ * 走一次状态迁移: CAS 更新状态 + 写 doc_approval + 写 audit。
+ * check(doc) 在状态校验通过后做额外校验(自审批 / 仅提交人撤回)
+ */
+async function transition(req, action, { comment = null, check } = {}) {
+  const doc = await loadDoc(req)
+  const to = nextStatus(action, doc.status)
+  if (!to) throw new DocError('STATE_INVALID', `当前状态 ${doc.status} 不能执行「${action}」`, { status: doc.status })
+  if (check) check(doc)
+  const me = await prisma.user.findUnique({ where: { id: uid(req) }, select: { name: true, username: true } })
+  const now = new Date()
+  const data = { status: to }
+  if (action === 'SUBMIT') Object.assign(data, { submittedBy: uid(req), submittedAt: now })
+  if (action === 'REVOKE') Object.assign(data, { submittedBy: null, submittedAt: null })
+  const approval = await prisma.$transaction(async tx => {
+    const r = await tx.requirementDoc.updateMany({ where: { id: doc.id, status: doc.status, deletedAt: null }, data })
+    if (!r.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新', { status: doc.status })
+    return tx.docApproval.create({
+      data: { docId: doc.id, docVersion: doc.version, action, operatorId: uid(req), operatorName: (me?.name || me?.username || '').slice(0, 100), decidedAt: now, comment }
+    })
+  })
+  await logInternalAction(req, `REQDOC_${action}`, {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { from: doc.status, to, version: doc.version, approvalId: String(approval.id), ...(comment ? { comment } : {}) }
+  })
+  return { id: doc.id, docNo: doc.docNo, version: doc.version, status: to, approval: { id: approval.id, action, operatorName: approval.operatorName, decidedAt: approval.decidedAt, comment } }
+}
+
+const optComment = body => {
+  const c = typeof body?.comment === 'string' ? body.comment.trim() : ''
+  return c ? c.slice(0, 5000) : null
+}
+
+/** POST /:id/submit DRAFT|REJECTED → PENDING_REVIEW */
+router.post('/:id/submit', requirePermission('task.create'), wrap('submit', async (req, res) => {
+  res.json({ code: 0, data: await transition(req, 'SUBMIT', { comment: optComment(req.body) }) })
+}))
+
+/** POST /:id/approve PENDING_REVIEW → APPROVED; 提交人不能自己批(403 SELF_APPROVAL_FORBIDDEN) */
+router.post('/:id/approve', requirePermission('milestone.manage'), wrap('approve', async (req, res) => {
+  res.json({
+    code: 0,
+    data: await transition(req, 'APPROVE', {
+      comment: optComment(req.body),
+      check: doc => {
+        if (doc.submittedBy != null && String(doc.submittedBy) === String(uid(req))) {
+          throw new DocError('SELF_APPROVAL_FORBIDDEN', '同一个人不能既提交又批准, 请由项目负责人或老板审批')
+        }
+      }
+    })
+  })
+}))
+
+/** POST /:id/reject PENDING_REVIEW → REJECTED; comment 必填(422) */
+router.post('/:id/reject', requirePermission('milestone.manage'), wrap('reject', async (req, res) => {
+  const comment = optComment(req.body)
+  res.json({
+    code: 0,
+    data: await transition(req, 'REJECT', {
+      comment,
+      check: () => { if (!comment) throw new DocError('COMMENT_REQUIRED', '驳回必须填写意见(comment)') }
+    })
+  })
+}))
+
+/** POST /:id/revoke PENDING_REVIEW → DRAFT(仅提交人) */
+router.post('/:id/revoke', requirePermission('task.create'), wrap('revoke', async (req, res) => {
+  res.json({
+    code: 0,
+    data: await transition(req, 'REVOKE', {
+      comment: optComment(req.body),
+      check: doc => { if (String(doc.submittedBy) !== String(uid(req))) throw new DocError('FORBIDDEN', '只有提交人能撤回') }
+    })
+  })
+}))
+
+// ---------------- 功能拆解 ----------------
+
+/** POST /:id/extract 解析「## 四、功能清单」表格 → 功能草稿(不落库) */
+router.post('/:id/extract', requirePermission('task.create'), wrap('extract', async (req, res) => {
+  const doc = await loadDoc(req)
+  const items = extractFunctions(doc.contentMd)
+  res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: items.length, items } })
+}))
+
+function cleanItem(raw, i) {
+  const it = raw && typeof raw === 'object' ? raw : {}
+  const name = String(it.name ?? '').trim()
+  if (!name) throw new DocError('VALIDATION', `第 ${i + 1} 条功能缺少功能名称(name)`)
+  const itemNo = it.itemNo == null ? null : String(it.itemNo).trim().slice(0, 50) || null
+  const planBucket = it.planBucket == null || it.planBucket === '' ? null : String(it.planBucket)
+  if (planBucket && !PLAN_BUCKETS.includes(planBucket)) throw new DocError('VALIDATION', `第 ${i + 1} 条 planBucket 只能是 ${PLAN_BUCKETS.join('/')}`)
+  return {
+    itemNo,
+    title: name.slice(0, 200),
+    description: it.description == null ? null : String(it.description).trim() || null,
+    acceptanceCriteria: acceptanceToJson(it.acceptanceCriteria),
+    priority: normalizePriority(it.priority),
+    planBucket
+  }
+}
+
+/**
+ * POST /:id/functions/confirm {items:[...]} 人工确认(可删可改后)落 tasks。
+ * 同一文档里 itemNo 已有对应功能的按 itemNo 更新(重复确认不重复建), 其余新建; 不在清单里的旧功能不动
+ */
+router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('confirm', async (req, res) => {
+  const doc = await loadDoc(req)
+  if (doc.status === 'LEGACY') throw new DocError('STATE_INVALID', '历史需求文档(LEGACY)的功能走迁移, 不从表格确认', { status: doc.status })
+  const raw = req.body?.items
+  if (!Array.isArray(raw) || !raw.length) throw new DocError('VALIDATION', 'items 必须是非空数组')
+  if (raw.length > MAX_ITEMS) throw new DocError('VALIDATION', `一次最多确认 ${MAX_ITEMS} 条`)
+  const items = raw.map(cleanItem)
+  const nos = items.map(x => x.itemNo).filter(Boolean)
+  const dup = nos.find((n, i) => nos.indexOf(n) !== i)
+  if (dup) throw new DocError('VALIDATION', `编号 ${dup} 重复`)
+
+  const me = uid(req)
+  const result = await prisma.$transaction(async tx => {
+    const existing = nos.length
+      ? await tx.task.findMany({ where: { requirementDocId: doc.id, docItemNo: { in: nos }, deletedAt: null }, select: { id: true, docItemNo: true } })
+      : []
+    const byNo = new Map(existing.map(t => [t.docItemNo, t.id]))
+    const created = []
+    const updated = []
+    for (const it of items) {
+      const data = {
+        title: it.title, description: it.description, priority: it.priority, docItemNo: it.itemNo,
+        acceptanceCriteria: it.acceptanceCriteria ?? Prisma.DbNull, planBucket: it.planBucket
+      }
+      const hit = it.itemNo ? byNo.get(it.itemNo) : null
+      if (hit) {
+        await tx.task.update({ where: { id: hit }, data })
+        updated.push(hit)
+      } else {
+        const t = await tx.task.create({ data: { ...data, projectId: doc.projectId, requirementDocId: doc.id, status: 'TODO', createdBy: me } })
+        created.push(t.id)
+      }
+    }
+    return { created, updated }
+  })
+  await logInternalAction(req, 'REQDOC_FUNCTIONS_CONFIRM', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { version: doc.version, created: result.created.map(String), updated: result.updated.map(String) }
+  })
+  const functions = await listFunctions(doc.id)
+  res.json({ code: 0, data: { created: result.created.length, updated: result.updated.length, createdIds: result.created, updatedIds: result.updated, functions } })
+}))
+
+/** GET /:id/functions 本文档功能清单(含状态、完成率) */
+router.get('/:id/functions', requirePermission('project.view'), wrap('functions', async (req, res) => {
+  const doc = await loadDoc(req)
+  const functions = await listFunctions(doc.id)
+  res.json({
+    code: 0,
+    data: { docId: doc.id, list: functions, total: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions) }
+  })
+}))
+
+// ---------------- 评论 ----------------
+
+/** POST /:id/comments {body, anchorType?, anchorRef?, parentId?} */
+router.post('/:id/comments', requirePermission('project.view'), wrap('comment', async (req, res) => {
+  const doc = await loadDoc(req)
+  const b = req.body || {}
+  const body = typeof b.body === 'string' ? b.body.trim() : ''
+  if (!body) throw new DocError('VALIDATION', '评论内容(body)不能为空')
+  if (body.length > 10000) throw new DocError('VALIDATION', '评论内容过长(上限 10000 字)')
+  const anchorType = b.anchorType == null || b.anchorType === '' ? 'DOC' : String(b.anchorType)
+  if (!ANCHOR_TYPES.includes(anchorType)) throw new DocError('VALIDATION', `anchorType 只能是 ${ANCHOR_TYPES.join('/')}`)
+  const anchorRef = b.anchorRef == null || b.anchorRef === '' ? null : String(b.anchorRef).slice(0, 255)
+  let parentId = null
+  if (b.parentId != null && b.parentId !== '') {
+    parentId = toBigInt(b.parentId)
+    const parent = parentId ? await prisma.docComment.findUnique({ where: { id: parentId }, select: { docId: true } }) : null
+    if (!parent || parent.docId !== doc.id) throw new DocError('VALIDATION', 'parentId 不是本文档的评论')
+  }
+  const c = await prisma.docComment.create({
+    data: { docId: doc.id, docVersion: doc.version, anchorType, anchorRef, parentId, authorId: uid(req), body }
+  })
+  await logInternalAction(req, 'REQDOC_COMMENT_CREATE', {
+    resourceType: 'doc_comment', resourceId: c.id,
+    details: { docId: String(doc.id), docVersion: doc.version, anchorType, anchorRef, parentId: parentId ? String(parentId) : null }
+  })
+  res.json({ code: 0, data: commentView(c, await userNames([c.authorId])) })
+}))
+
+/** GET /:id/comments 按时间正序, 含 resolved 状态与作者 */
+router.get('/:id/comments', requirePermission('project.view'), wrap('comments', async (req, res) => {
+  const doc = await loadDoc(req)
+  const list = await prisma.docComment.findMany({ where: { docId: doc.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+  const names = await userNames(list.flatMap(c => [c.authorId, c.resolvedBy]))
+  res.json({ code: 0, data: { list: list.map(c => commentView(c, names)), total: list.length, openCount: list.filter(c => !c.resolvedAt).length } })
+}))
+
+// ---------------- 导出 ----------------
+
+/** GET /:id/export 导出 Markdown: 正文 + 功能清单表格 + 审批轨迹一行 + 评论摘要 */
+router.get('/:id/export', requirePermission('project.view'), wrap('export', async (req, res) => {
+  const doc = await loadDoc(req)
+  const [functions, approvals, comments] = await Promise.all([
+    listFunctions(doc.id),
+    prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] }),
+    prisma.docComment.findMany({ where: { docId: doc.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+  ])
+  const names = await userNames(comments.map(c => c.authorId))
+  const md = buildExportMarkdown(doc, {
+    functions,
+    approvals,
+    comments: comments.map(c => ({ ...c, authorName: names.get(String(c.authorId)) || '' }))
+  })
+  const filename = `${doc.docNo || 'RD'}-v${doc.version}-${sanitizeFilename(doc.title, 60)}.md`
+  res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`)
+  res.send(md)
+}))
+
+export default router

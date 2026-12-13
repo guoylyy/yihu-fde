@@ -72,6 +72,11 @@ async function localPut(key, { filePath, buffer }) {
 
 const DRIVERS = { local: localPut }
 
+/** 已存对象的对外地址(库里只存 key 时用, 如需求文档原件) */
+export function urlForKey(key) {
+  return key ? localUrl(key) : null
+}
+
 /**
  * 上传 multer 落盘文件
  * @param {object} file multer 文件对象 {path, originalname, mimetype, size}

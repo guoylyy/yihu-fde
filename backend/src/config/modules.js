@@ -5,6 +5,7 @@ export const MODULE_PREFIXES = [
   ['/api/fde/customers', 'customers'],
   ['/api/fde/project-records', 'project_records'],
   ['/api/fde/projects', 'projects'],
+  ['/api/fde/requirement-docs', 'projects'], // 0.7.0 需求文档(交付节点, 接替里程碑)
   ['/api/fde/engineer-stats', 'engineers'],
   ['/api/fde/engineer-profiles', 'engineers'],
   ['/api/fde/engineers', 'engineers'],
