@@ -24,6 +24,11 @@ import {
   matchFunctions, planBackfill, parseWarnings
 } from '../../services/requirementDocs.js'
 import { logStatusChange } from '../../services/deliveryLog.js'
+import {
+  REQDOC_MAX_BYTES, REQDOC_EXTS, RULES, SUGGESTIONS, SPEC_PATH, TEMPLATE_PATH, STRICT_SETTING, MIN_ITEMS,
+  checkFileMeta, contentChecks, duplicateIssue, decide, rejectionError
+} from '../../services/reqdocValidation.js'
+import { getSetting } from '../../lib/settings.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -163,6 +168,7 @@ async function listFunctions(docId, { detached = false } = {}) {
 }
 
 // ---------------- 上传 ----------------
+// 0.8.0 类型 / 大小按需求文档校验规则拒绝(422 REQDOC_FILE_TYPE / REQDOC_FILE_TOO_LARGE), 上限 10 MB
 const upload = multer({
   storage: multer.diskStorage({
     destination: path.join(os.tmpdir(), 'fde-uploads'),
@@ -171,22 +177,43 @@ const upload = multer({
       cb(null, `${Date.now()}_${sanitizeFilename(file.originalname)}`)
     }
   }),
-  limits: { fileSize: 20 * 1024 * 1024 },
+  limits: { fileSize: REQDOC_MAX_BYTES },
   fileFilter: (req, file, cb) => {
-    if (!/\.(md|markdown|docx|pdf)$/i.test(decodeOriginalName(file.originalname))) {
-      return cb(new Error('需求文档仅支持 .md / .docx / .pdf（老版 .doc 请先另存为 .docx）'))
+    const name = decodeOriginalName(file.originalname)
+    const bad = checkFileMeta({ name, size: 0 })
+    if (bad) {
+      const err = new Error(bad.message)
+      err.reqdocIssue = bad
+      return cb(err)
     }
     cb(null, true)
   }
 })
 
-// multer 的 fileFilter/limits 错误转成 JSON 400(不走 Express 默认 500 HTML)
+/** multer 的错误 → 校验 issue(类型 / 超大); 别的上传错误返回 null */
+function uploadIssue(err, req) {
+  if (err.reqdocIssue) return err.reqdocIssue
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    // multer 超限即中断, 拿不到确切大小: 用请求体长度近似(含少量 multipart 开销)
+    const size = Number(req.headers['content-length']) || REQDOC_MAX_BYTES + 1
+    return checkFileMeta({ name: 'x.md', size: Math.max(size, REQDOC_MAX_BYTES + 1) })
+  }
+  return null
+}
+
+// multer 的 fileFilter/limits 错误转成 JSON(不走 Express 默认 500 HTML): 类型 / 大小 → 422 带完整校验结果
 function uploadSingle(req, res, next) {
-  upload.single('file')(req, res, (err) => {
-    if (err) return sendDocError(res, new DocError('VALIDATION', err.message))
+  upload.single('file')(req, res, async (err) => {
+    if (err) {
+      const bad = uploadIssue(err, req)
+      if (bad) return sendDocError(res, rejectionError(decide({ blocking: [bad], strict: await strictMode() })))
+      return sendDocError(res, new DocError('VALIDATION', err.message))
+    }
     next()
   })
 }
+
+const strictMode = () => getSetting(STRICT_SETTING).catch(() => false)
 
 async function pdfText(buffer) {
   const parser = new PDFParse({ data: new Uint8Array(buffer) })
@@ -213,15 +240,15 @@ function firstHeading(md) {
   return null
 }
 
-/** 上传件 → { docType, contentMd, originalFile, originalName }; 原件一律留存 */
-async function ingestFile(file) {
+/** 上传件 → { docType, contentMd }(只解析, 不落存储; 0.8.0 先校验通过再存原件) */
+async function readUpload(file) {
   const name = file.originalname
   const buffer = await fs.promises.readFile(file.path)
   let docType
   let contentMd = null
   if (/\.(md|markdown)$/i.test(name)) {
     docType = 'MD'
-    contentMd = buffer.toString('utf8').replace(/^﻿/, '')
+    contentMd = buffer.toString('utf8').replace(/^\uFEFF/, '')
   } else if (/\.docx$/i.test(name)) {
     docType = 'DOCX'
     try { contentMd = await docxToMarkdown(buffer) } catch (e) {
@@ -229,14 +256,40 @@ async function ingestFile(file) {
     }
   } else {
     docType = 'PDF'
-    // PDF 只抽文本做预览, 不可编辑结构; 扫描件抽不出字也照收(原件是审批依据)
+    // PDF 只抽文本做预览, 不可编辑结构; 扫描件抽不出字 → 0.8.0 起按 REQDOC_EMPTY 拒绝
     try { contentMd = (await pdfText(buffer)).trim() || null } catch (e) {
-      console.warn('[requirement-docs] pdf 抽文本失败(忽略, 原件照存):', e.message)
+      console.warn('[requirement-docs] pdf 抽文本失败:', e.message)
     }
   }
-  const up = await uploadFile(file)
-  return { docType, contentMd, originalFile: up.key, originalName: name }
+  return { docType, contentMd }
 }
+
+/** 本项目同名同版本(新建一律 v1)、未删除未作废的文档 */
+async function findDuplicate(projectId, title, { version = 1, excludeId = null } = {}) {
+  if (!projectId || !title) return null
+  return prisma.requirementDoc.findFirst({
+    where: { projectId, title, version, deletedAt: null, status: { not: 'VOIDED' }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { id: true, docNo: true, version: true, status: true, title: true },
+    orderBy: { id: 'asc' }
+  })
+}
+
+/**
+ * 0.8.0 一份文档的完整校验: 正文(空 / 0 功能 / 建议) + 可选同名检查 + 严格模式。
+ * 上传预检、新建、提交评审都走这里, 保证前后两次是同一套规则
+ */
+async function validateDoc({ md, docType, projectId = null, title = null, checkDuplicate = false, excludeId = null }) {
+  const c = contentChecks(md, { docType })
+  const blocking = [...c.blocking]
+  if (checkDuplicate) {
+    const dup = duplicateIssue(await findDuplicate(projectId, title, { excludeId }))
+    if (dup) blocking.push(dup)
+  }
+  return decide({ blocking, warnings: c.warnings, parse: c.parse, strict: await strictMode() })
+}
+
+const fileTitle = (file, contentMd, given) =>
+  (String(given || '').trim() || firstHeading(contentMd) || file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200)
 
 // ---------------- 列表 / 新建 ----------------
 
@@ -302,29 +355,85 @@ router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', 
     if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
 
     let data
+    let validation
     if (req.file) {
-      data = await ingestFile(req.file)
-      data.title = String(body.title || '').trim() || firstHeading(data.contentMd) || req.file.originalname.replace(/\.[^.]+$/, '')
+      // 0.8.0 二次校验: 不信弹窗里的预检结果, 按这次真正收到的文件重新解析 + 校验; 不通过 422, 原件不落存储
+      const parsed = await readUpload(req.file)
+      const title = fileTitle(req.file, parsed.contentMd, body.title)
+      validation = await validateDoc({ md: parsed.contentMd, docType: parsed.docType, projectId: project.id, title, checkDuplicate: true })
+      if (validation.blocked) throw rejectionError(validation)
+      const up = await uploadFile(req.file)
+      data = { ...parsed, title, originalFile: up.key, originalName: req.file.originalname }
     } else {
       const docType = String(body.docType || 'MD').toUpperCase()
       if (docType !== 'MD') throw new DocError('VALIDATION', '在线新建只支持 docType=MD; DOCX / PDF 请上传文件(字段名 file)')
       const contentMd = typeof body.contentMd === 'string' ? body.contentMd : ''
       const title = String(body.title || '').trim() || firstHeading(contentMd)
       if (!title) throw new DocError('VALIDATION', 'title 必填')
-      data = { docType, contentMd, originalFile: null, originalName: null, title }
+      data = { docType, contentMd, originalFile: null, originalName: null, title: title.slice(0, 200) }
+      // 在线写的是草稿, 正文规则到「提交评审」时再拦; 新建时只拦同名
+      const dup = duplicateIssue(await findDuplicate(project.id, data.title))
+      if (dup) throw rejectionError(decide({ blocking: [dup], strict: await strictMode() }))
     }
     if (!DOC_TYPES.includes(data.docType)) throw new DocError('VALIDATION', `docType 只能是 ${DOC_TYPES.join('/')}`)
-    data.title = data.title.slice(0, 200)
 
     const doc = await createDoc(prisma, { projectId: project.id, status: 'DRAFT', createdBy: uid(req), ...data })
     await logInternalAction(req, 'REQDOC_CREATE', {
       resourceType: 'requirement_doc', resourceId: doc.id,
       details: { projectId: String(project.id), docNo: doc.docNo, title: doc.title, docType: doc.docType, status: doc.status }
     })
-    res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, version: doc.version, status: doc.status, docType: doc.docType, title: doc.title } })
+    res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, version: doc.version, status: doc.status, docType: doc.docType, title: doc.title, ...(validation ? { validation } : {}) } })
   } finally {
     if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {})
   }
+}))
+
+/**
+ * 0.8.0 POST /validate 上传弹窗预检(不建文档、不存原件): multipart(file [+ projectId, title]) 或 JSON {contentMd [, projectId, title]}。
+ * 一律 200, data = 校验结果 {verdict, blocked, blocking[], warnings[], summary, parse, strict, specUrl, templateUrl} + {title, docType, fileName};
+ * 带 projectId 时另查同名同版本。真正新建(POST /)时服务端会按收到的文件再校验一遍
+ */
+router.post('/validate', requirePermission('task.create'), (req, res, next) => {
+  upload.single('file')(req, res, async (err) => {
+    if (!err) return next()
+    const bad = uploadIssue(err, req)
+    if (!bad) return sendDocError(res, new DocError('VALIDATION', err.message))
+    res.json({ code: 0, data: { ...decide({ blocking: [bad], strict: await strictMode() }), title: null, docType: null, fileName: null } })
+  })
+}, wrap('validate', async (req, res) => {
+  try {
+    const body = req.body || {}
+    let project = null
+    if (body.projectId) {
+      project = await scopedProject(req.user, body.projectId)
+      if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
+    }
+    let md, docType, title, fileName = null
+    if (req.file) {
+      ;({ contentMd: md, docType } = await readUpload(req.file))
+      title = fileTitle(req.file, md, body.title)
+      fileName = req.file.originalname
+    } else {
+      md = typeof body.contentMd === 'string' ? body.contentMd : ''
+      docType = 'MD'
+      title = (String(body.title || '').trim() || firstHeading(md) || '').slice(0, 200) || null
+    }
+    const result = await validateDoc({ md, docType, projectId: project?.id, title, checkDuplicate: !!project && !!title })
+    res.json({ code: 0, data: { ...result, title, docType, fileName } })
+  } finally {
+    if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {})
+  }
+}))
+
+/** 0.8.0 GET /validation-rules 校验规则清单 + 当前是否严格模式(规范页 / 上传弹窗展示用, 登录即可看) */
+router.get('/validation-rules', wrap('rules', async (req, res) => {
+  res.json({
+    code: 0,
+    data: {
+      rules: RULES, suggestions: SUGGESTIONS, strict: await strictMode(),
+      maxBytes: REQDOC_MAX_BYTES, exts: REQDOC_EXTS, minItems: MIN_ITEMS, specUrl: SPEC_PATH, templateUrl: TEMPLATE_PATH
+    }
+  })
 }))
 
 // ---------------- 评论解决(放在 /:id 系列之前) ----------------
@@ -529,7 +638,18 @@ const optComment = body => {
 
 /** POST /:id/submit DRAFT|REJECTED → PENDING_REVIEW */
 router.post('/:id/submit', requirePermission('task.create'), wrap('submit', async (req, res) => {
-  res.json({ code: 0, data: await transition(req, 'SUBMIT', { comment: optComment(req.body) }) })
+  // 0.8.0 提交评审前按当前正文再校验一遍(上传后改过内容 / 换成散文 → 422, 与上传时同一套规则)
+  const check = async doc => {
+    const v = await validateDoc({ md: doc.contentMd, docType: doc.docType })
+    if (v.blocked) throw rejectionError(v)
+  }
+  res.json({ code: 0, data: await transition(req, 'SUBMIT', { comment: optComment(req.body), check }) })
+}))
+
+/** 0.8.0 GET /:id/validation 当前正文的校验结果(详情页提交按钮据此禁用 + 显示红 / 黄条) */
+router.get('/:id/validation', requirePermission('project.view'), wrap('validation', async (req, res) => {
+  const doc = await loadDoc(req)
+  res.json({ code: 0, data: await validateDoc({ md: doc.contentMd, docType: doc.docType }) })
 }))
 
 /**
@@ -796,8 +916,10 @@ async function assertFunctionsEditable(doc) {
 router.post('/:id/extract', requirePermission('task.create'), wrap('extract', async (req, res) => {
   const doc = await loadDoc(req)
   await assertFunctionsEditable(doc)
-  const r = parseFunctions(doc.contentMd)
-  res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: r.items.length, ...r } })
+  const r = parseFunctions(doc.contentMd, { plainText: doc.docType === 'PDF' })
+  // 0.8.0 同一套校验的 warnings[] / blocking[](blocking 在这里只可能是严格模式拦下的建议)
+  const validation = decide({ ...contentChecks(doc.contentMd, { docType: doc.docType }), strict: await strictMode() })
+  res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: r.items.length, ...r, validation } })
 }))
 
 function cleanItem(raw, i) {
@@ -883,7 +1005,7 @@ router.post('/:id/backfill-functions', requirePermission('project.view'), wrap('
   if (!isAdmin(req)) throw new DocError('FORBIDDEN', '只有管理员(ADMIN)可以回填历史功能')
   const doc = await loadDoc(req)
   assertNotVoided(doc, '回填功能')
-  const parsed = parseFunctions(doc.contentMd)
+  const parsed = parseFunctions(doc.contentMd, { plainText: doc.docType === 'PDF' })
   const result = await prisma.$transaction(async tx => {
     const tasks = await tx.task.findMany({
       where: { requirementDocId: doc.id, deletedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],

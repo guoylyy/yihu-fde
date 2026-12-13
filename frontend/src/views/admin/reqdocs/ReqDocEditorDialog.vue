@@ -12,6 +12,12 @@
     @update:model-value="v => emit('update:modelValue', v)"
     @open="reset"
   >
+    <!-- 0.8.0 写法引导: 新窗口打开文档中心《需求文档规范》 -->
+    <div v-if="!isEdit" class="rd-spec-hint" data-test="rd-spec-hint">
+      {{ $t('reqdocCheck.spec_hint_lead') }}
+      <a :href="specHref" target="_blank" rel="noopener" data-test="rd-spec-link">{{ $t('reqdocCheck.spec_hint_link') }} ↗</a>
+    </div>
+
     <div v-if="!isEdit" class="rd-mode">
       <el-radio-group v-model="mode" data-test="rd-mode">
         <el-radio-button value="upload" data-test="rd-mode-upload">{{ $t('reqdoc.mode_upload') }}</el-radio-button>
@@ -55,6 +61,8 @@
           </div>
         </div>
         <div class="rd-file-hint">{{ $t('reqdoc.file_hint') }}</div>
+        <!-- 0.8.0 选完文件立即校验(服务端为准), 结果三档就地显示 -->
+        <ReqDocCheckPanel v-if="file" class="rd-check-block" :result="check" :checking="checking" context="upload" />
       </el-form-item>
 
       <!-- 方式二: 在线写(左写右预览; 手机上切换) -->
@@ -83,12 +91,13 @@
             <div v-else v-html="previewHtml"></div>
           </div>
         </div>
+        <ReqDocCheckPanel v-if="form.contentMd.trim()" class="rd-check-block" :result="check" :checking="checking" context="write" />
       </el-form-item>
     </el-form>
 
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">{{ $t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" data-test="rd-form-submit" @click="submit">
+      <el-button type="primary" :loading="saving" :disabled="!isEdit && (createBlocked || checking)" data-test="rd-form-submit" @click="submit">
         {{ isEdit ? $t('reqdoc.save') : $t('reqdoc.create_submit') }}
       </el-button>
     </template>
@@ -105,8 +114,11 @@ import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
-import { ACCEPT_ATTR, validateFile, validateCreateForm, titleFromFilename, titleFromMarkdown, fileExt } from './reqDocUtils.js'
+import { ACCEPT_ATTR, validateCreateForm, titleFromFilename, titleFromMarkdown, fileExt } from './reqDocUtils.js'
 import { DOC_TEMPLATE } from './reqDocTemplate.js'
+import { withBase } from '@/utils/base.js'
+import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
+import { localFileCheck, checkFromError, blocksCreate, SPEC_PATH } from './reqDocCheck.js'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -130,6 +142,13 @@ const errors = reactive({})
 const saving = ref(false)
 // 用户手改过标题就不再被自动标题覆盖
 let titleTouched = false
+// 0.8.0 校验结果(服务端 /validate 或新建被 422 拒绝时的 details; 类型 / 大小本地快拦, code 与服务端一致)
+const check = ref(null)
+const checking = ref(false)
+const specHref = withBase(SPEC_PATH)
+const createBlocked = computed(() => blocksCreate(check.value, mode.value))
+let checkSeq = 0
+let checkTimer = null
 // 0.7.0 P1-b2 标题优先取正文第一个「# 标题」, 取不到才用文件名:
 //   .md 在前端直接读出一级标题填进来; .docx / .pdf 前端读不了正文, 标题框留空(占位提示),
 //   提交时不带 title, 由后端按「转换后正文的一级标题 → 文件名」定
@@ -150,6 +169,9 @@ watch(() => form.contentMd, (md) => {
 function reset() {
   Object.keys(errors).forEach(k => delete errors[k])
   file.value = null
+  check.value = null
+  checking.value = false
+  checkSeq++
   dragOver.value = false
   mobilePane.value = 'edit'
   titleTouched = false
@@ -165,7 +187,58 @@ function reset() {
     form.contentMd = ''
   }
 }
-watch(mode, () => { Object.keys(errors).forEach(k => delete errors[k]) })
+watch(mode, () => {
+  Object.keys(errors).forEach(k => delete errors[k])
+  scheduleCheck(0)
+})
+
+/**
+ * 0.8.0 校验: 上传 = 把选中的文件(+ 项目 / 手填标题)发给 /validate; 在线写 = 发正文。
+ * 只认最后一次请求的结果(连续改标题 / 换文件时旧结果作废)
+ */
+async function runCheck() {
+  if (isEdit.value) return
+  const seq = ++checkSeq
+  if (mode.value === 'upload') {
+    const f = file.value
+    if (!f) { check.value = null; checking.value = false; return }
+    const local = localFileCheck(f)
+    if (local) { check.value = local; checking.value = false; return }
+    const fd = new FormData()
+    if (form.projectId) fd.append('projectId', form.projectId)
+    if (titleTouched && form.title.trim()) fd.append('title', form.title.trim())
+    fd.append('file', f)
+    checking.value = true
+    try {
+      const r = await fde.requirementDocs.validate(fd)
+      if (seq === checkSeq) check.value = r
+    } catch (e) {
+      if (seq === checkSeq) check.value = checkFromError(e)
+    } finally {
+      if (seq === checkSeq) checking.value = false
+    }
+  } else {
+    if (!form.contentMd.trim()) { check.value = null; checking.value = false; return }
+    checking.value = true
+    try {
+      const r = await fde.requirementDocs.validate({ contentMd: form.contentMd, projectId: form.projectId || undefined, title: form.title.trim() || undefined })
+      if (seq === checkSeq) check.value = r
+    } catch (e) {
+      if (seq === checkSeq) check.value = checkFromError(e)
+    } finally {
+      if (seq === checkSeq) checking.value = false
+    }
+  }
+}
+function scheduleCheck(delay = 500) {
+  clearTimeout(checkTimer)
+  checkTimer = setTimeout(runCheck, delay)
+}
+// 换项目 / 改标题影响「同名」; 在线写改正文影响全部规则
+//   (上传时自动填的标题不发给后端, 后端会自己按正文一级标题 → 文件名定, 所以只在手改标题后才重查)
+watch(() => form.projectId, () => { if (!isEdit.value && (file.value || mode.value === 'write')) scheduleCheck() })
+watch(() => form.title, () => { if (!isEdit.value && (mode.value === 'write' || (file.value && titleTouched))) scheduleCheck() })
+watch(() => form.contentMd, () => { if (!isEdit.value && mode.value === 'write') scheduleCheck(800) })
 
 const errText = k => (errors[k] ? $t(errors[k]) : '')
 const clearErr = k => { delete errors[k] }
@@ -174,13 +247,11 @@ const sizeText = n => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` :
 
 async function takeFile(f) {
   if (!f) return
-  const bad = validateFile(f)
-  if (bad) {
-    errors.file = `reqdoc.err_file_${bad}`
-    return
-  }
   delete errors.file
+  // 0.8.0 类型 / 大小不对也先收下(文件名留在框里), 红条说清原因, 提交按钮禁用
   file.value = f
+  runCheck()
+  if (localFileCheck(f)) return
   if (titleTouched && form.title.trim()) return
   titleTouched = false
   delete errors.title
@@ -212,6 +283,8 @@ function onDrop(e) {
 }
 function removeFile() {
   file.value = null
+  check.value = null
+  checkSeq++
   if (!titleTouched) form.title = ''
 }
 
@@ -264,7 +337,15 @@ async function submit() {
     }
     emit('update:modelValue', false)
   } catch (e) {
-    // 后端校验(类型 / 大小 / 项目)也就地显示在对应字段, 其余弹提示
+    // 0.8.0 服务端二次校验拒绝(422 + details): 红条 + 原因 + 建议, 提交按钮随之禁用
+    const rejected = checkFromError(e)
+    if (rejected) {
+      checkSeq++
+      checking.value = false
+      check.value = rejected
+      return
+    }
+    // 后端校验(项目等)就地显示在对应字段, 其余弹提示
     const msg = e.message || ''
     if (mode.value === 'upload' && /\.md|\.docx|\.pdf|docx|pdf|文件|file/i.test(msg) && !isEdit.value) errors.file = msg
     else ElMessage.error(msg)
@@ -276,6 +357,9 @@ async function submit() {
 
 <style scoped>
 .rd-mode { margin-bottom: 14px; }
+.rd-spec-hint { font-size: 13px; color: #5c574f; background: #f6f5f2; border-radius: 8px; padding: 8px 12px; margin: -6px 0 12px; line-height: 1.5; }
+.rd-spec-hint a { color: #d2521e; font-weight: 600; }
+.rd-check-block { width: 100%; }
 .rd-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .rd-project { flex: 1 1 220px; min-width: 0; }
 .rd-title { flex: 2 1 260px; min-width: 0; }

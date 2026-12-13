@@ -51,10 +51,10 @@ export function voidImpact(handleFunctions, n) {
   return { key: handleFunctions === 'ARCHIVE' ? 'reqdoc.void_impact_archive' : 'reqdoc.void_impact_detach', params: { n: count } }
 }
 
-// ---------------- 上传校验(与后端 multer 一致: .md/.markdown/.docx/.pdf, ≤20MB) ----------------
+// ---------------- 上传校验(与后端 multer 一致: .md/.markdown/.docx/.pdf, ≤10MB; 0.8.0 从 20MB 收到 10MB, 见 reqDocCheck.js) ----------------
 export const ACCEPT_EXT = ['md', 'markdown', 'docx', 'pdf']
 export const ACCEPT_ATTR = '.md,.markdown,.docx,.pdf'
-export const MAX_FILE_MB = 20
+export const MAX_FILE_MB = 10
 export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 
 export function fileExt(name) {
@@ -272,7 +272,7 @@ export function functionCountText(row) {
 
 // ---------------- 功能解析来源(0.7.2) ----------------
 // 后端 POST /:id/extract 按 S1 功能清单 → S2 同义标题 → S3 全文找表 → S4 列表 依次尝试, 返回用了哪条、从哪个章节
-export const EXTRACT_STRATEGIES = ['S1', 'S2', 'S3', 'S4']
+export const EXTRACT_STRATEGIES = ['S1', 'S2', 'S3', 'S4', 'SP']
 
 /** 解析结果 → 来源那句话的 i18n {key, params}: 「从「## 三、功能需求」解析出 12 条（按表格）」; 没有章节标题时不提章节 */
 export function extractSourceText(r) {

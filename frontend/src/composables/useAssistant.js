@@ -21,7 +21,8 @@ const state = reactive({
   sending: false,
   loadedId: null,        // 已经拉过消息的会话 id
   showHistory: false,
-  history: []
+  history: [],
+  pendingInput: null     // 0.8.0 别的页面塞进输入框的话(如《需求文档规范》的「用 AI 写需求文档」), 抽屉取走后清空
 })
 
 watch(() => [state.open, state.conversationId], () => {
@@ -86,6 +87,12 @@ async function removeConversation(id) {
   if (state.conversationId === id) newChat()
 }
 
+/** 打开抽屉并把一段话放进输入框(不自动发送, 让人补完自己的需求再发) */
+async function prefill(text) {
+  state.pendingInput = String(text || '')
+  await openPanel()
+}
+
 export function useAssistant() {
-  return { state, openPanel, newChat, send, loadStatus, loadConversation, loadHistory, removeConversation }
+  return { state, openPanel, newChat, send, loadStatus, loadConversation, loadHistory, removeConversation, prefill }
 }

@@ -860,7 +860,8 @@
     "user_guide": "User guide",
     "document_not_found": "Document not found",
     "pick_document_from_menu_on_left": "Pick a document from the menu on the left.",
-    "blockquote_failed_load_document_new_version": "<blockquote>Failed to load the document. A new version may have just been released; <strong>refresh the page</strong>.</blockquote>"
+    "blockquote_failed_load_document_new_version": "<blockquote>Failed to load the document. A new version may have just been released; <strong>refresh the page</strong>.</blockquote>",
+    "featured": "Read before uploading a requirement doc"
   },
   "layout": {
     "docs": "Docs",
@@ -2120,7 +2121,11 @@
     "leader_is_manager": "Department heads are project managers",
     "leader_is_manager_note": "People who lead a department in Yihu One become project managers when they sign in, unless an admin has set their role here.",
     "platform_messages": "Send to DingTalk / Feishu / WeCom",
-    "platform_messages_note": "Important notifications (@:{'term.feature'} assigned, timesheet approvals, mentions) are also sent to the person through {p0}."
+    "platform_messages_note": "Important notifications (@:{'term.feature'} assigned, timesheet approvals, mentions) are also sent to the person through {p0}.",
+    "tab_reqdoc": "Requirement docs",
+    "reqdoc_strict": "Strict requirement doc checks",
+    "reqdoc_strict_note": "When on, suggestion-level issues (no acceptance criteria / no numbers / fewer than 3 features / duplicate names) also block uploads and submissions for review. Off by default.",
+    "reqdoc_strict_rules": "See the rules in the requirement doc spec"
   },
   "okr": {
     "menu": "Weekly OKR",
@@ -2802,7 +2807,9 @@
     "settings": "Settings",
     "requirement_docs": "Requirement docs",
     "functions": "Features",
-    "delivery_views": "Delivery"
+    "delivery_views": "Delivery",
+    "docs_center": "Docs center",
+    "reqdoc_spec": "Requirement doc spec"
   },
   "today": {
     "okr_week": "This week's OKR",
@@ -3055,7 +3062,7 @@
     "title_ph_write": "e.g. Customer portal · phase 1",
     "drop_here": "Drop a file here, or",
     "pick_file": "browse",
-    "file_hint": ".md / .docx / .pdf, up to 20MB. Word and PDF are converted for preview; the original is kept.",
+    "file_hint": "Accepts .md / .docx / .pdf, up to 10MB per file. The file is checked against the requirement doc spec as soon as you pick it; Word and PDF are converted for preview and the original is kept.",
     "remove_file": "Remove",
     "content_label": "Content",
     "content_ph": "Write the requirements in Markdown. Put the feature list in a table under \"## 四、功能清单\" (columns: 编号 / 功能名称 / 说明 / 验收标准 / 优先级) so it can be parsed into features.",
@@ -3074,7 +3081,7 @@
     "err_title": "Enter a title",
     "err_content": "Content can't be empty",
     "err_file_type": "Only .md / .docx / .pdf files (save old .doc files as .docx first)",
-    "err_file_size": "The file is larger than 20MB",
+    "err_file_size": "File is larger than 10MB",
     "err_file_empty": "Choose a file",
     "back_list": "Requirement docs",
     "version": "v{v}",
@@ -3122,7 +3129,8 @@
       "S1": "table",
       "S2": "table",
       "S3": "best table in the document",
-      "S4": "list"
+      "S4": "list",
+      "SP": "PDF text lines"
     },
     "extract_draft_tip": "Check them and click \"Confirm & import\"; delete any rows you don't want first. Features already imported with the same number are updated, not duplicated.",
     "extract_skipped": "Skipped: {list}",
@@ -3522,5 +3530,88 @@
     "bulk_failed": "Bulk edit failed, nothing changed: {msg}",
     "bulk_pick_person": "Pick an assignee",
     "bulk_pick_date": "Pick a due date"
+  },
+  "reqdocCheck": {
+    "spec_hint_lead": "Not sure how to write it? See the",
+    "spec_hint_link": "requirement doc spec",
+    "checking": "Checking against the requirement doc spec…",
+    "pass": "Passed",
+    "warn": "Suggestions",
+    "reject": "Cannot submit",
+    "reject_submit": "Cannot submit for review",
+    "pass_from": "Found {n} features in \"{section}\"",
+    "pass_n": "Found {n} features",
+    "headings_title": "All {n} headings in the document, and why no features were found under them:",
+    "no_headings": "The document has no headings at all.",
+    "tables_title": "Why the {n} tables in the document were not used:",
+    "open_existing": "Open existing doc {no}",
+    "suggestions": "How to fix:",
+    "strict_on": "An admin turned on strict requirement doc checks: fix the {n} suggestions below before submitting.",
+    "warn_note": "These are only suggestions; you can still submit. Fixing them makes decomposition and acceptance easier.",
+    "warn_note_submit": "These are only suggestions; you can still submit for review.",
+    "write_note": "You can save an online draft now; these rules are enforced when you submit it for review.",
+    "see_spec": "See the requirement doc spec",
+    "download_template": "Download template (.md)",
+    "submit_blocked_tip": "The content does not meet the requirement doc spec. Fix it before submitting for review (see the red bar below).",
+    "submit_rejected": "Submission blocked: the content does not meet the requirement doc spec. See the red bar for why.",
+    "local": {
+      "REQDOC_FILE_TYPE": "\"{name}\" is a {ext} file. Requirement docs must be .md / .docx / .pdf",
+      "REQDOC_FILE_TOO_LARGE": "The file is {mb} MB, over the {max} MB limit"
+    },
+    "suggest": {
+      "REQDOC_FILE_TYPE": {
+        "1": "Save it as .docx from Word, or write it as .md, then upload",
+        "2": "Old .doc / .wps / images / archives are not supported; convert first",
+        "3": "Not sure how to write it: download the template from the spec and fill it in"
+      },
+      "REQDOC_FILE_TOO_LARGE": {
+        "1": "Compress or remove large images (only text and tables are parsed)",
+        "2": "If there is a lot of content, split it into several requirement docs",
+        "3": "Put screenshots and mockups in the knowledge base; keep only text and the feature table in the doc"
+      }
+    }
+  },
+  "reqdocSpec": {
+    "title": "Requirement doc spec",
+    "subtitle": "How to write a requirement doc so the system can split it into features automatically. Uploads are checked against the rules on this page.",
+    "download_template": "Download template",
+    "go_upload": "Upload a requirement doc",
+    "sec": {
+      "summary": "In one sentence",
+      "structure": "Required structure",
+      "alternatives": "Accepted alternatives",
+      "bad": "Common failing examples",
+      "skill": "Skill prompt (for AI)",
+      "template": "Template download",
+      "rules": "Validation rules"
+    },
+    "copy": "Copy",
+    "copied": "Copied",
+    "copy_failed": "Copy failed; select the text and copy it manually",
+    "copy_skill": "Copy skill",
+    "structure_note_heading": "The heading of the feature section must contain 「功能」 (recommended: 「四、功能清单」); numbering is up to you.",
+    "structure_note_row": "One feature per table row; column order is free, but the 「功能名称」 (feature name) column is required.",
+    "col": "Column",
+    "col_need": "Required?",
+    "col_rule": "How to write it",
+    "alternatives_lead": "The system looks for features in this order and stops at the first hit. Non-standard layouts work as long as they match one of these:",
+    "why": "Why it fails: ",
+    "fix": "Fix: ",
+    "skill_lead": "Give this to an AI assistant (or save it as a skill in your repo) and it will write requirement docs that follow this spec.",
+    "ai_write": "Write a requirement doc with AI",
+    "ai_off": "The AI assistant module is off. Copy the text into your usual AI tool.",
+    "skill_save_hint": "In a repo you can save it as a skill, e.g. .claude/skills/reqdoc-writer/SKILL.md, so Claude Code / Codex follow it when writing requirement docs.",
+    "template_lead": "A complete sample requirement doc (four features, all five columns). Download it and replace the content with your project; it passes the checks as is.",
+    "rules_lead": "The server is the source of truth: checked once when you pick the file, again on the file actually received when you click Upload, and again on the current content when you submit for review.",
+    "rule_effect": "Result",
+    "rule_when": "Triggered when",
+    "will_reject": "Rejects",
+    "will_warn": "Warns",
+    "strict_rejects": "Also rejects in strict mode",
+    "strict_on": "Now: strict checks are ON — warnings also reject.",
+    "strict_off": "Now: strict checks are OFF (default) — warnings only warn; you can still submit.",
+    "strict_where": "Change in System settings → Requirement docs",
+    "strict_admin_only": "(only admins can change this in System settings)",
+    "rules_when_checked": "A rejection shows the error code, the reason, three actionable suggestions and a link to this page; for 0 features it also lists every heading in the document and why each was skipped."
   }
 }

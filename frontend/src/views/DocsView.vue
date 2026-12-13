@@ -9,16 +9,26 @@
           <div class="docs-nav-title">{{ $t('docsView.user_guide') }}</div>
           <div v-for="g in DOC_GROUPS" :key="g.title" class="docs-group">
             <div class="docs-group-title">{{ g.title }}</div>
-            <router-link v-for="d in g.docs" :key="d.slug"
-                         :to="`/docs/${d.slug}`"
-                         :class="['docs-link', { active: d.slug === slug }]">
-              {{ d.title }}
-            </router-link>
+            <template v-for="d in g.docs" :key="d.slug">
+              <!-- 0.8.0 后台交互页(需求文档规范): 新窗口打开 -->
+              <a v-if="d.href" :href="withBase(d.href)" target="_blank" rel="noopener" class="docs-link docs-link-ext" :data-test="`docs-link-${d.slug}`">{{ d.title }} ↗</a>
+              <router-link v-else
+                           :to="`/docs/${d.slug}`"
+                           :class="['docs-link', { active: d.slug === slug }]">
+                {{ d.title }}
+              </router-link>
+            </template>
           </div>
         </aside>
 
         <!-- 正文 -->
         <main class="docs-main">
+          <!-- 0.8.0 置顶卡片: 需求文档规范(上传需求文档前必看) -->
+          <a v-for="f in FEATURED_DOCS" :key="f.slug" :href="withBase(f.href)" target="_blank" rel="noopener" class="docs-card" :data-test="`docs-card-${f.slug}`">
+            <span class="docs-card-badge">{{ $t('docsView.featured') }}</span>
+            <span class="docs-card-title">{{ f.title }} ↗</span>
+            <span class="docs-card-desc">{{ f.desc }}</span>
+          </a>
           <template v-if="doc">
             <div class="doc-desc">{{ doc.desc }}</div>
             <article class="md-doc" v-html="html"></article>
@@ -41,7 +51,8 @@ import { getBrand } from '@/api/edition.js'
 import { useRoute, useRouter } from 'vue-router'
 import { marked } from 'marked'
 import PlainHeader from '@/components/common/PlainHeader.vue'
-import { DOC_GROUPS, DEFAULT_SLUG, findDoc } from '@/docs/manifest.js'
+import { DOC_GROUPS, DEFAULT_SLUG, FEATURED_DOCS, findDoc } from '@/docs/manifest.js'
+import { withBase } from '@/utils/base.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -53,6 +64,11 @@ const html = ref('')
 watch(slug, load, { immediate: true })
 
 async function load() {
+  // 卡片条目(后台交互页)直达 /docs/<slug> 时跳到它的真实地址
+  if (doc.value?.href) {
+    router.replace(doc.value.href)
+    return
+  }
   if (!doc.value) {
     // 直达了不存在的 slug: 回默认文档
     if (route.params.slug && DEFAULT_SLUG) router.replace(`/docs/${DEFAULT_SLUG}`)
@@ -83,6 +99,14 @@ async function load() {
 .docs-link { display: block; padding: 7px 10px; border-radius: 8px; font-size: 14px; color: #5c574f; text-decoration: none; }
 .docs-link:hover { background: #f0eee9; color: #1c1917; }
 .docs-link.active { background: #1c1917; color: #fff; font-weight: 600; }
+
+/* 0.8.0 置顶卡片 */
+.docs-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; margin-bottom: 18px; border: 1px solid #f3c9b4; background: #fff7f2; border-radius: 10px; text-decoration: none; color: #33302b; }
+.docs-card:hover { border-color: #d2521e; }
+.docs-card-badge { align-self: flex-start; font-size: 11px; font-weight: 700; color: #fff; background: #d2521e; border-radius: 4px; padding: 1px 6px; }
+.docs-card-title { font-size: 16px; font-weight: 700; color: #1c1917; }
+.docs-card-desc { font-size: 13px; color: #5c574f; line-height: 1.6; }
+.docs-link-ext { color: #d2521e; }
 
 /* 正文 */
 .docs-main { flex: 1; min-width: 0; background: #fff; border: 1px solid #eae7e2; border-radius: 14px; padding: 36px 44px 48px; }

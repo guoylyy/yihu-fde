@@ -7,6 +7,13 @@ export const DOC_GROUPS = [
     title: '员工上手',
     docs: [
       {
+        // 0.8.0 需求文档规范是后台里的交互页(可复制模板 / Skill、塞进 AI 助手、看实时校验规则), 这里只放卡片入口
+        slug: 'reqdoc-spec',
+        title: '需求文档规范：怎样写才能被自动拆解',
+        desc: '0.8.0：必备结构与可复制模板、可接受的等价写法、4 个常见不合格示例、给 AI 用的 Skill 描述、模板下载、上传校验规则（哪些会提示、哪些会拒绝）',
+        href: '/admin/docs/reqdoc-spec'
+      },
+      {
         slug: 'dev-workflow',
         title: '员工开发工作流：从零到交付',
         desc: 'v2.0.0：开会→需求→任务→开发→回写→报工时 全流程教程，含环境配置与 10 分钟跟练路径',
@@ -81,7 +88,10 @@ export const DOC_GROUPS = [
 ]
 
 export const ALL_DOCS = DOC_GROUPS.flatMap(g => g.docs)
-export const DEFAULT_SLUG = ALL_DOCS[0]?.slug
+// 默认打开第一篇 Markdown 文档(href 卡片是外链到后台页面, 不能当默认页)
+export const DEFAULT_SLUG = ALL_DOCS.find(d => !d.href)?.slug
+/** 0.8.0 置顶卡片: 有 href 的条目(后台交互页) */
+export const FEATURED_DOCS = ALL_DOCS.filter(d => d.href)
 
 export function findDoc(slug) {
   return ALL_DOCS.find(d => d.slug === slug) || null

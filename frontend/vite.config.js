@@ -56,6 +56,11 @@ export default defineConfig({
         // 带上浏览器看到的主机名: 统一登录的回调地址按它推导
         configure: (proxy) => proxy.on('proxyReq', (proxyReq, req) => proxyReq.setHeader('x-forwarded-host', req.headers.host))
       },
+      // 0.8.0 文档中心下载件(需求文档模板)由后端托管
+      '/docs/templates': {
+        target: process.env.VITE_API_TARGET || 'http://localhost:3005',
+        changeOrigin: true
+      },
       // 本地存储驱动的上传文件由后端托管
       '/uploads': {
         target: process.env.VITE_API_TARGET || 'http://localhost:3005',

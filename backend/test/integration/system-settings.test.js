@@ -27,7 +27,7 @@ describe('API: /api/fde/system-settings', () => {
     const r = await admin.get('/api/fde/system-settings')
     assert.equal(r.code, 0)
     const keys = r.data.settings.map(s => s.key)
-    assert.deepEqual(keys.sort(), ['auth.leaderIsManager', 'notify.platform', 'obsidianVaultPath'])
+    assert.deepEqual(keys.sort(), ['auth.leaderIsManager', 'notify.platform', 'obsidianVaultPath', 'reqdoc.strictValidation'])
     assert.equal(r.data.settings.find(s => s.key === 'obsidianVaultPath').default, '~/智存同步空间')
     assert.equal(r.data.platform, null)
   })

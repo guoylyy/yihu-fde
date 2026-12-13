@@ -163,7 +163,7 @@ describe('需求文档 P1-a', () => {
     const dxExtract = await api(PM.token).post(`${R}/${dx.data.id}/extract`)
     assert.equal(dxExtract.data.total, 2)
 
-    const pdf = await postForm(PM.token, R, { projectId: P.id }, { buffer: makePdf('Packing requirement PDF'), name: 'scan.pdf' })
+    const pdf = await postForm(PM.token, R, { projectId: P.id }, { buffer: makePdf(['Packing requirement PDF', 'F-01 Daily report P0', 'F-02 Scan box P1', 'F-03 Export P2']), name: 'scan.pdf' })
     assert.equal(pdf.status, 200, pdf.message)
     docIds.push(pdf.data.id)
     assert.equal(pdf.data.docType, 'PDF')
@@ -173,9 +173,10 @@ describe('需求文档 P1-a', () => {
     assert.ok(pdfDetail.data.originalUrl)
     assert.equal((await fetch(`${BASE}${pdfDetail.data.originalUrl}`)).status, 200)
 
+    // 0.8.0 类型不对 → 422 REQDOC_FILE_TYPE(需求文档校验规则, 不再是 400 VALIDATION)
     const bad = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('x'), name: 'a.txt' })
-    assert.equal(bad.status, 400)
-    assert.equal(bad.error, 'VALIDATION')
+    assert.equal(bad.status, 422)
+    assert.equal(bad.error, 'REQDOC_FILE_TYPE')
   })
 
   test('⑤ extract: 草稿数 = 数据行数(空行/分隔行不算), 按表头映射; 不落库; 没章节 → 422 NO_FUNCTION_TABLE', async () => {
@@ -496,11 +497,12 @@ describe('需求文档 P1-a', () => {
   })
 
   test('P1-b2 标题: 不带 title 时取正文第一个「# 标题」(跳过代码块、去收尾 #), 没有一级标题才用文件名', async () => {
-    const fenced = '```\n# 代码里的井号不算\n```\n\n# 真正的标题 ##\n\n正文'
+    const TABLE = '\n\n## 功能清单\n\n| 编号 | 功能名称 | 验收标准 |\n|---|---|---|\n| F-1 | 甲 | a |\n| F-2 | 乙 | b |\n| F-3 | 丙 | c |\n'
+    const fenced = '```\n# 代码里的井号不算\n```\n\n# 真正的标题 ##\n\n正文' + TABLE
     const a = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from(fenced), name: 'rd.md' })
     assert.equal(a.status, 200, a.message)
     assert.equal(a.data.title, '真正的标题')
-    const b = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('## 只有二级标题\n正文'), name: 'rd.md' })
+    const b = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('## 只有二级标题\n正文' + TABLE), name: 'rd.md' })
     assert.equal(b.data.title, 'rd', '没有一级标题 → 文件名')
     const c = await api(PM.token).post(R, { projectId: String(P.id), title: '  ', contentMd: '# 在线写的标题\n\n正文' })
     assert.equal(c.status, 200, c.message)

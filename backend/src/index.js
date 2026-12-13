@@ -3,6 +3,7 @@ import 'dotenv/config'
 import { basePathOf } from './lib/platform.js'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 import cors from 'cors'
 import { startCronJobs } from './lib/cron.js'
@@ -159,6 +160,19 @@ app.use('/api', devlogRouter)
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', version: APP_VERSION, timestamp: new Date().toISOString() })
 })
+
+// 0.8.0 文档中心的下载件(需求文档模板等): GET /docs/templates/<file>, 一律以附件下载。
+// 文件在 backend/public/templates/; 镜像里 /app/public 是前端构建, Dockerfile 把模板单独拷进 /app/public/templates
+const TEMPLATES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/templates')
+app.use('/docs/templates', express.static(TEMPLATES_DIR, {
+  index: false,
+  dotfiles: 'deny',
+  setHeaders: (res, file) => {
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'no-cache')
+  }
+}))
 
 // 前端页面: 配了 STATIC_DIR(装在以虎 One 上时根目录 Dockerfile 会配)就由后端托管; 独立部署用 frontend/ 的 nginx 镜像。
 // 平台上的地址带前缀(/apps/<code>/), 返回 index.html 时把 <base href> 换成实际前缀, 页面里的资源、路由、接口都跟着走

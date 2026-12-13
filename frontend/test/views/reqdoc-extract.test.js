@@ -21,7 +21,7 @@ test('来源文案: 「从「## 三、功能需求」解析出 12 条（按表�
   assert.equal(fill(zh.extract_src_nosec, { ...s3.params, how: zh.extract_how.S3 }), '从正文解析出 4 条（全文找表）')
   assert.equal(extractSourceText(null), null)
   assert.equal(extractSourceText({ strategy: 'S9' }), null)
-  assert.deepEqual(EXTRACT_STRATEGIES, ['S1', 'S2', 'S3', 'S4'])
+  assert.deepEqual(EXTRACT_STRATEGIES, ['S1', 'S2', 'S3', 'S4', 'SP'])  // 0.8.0 SP = PDF 文字行
 })
 
 test('422 NO_FUNCTION_TABLE → 取 details(标题 / 跳过原因 / 建议); 别的错误返回 null', () => {
@@ -64,5 +64,5 @@ test('文案: 中英都有, 三条路说清楚; 理由四种都有', () => {
   assert.match(zh.extract_way_heading, /含「功能」二字/)
   assert.match(zh.extract_way_table, /编号 \/ 名称 \/ 说明 \/ 验收标准/)
   assert.deepEqual(Object.keys(zh.extract_reason).sort(), ['DOC_TITLE', 'EXCLUDED', 'NOT_MATCHED', 'NO_TABLE'])
-  assert.deepEqual(Object.keys(en.extract_how), ['S1', 'S2', 'S3', 'S4'])
+  assert.deepEqual(Object.keys(en.extract_how), ['S1', 'S2', 'S3', 'S4', 'SP'])
 })

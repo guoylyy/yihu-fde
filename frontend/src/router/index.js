@@ -146,6 +146,8 @@ const routes = [
       // 基础配置 · 团队管理（一人可属多团队, 即时消息通知按团队定位接收人）
       { path: 'teams', name: 'AdminTeams', component: () => import('@/views/admin/Teams.vue'),
         meta: { requiredPerm: 'team.manage', requiredRoles: ['ADMIN'] } },
+      // 0.8.0 文档中心 ·《需求文档规范》(要求 / 示例 / Skill / 模板 / 校验规则), 全员可看; 上传弹窗「看规范」新窗口打开这里
+      { path: 'docs/reqdoc-spec', name: 'AdminReqDocSpec', component: () => import('@/views/admin/docs/ReqDocSpec.vue') },
       // 一切未匹配的 /admin 子路径兜底回工作台, 不留白屏
       { path: ':pathMatch(.*)*', redirect: '/admin/workbench' }
     ]

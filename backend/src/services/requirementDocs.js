@@ -18,7 +18,14 @@ export const ERR = {
   // 0.7.7 移除 / 作废
   VOID_PENDING:            { status: 409, code: 8311, error: 'VOID_PENDING' },
   DELETE_NOT_ALLOWED:      { status: 409, code: 8312, error: 'DELETE_NOT_ALLOWED' },
-  DOC_VOIDED:              { status: 409, code: 8313, error: 'DOC_VOIDED' }
+  DOC_VOIDED:              { status: 409, code: 8313, error: 'DOC_VOIDED' },
+  // 0.8.0 需求文档校验(services/reqdocValidation.js): 拒绝一律 422, code 分细; details = 完整校验结果
+  REQDOC_FILE_TYPE:        { status: 422, code: 8320, error: 'REQDOC_FILE_TYPE' },
+  REQDOC_FILE_TOO_LARGE:   { status: 422, code: 8321, error: 'REQDOC_FILE_TOO_LARGE' },
+  REQDOC_EMPTY:            { status: 422, code: 8322, error: 'REQDOC_EMPTY' },
+  REQDOC_NO_FUNCTIONS:     { status: 422, code: 8323, error: 'REQDOC_NO_FUNCTIONS' },
+  REQDOC_DUPLICATE_TITLE:  { status: 422, code: 8324, error: 'REQDOC_DUPLICATE_TITLE' },
+  REQDOC_STRICT:           { status: 422, code: 8325, error: 'REQDOC_STRICT' }
 }
 
 export class DocError extends Error {
@@ -230,7 +237,7 @@ export function normalizePriority(raw) {
 const EXCLUDE_RE = /非功能|不在范围|背景|术语|修订记录/
 const S1_RE = /功能清单/
 const S2_TIERS = [/功能/, /交付内容|本期交付|需求项/, /需求|范围/]
-export const PARSE_STRATEGIES = ['S1', 'S2', 'S3', 'S4']
+export const PARSE_STRATEGIES = ['S1', 'S2', 'S3', 'S4', 'SP']
 export const NO_FUNCTION_SUGGESTION = '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字'
 
 // 列名: 先精确匹配, 再按「包含」宽容匹配; 其余列忽略, 缺列不报错, 缺名称列这张表就不算功能表
@@ -559,7 +566,7 @@ export function parseWarnings(items) {
  *   skippedHeadings: [{title, line, reason}] 跳过的章节, reason = EXCLUDED(含非功能/背景等) | NO_TABLE(标题像功能章节但下面没有能用的表 / 列表)
  * 都没有 → DocError NO_FUNCTION_TABLE, details = {headings, skippedHeadings(全部标题及原因, 另有 NOT_MATCHED / DOC_TITLE), suggestion}
  */
-export function parseFunctions(md) {
+export function parseFunctions(md, { plainText = false } = {}) {
   const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n')
   const { headings, tables, lists } = scanDoc(lines)
   const level1 = headings.filter(h => h.level === 1)
@@ -624,6 +631,13 @@ export function parseFunctions(md) {
     return hit('S4', path[path.length - 1] || null, null, bestList.items)
   }
 
+  // SP(0.8.0, 仅 PDF): 抽出来的纯文字没有 Markdown 结构, 表格行变成「F-01 名称 说明 … P0」——
+  // 同一字母前缀的编号行 ≥2 行才算功能清单(免得「V1 版本说明」这种单行误伤), 取最多的一组
+  if (plainText) {
+    const sp = plainTextItems(lines)
+    if (sp) return hit('SP', null, null, sp)
+  }
+
   // S5
   const all = headings.map(h => ({
     title: h.title, line: h.line + 1, reason: reasons.get(h) || (h === docTitle ? 'DOC_TITLE' : 'NOT_MATCHED')
@@ -631,8 +645,45 @@ export function parseFunctions(md) {
   const message = headings.length
     ? `没有找到能拆成功能的表格或列表（看了 ${headings.length} 个标题）。建议：${NO_FUNCTION_SUGGESTION}`
     : `文档里没有标题，也没有能拆成功能的表格或列表。建议：${NO_FUNCTION_SUGGESTION}`
+  // 0.8.0 明确反馈: 文档里的表格为什么没用上(落在排除章节 / 认不出名称列 / 没有数据行)
+  const tableNotes = tables.map(t => ({
+    line: t.line + 1,
+    header: t.header,
+    section: pathOf(headings, t.line).slice(-1)[0]?.title || null,
+    reason: inExcluded(headings, t.line, null) ? 'EXCLUDED' : !mapHeader(t.header) ? 'NO_NAME_COLUMN' : 'NO_ROWS'
+  }))
   throw new DocError('NO_FUNCTION_TABLE', message, null, {
-    headings: headings.map(h => h.title), skippedHeadings: all, suggestion: NO_FUNCTION_SUGGESTION
+    headings: headings.map(h => h.title), skippedHeadings: all, suggestion: NO_FUNCTION_SUGGESTION, tables: tableNotes
+  })
+}
+
+const PLAIN_ROW_RE = /^\s*([A-Za-z]{1,6})([-_]?)(\d+(?:[.-]\d+)*)\s+(\S.*)$/
+const PLAIN_PRIORITY_RE = /^(P[0-4]|紧急|最高|高|中|低)$/i
+/** PDF 纯文字行 → 功能草稿: 名称 = 编号后第一段, 末段是优先级就拆出来, 其余当说明; 不够两行返回 null */
+function plainTextItems(lines) {
+  const groups = new Map()
+  lines.forEach((l, i) => {
+    const m = PLAIN_ROW_RE.exec(l)
+    if (!m) return
+    const key = m[1].toUpperCase()
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ m, i })
+  })
+  const best = [...groups.values()].filter(g => g.length >= 2).sort((a, b) => b.length - a.length)[0]
+  if (!best) return null
+  return best.map(({ m, i }) => {
+    const cells = m[4].trim().split(/\t+|\s{2,}|\s+/).filter(Boolean)
+    const last = cells.length > 1 && PLAIN_PRIORITY_RE.test(cells[cells.length - 1]) ? cells.pop() : null
+    const [name, ...rest] = cells
+    return {
+      itemNo: `${m[1]}${m[2]}${m[3]}`,
+      name,
+      description: rest.join(' ') || null,
+      acceptanceCriteria: null,
+      priority: normalizePriority(last),
+      priorityRaw: last,
+      line: i + 1
+    }
   })
 }
 

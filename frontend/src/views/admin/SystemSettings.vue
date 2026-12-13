@@ -63,6 +63,24 @@
         </el-card>
       </el-tab-pane>
 
+      <!-- 0.8.0 需求文档: 严格校验开关(默认关; 开了以后「建议」也拦上传与提交评审) -->
+      <el-tab-pane :label="$t('systemSettings.tab_reqdoc')" name="reqdoc">
+        <el-card shadow="never" class="block-card">
+          <el-form label-width="180px" class="settings-form" @submit.prevent>
+            <el-form-item :label="$t('systemSettings.reqdoc_strict')">
+              <el-switch v-model="form['reqdoc.strictValidation']" data-test="settings-reqdoc-strict" />
+              <div class="field-note">{{ $t('systemSettings.reqdoc_strict_note') }}</div>
+              <div class="field-note">
+                <router-link to="/admin/docs/reqdoc-spec" class="note-link">{{ $t('systemSettings.reqdoc_strict_rules') }}</router-link>
+              </div>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="saving" data-test="settings-reqdoc-save" @click="save">{{ $t('common.save') }}</el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
+
       <!-- OKR: 计划上限(0.6.5) + 免提交名单(仅 ADMIN; 后端 PUT 也只认 ADMIN) -->
       <el-tab-pane v-if="isAdmin" :label="$t('okr.v3.exempt_tab')" name="okr" lazy>
         <el-card shadow="never" class="block-card">
@@ -93,7 +111,7 @@ import OkrExemptSettings from '@/components/okr/OkrExemptSettings.vue'
 import { currentUser } from '@/views/okr/okrPeople.js'
 
 const isAdmin = currentUser().role === 'ADMIN'
-const TABS = ['platform', 'accounts', 'llm', ...(isAdmin ? ['okr'] : [])]
+const TABS = ['platform', 'accounts', 'reqdoc', 'llm', ...(isAdmin ? ['okr'] : [])]
 const route = useRoute()
 const router = useRouter()
 const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'platform')
@@ -143,6 +161,7 @@ onMounted(load)
 .settings-form { max-width: 760px; }
 .field-note { width: 100%; font-size: 12px; color: #a8a29e; line-height: 1.5; margin-top: 4px; }
 .dim { color: #a8a29e; }
+.note-link { color: #d2521e; }
 .error-text { color: var(--el-color-danger); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #f5f5f4; padding: 1px 6px; border-radius: 4px; color: #44403c; margin-left: 6px; }
 </style>

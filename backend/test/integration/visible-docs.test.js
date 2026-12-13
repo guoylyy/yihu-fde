@@ -10,7 +10,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName } from './helpers.js'
+import { api, createTestUser, uniqName, reqdocMd } from './helpers.js'
 import { filterScopeLabel } from '../../src/routes/fde/tasks.js'
 
 const R = '/api/fde/requirement-docs'
@@ -27,7 +27,7 @@ describe('0.7.8 需求文档可见性: 自己提交的必见 + scope + 空态计
   let CUSTOMER, engRow
   const join = (p) => prisma.projectMember.create({ data: { projectId: p.id, userId: BigInt(ENG.id), engineerId: engRow.id, roleInProject: 'DEV' } })
   const create = async (who, p, title) => {
-    const r = await api(who.token).post(R, { projectId: String(p.id), title, contentMd: `# ${title}\n`, docType: 'MD' })
+    const r = await api(who.token).post(R, { projectId: String(p.id), title, contentMd: reqdocMd(title), docType: 'MD' })
     assert.equal(r.status, 200, r.message)
     return r.data
   }

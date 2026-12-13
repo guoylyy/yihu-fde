@@ -28,6 +28,8 @@ RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi 
 COPY backend/src ./src/
 COPY backend/scripts ./scripts/
 COPY --from=web /src/dist ./public
+# 0.8.0 文档中心下载件(需求文档模板), 由后端 GET /docs/templates/* 托管
+COPY backend/public/templates ./public/templates/
 ENV NODE_ENV=production PORT=3000 STATIC_DIR=/app/public
 EXPOSE 3000
 CMD ["sh", "-c", "npx prisma migrate deploy && node src/index.js"]

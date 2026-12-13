@@ -138,6 +138,18 @@ function useExample(text) {
   nextTick(() => inputRef.value?.focus())
 }
 
+// 0.8.0 别的页面通过 useAssistant().prefill() 塞进来的话: 放进输入框(覆盖空输入, 非空时接在后面), 光标放到末尾
+watch(() => state.pendingInput, (text) => {
+  if (text == null) return
+  input.value = input.value.trim() ? `${input.value}\n\n${text}` : text
+  state.pendingInput = null
+  nextTick(() => {
+    const el = inputRef.value?.textarea || inputRef.value?.$el?.querySelector('textarea')
+    inputRef.value?.focus()
+    if (el) el.setSelectionRange(el.value.length, el.value.length)
+  })
+}, { immediate: true })
+
 async function toggleHistory() {
   state.showHistory = !state.showHistory
   if (state.showHistory) await loadHistory()

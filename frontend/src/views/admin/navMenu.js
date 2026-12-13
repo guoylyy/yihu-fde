@@ -2,7 +2,7 @@
 // 纯函数: 传入权限判断, 返回过滤后的分组, 方便单测; 图标用名字, 由 AdminLayout 映射成组件。
 //
 // 0.7.0 P2-b 导航最终形态(需求第八节, 写进 docs/UI-MAP.md, nav-menu.test.js 断言菜单项集合):
-//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 设置
+//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
 // 只摘入口, 路由全部保留:
 //   - 下线模块(资产 / 技能 / 派工 / 通知)直连落提示页「已并入 XX」, 见 retired/retiredModules.js
 //   - 工时: 0.7.1 放回菜单(功能之后), 大家要在里面看自己的报工; 功能详情里的「实际工时」照旧, 两个入口并存
@@ -11,7 +11,7 @@
 // 可见性: 周 OKR 只给 ADMIN 且 okr 模块开着; 其余按各自权限点; 没有可见项的分组不返回
 
 /** 分组 index 单一来源: 模板 :index 与默认展开都用它 */
-export const NAV_GROUPS = { delivery: 'biz', config: 'base-config' }
+export const NAV_GROUPS = { delivery: 'biz', docs: 'docs-center', config: 'base-config' }
 export const DEFAULT_OPENEDS = Object.values(NAV_GROUPS)
 
 /**
@@ -43,6 +43,13 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         { path: '/admin/customers', title: 'common.customers', icon: 'User', show: can('customers') },
         { path: '/admin/knowledge', title: 'common.knowledge_base', icon: 'Reading', show: can('knowledge') },
         { path: '/admin/onboarding', title: 'common.developer_onboarding', icon: 'Guide', show: true }
+      ]
+    },
+    {
+      // 0.8.0 文档中心: 需求文档规范(上传弹窗「看规范」指向这里); 全员可见
+      key: 'docs', index: NAV_GROUPS.docs, title: 'nav.docs_center',
+      items: [
+        { path: '/admin/docs/reqdoc-spec', title: 'nav.reqdoc_spec', icon: 'Notebook', show: true }
       ]
     },
     {

@@ -5,8 +5,8 @@ import { parse } from '@vue/compiler-sfc'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS, NAV_GROUPS } from '../../src/views/admin/navMenu.js'
 import { RETIRED_MODULES, HIDDEN_ENTRIES, wantsLegacy, NOTIFICATIONS_FULL_LIST } from '../../src/views/admin/retired/retiredModules.js'
 
-// 0.7.0 P2-b 导航最终形态(需求第八节, docs/UI-MAP.md); 0.7.1 工时放回(功能之后):
-//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 设置
+// 0.7.0 P2-b 导航最终形态(需求第八节, docs/UI-MAP.md); 0.7.1 工时放回(功能之后); 0.8.0 加「文档中心 · 需求文档规范」:
+//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 文档中心 / 设置
 const allow = () => true
 const paths = (g) => g.items.map(i => i.path)
 const byKey = (groups) => Object.fromEntries(groups.map(g => [g.key, g]))
@@ -14,15 +14,16 @@ const read = rel => readFileSync(new URL(`../../src/${rel}`, import.meta.url), '
 const load = f => JSON.parse(readFileSync(new URL(`../../src/locales/${f}`, import.meta.url), 'utf8'))
 
 const FINAL_DELIVERY = ['/admin/ideas', '/admin/okr', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/customers', '/admin/knowledge', '/admin/onboarding']
+const FINAL_DOCS = ['/admin/docs/reqdoc-spec']
 const FINAL_CONFIG = ['/admin/engineers', '/admin/engineer-profiles', '/admin/users', '/admin/roles', '/admin/teams', '/admin/role-permissions', '/admin/settings']
 // 下线 / 不在最终形态里的入口: 菜单里一个都不能有
 const RETIRED_PATHS = ['/admin/assets', '/admin/skills', '/admin/dispatch', '/admin/notifications']
 const NOT_IN_FINAL = ['/admin/team/members', '/admin/team/skills', '/admin/delivery', '/admin/experience', '/admin/conversations']
 
-test('菜单项集合(最终形态): 我的工作台 / 项目交付 9 项(顺序固定, 0.7.1 工时回到功能之后) / 设置 —— ADMIN 全权限', () => {
+test('菜单项集合(最终形态): 我的工作台 / 项目交付 9 项(顺序固定, 0.7.1 工时回到功能之后) / 文档中心(0.8.0) / 设置 —— ADMIN 全权限', () => {
   const groups = buildNav({ can: allow, role: 'ADMIN' })
-  assert.deepEqual(groups.map(g => g.key), ['today', 'delivery', 'config'])
-  assert.deepEqual(groups.map(g => g.title), ['nav.today', 'nav.delivery', 'nav.settings'])
+  assert.deepEqual(groups.map(g => g.key), ['today', 'delivery', 'docs', 'config'])
+  assert.deepEqual(groups.map(g => g.title), ['nav.today', 'nav.delivery', 'nav.docs_center', 'nav.settings'])
   const g = byKey(groups)
   assert.deepEqual(paths(g.today), ['/admin/workbench'])
   assert.equal(g.today.index, null, '我的工作台是一级菜单项, 不是分组')
@@ -30,8 +31,10 @@ test('菜单项集合(最终形态): 我的工作台 / 项目交付 9 项(顺序
   assert.deepEqual(g.delivery.items.map(i => i.title), ['common.ideas', 'okr.menu', 'nav.requirement_docs', 'common.projects', 'nav.functions', 'common.hours', 'common.customers', 'common.knowledge_base', 'common.developer_onboarding'])
   assert.equal(g.delivery.items.find(i => i.path === '/admin/timesheets').icon, 'Timer')
   assert.deepEqual(paths(g.config), FINAL_CONFIG)
+  assert.deepEqual(paths(g.docs), FINAL_DOCS)
+  assert.deepEqual(g.docs.items.map(i => [i.title, i.icon]), [['nav.reqdoc_spec', 'Notebook']])
   const all = new Set(groups.flatMap(paths))
-  assert.deepEqual([...all].sort(), ['/admin/workbench', ...FINAL_DELIVERY, ...FINAL_CONFIG].sort(), '菜单项集合恰好是最终形态')
+  assert.deepEqual([...all].sort(), ['/admin/workbench', ...FINAL_DELIVERY, ...FINAL_DOCS, ...FINAL_CONFIG].sort(), '菜单项集合恰好是最终形态')
 })
 
 test('菜单显示名: 我的工作台 / 项目交付 / 设置; 项目交付组里的名字(两种语言都有)', () => {
@@ -60,17 +63,19 @@ test('可见性: 周 OKR 只给 ADMIN 且 okr 模块开着; 工时按 timesheet.
   assert.ok(!noOkr.includes('/admin/okr'))
   const engineerPerms = new Set(['projects', 'project.view', 'knowledge', 'idea.view', 'timesheet.view'])
   const eng = byKey(buildNav({ can: p => engineerPerms.has(p), role: 'FDE_ENGINEER' }))
-  assert.deepEqual(Object.keys(eng), ['today', 'delivery'])
+  assert.deepEqual(Object.keys(eng), ['today', 'delivery', 'docs'], '0.8.0 文档中心全员可见')
   assert.deepEqual(paths(eng.delivery), ['/admin/ideas', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/knowledge', '/admin/onboarding'])
   const noTs = buildNav({ can: p => p !== 'timesheet.view', role: 'ADMIN' }).flatMap(paths)
   assert.ok(!noTs.includes('/admin/timesheets'), '没有 timesheet.view 看不到工时')
   const bare = byKey(buildNav({ can: () => false, role: 'FDE_ENGINEER' }))
   assert.deepEqual(paths(bare.delivery), ['/admin/tasks', '/admin/onboarding'])
+  assert.deepEqual(paths(bare.docs), FINAL_DOCS, '没有任何权限也能看需求文档规范')
 })
 
-test('默认展开两个分组; 详情 / 子页高亮所属菜单; 工时页高亮工时; 下线页不高亮任何菜单项', () => {
-  assert.deepEqual(NAV_GROUPS, { delivery: 'biz', config: 'base-config' })
-  assert.deepEqual(DEFAULT_OPENEDS, ['biz', 'base-config'])
+test('默认展开三个分组(0.8.0 加文档中心); 详情 / 子页高亮所属菜单; 工时页高亮工时; 下线页不高亮任何菜单项', () => {
+  assert.deepEqual(NAV_GROUPS, { delivery: 'biz', docs: 'docs-center', config: 'base-config' })
+  assert.deepEqual(DEFAULT_OPENEDS, ['biz', 'docs-center', 'base-config'])
+  assert.equal(activeMenuPath('/admin/docs/reqdoc-spec'), '/admin/docs/reqdoc-spec')
   assert.equal(activeMenuPath('/admin/projects/3'), '/admin/projects')
   assert.equal(activeMenuPath('/admin/projects/3/summary'), '/admin/projects')
   assert.equal(activeMenuPath('/admin/requirement-docs/12'), '/admin/requirement-docs')
@@ -97,6 +102,7 @@ test('AdminLayout: 桌面与手机抽屉都从 navGroups 渲染; 不硬编码下
   assert.deepEqual(NOTIFICATIONS_FULL_LIST, { path: '/admin/notifications', query: { legacy: '1' } })
   assert.doesNotMatch(src, /\b(Collection|ChatLineSquare)\b/, '下线菜单的图标不再引入')
   assert.match(layout.scriptSetup.content, /const NAV_ICONS = \{[^}]*\bTimer\b[^}]*\}/, '0.7.1 工时菜单图标')
+  assert.match(layout.scriptSetup.content, /const NAV_ICONS = \{[^}]*\bNotebook\b[^}]*\}/, '0.8.0 文档中心菜单图标')
 })
 
 test('下线模块直连: 路由保留, 落 RetiredModule 提示页「已并入 XX」, 不 404; 旧页面文件不删; ?legacy=1 才开旧页面', () => {

@@ -97,7 +97,7 @@ test('已批准: 只读 —— 只剩下载 / 导出, 没有重新解析 / 确�
 })
 
 // ---------------- 上传校验 ----------------
-test('上传: 只收 md/markdown/docx/pdf, ≤20MB, 非空; 标题默认取文件名', () => {
+test('上传: 只收 md/markdown/docx/pdf, ≤10MB(0.8.0), 非空; 标题默认取文件名', () => {
   assert.equal(validateFile({ name: 'a.md', size: 10 }), null)
   assert.equal(validateFile({ name: 'A.DOCX', size: 10 }), null)
   assert.equal(validateFile({ name: 'x.markdown', size: 10 }), null)

@@ -11,7 +11,9 @@ export const SETTING_DEFS = [
   // 站内通知同时经以虎 One 发到本人的钉钉 / 飞书 / 企业微信
   { key: 'notify.platform', group: 'notify', type: 'bool', default: true },
   // 经验库单向同步到 Obsidian 的 vault 根目录(支持 ~), 只写其下 07.FDE经验/
-  { key: 'obsidianVaultPath', group: 'devlog', type: 'string', default: '~/智存同步空间' }
+  { key: 'obsidianVaultPath', group: 'devlog', type: 'string', default: '~/智存同步空间' },
+  // 0.8.0 需求文档严格校验: 开了以后「建议」(缺验收 / 缺编号 / 少于 3 条 / 名称重复)也拦上传与提交评审
+  { key: 'reqdoc.strictValidation', group: 'reqdoc', type: 'bool', default: false }
 ]
 const DEF_BY_KEY = new Map(SETTING_DEFS.map(d => [d.key, d]))
 

@@ -176,6 +176,15 @@ export function lockOkrLimits() {
 
 export { BASE }
 
+/**
+ * 0.8.0 起提交评审 / 上传会按需求文档规范校验(0 功能 → 422): 测试里要「一份合格的需求文档」时用这个,
+ * 五列功能表、n 行(默认 3, 不触发「少于 3 条」建议)
+ */
+export function reqdocMd(title = '需求文档', n = 3) {
+  const rows = Array.from({ length: n }, (_, i) => `| F-0${i + 1} | ${title} 功能${i + 1} | 说明${i + 1} | 验收${i + 1} | P1 |`)
+  return `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 |\n|---|---|---|---|---|\n${rows.join('\n')}\n`
+}
+
 // ---------- 助手 stub 探测 ----------
 // 助手相关用例要靠 stub 大模型(按关键词出确定的工具调用)。后端没以 FDE_LLM_STUB=1 启动时这组用例跳过而不是失败,
 // 免得「打到了演示后端」被误读成功能坏了。判定: GET /api/fde/assistant/status 的 data.stub(只有 stub 模式为 true)

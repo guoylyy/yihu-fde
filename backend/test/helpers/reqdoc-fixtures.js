@@ -29,9 +29,11 @@ export async function makeDocx(blocks) {
   return zip.generateAsync({ type: 'nodebuffer' })
 }
 
-/** 单页、只含一行 ASCII 文字的最小合法 PDF(xref 偏移现算) */
+/** 单页 ASCII 文字的最小合法 PDF(xref 偏移现算); text 可以是一行或多行(数组, 0.8.0 用来造「编号行」功能清单) */
 export function makePdf(text) {
-  const content = `BT /F1 18 Tf 72 720 Td (${text.replace(/[()\\]/g, '\\$&')}) Tj ET`
+  const lines = Array.isArray(text) ? text : [text]
+  const esc = t => t.replace(/[()\\]/g, '\\$&')
+  const content = `BT /F1 18 Tf 72 720 Td 22 TL ${lines.map((l, i) => `${i ? 'T* ' : ''}(${esc(l)}) Tj`).join(' ')} ET`
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

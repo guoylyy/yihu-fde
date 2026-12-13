@@ -720,6 +720,12 @@ export const fde = {
       ? request('/api/fde/requirement-docs', { method: 'POST', body: data, timeout: 120000 })
       : request('/api/fde/requirement-docs', { method: 'POST', body: JSON.stringify(data) }),
     detail: (id) => request(`/api/fde/requirement-docs/${id}`),
+    // 0.8.0 校验(服务端为准): 上传预检 FormData(file [+ projectId, title]) 或 JSON {contentMd, projectId, title}; 一律 200 + 结果
+    validate: (data) => data instanceof FormData
+      ? request('/api/fde/requirement-docs/validate', { method: 'POST', body: data, timeout: 120000 })
+      : request('/api/fde/requirement-docs/validate', { method: 'POST', body: JSON.stringify(data) }),
+    validation: (id) => request(`/api/fde/requirement-docs/${id}/validation`),
+    validationRules: () => request('/api/fde/requirement-docs/validation-rules'),
     update: (id, data) => request(`/api/fde/requirement-docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     submit: (id, comment) => request(`/api/fde/requirement-docs/${id}/submit`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     approve: (id, comment) => request(`/api/fde/requirement-docs/${id}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),

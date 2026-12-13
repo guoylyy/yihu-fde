@@ -58,7 +58,10 @@
         <div class="rdd-actions" data-test="rdd-actions">
           <el-button v-if="acts.edit" :icon="Edit" data-test="rdd-edit" @click="editOpen = true">{{ $t('reqdoc.btn_edit') }}</el-button>
           <el-button v-else-if="acts.editLocked" :icon="Edit" data-test="rdd-edit-locked" @click="explainNewVersion">{{ $t('reqdoc.btn_edit') }}</el-button>
-          <el-button v-if="acts.submit" type="primary" data-test="rdd-submit" :loading="busy === 'submit'" @click="doSubmit">{{ $t('reqdoc.btn_submit') }}</el-button>
+          <el-tooltip v-if="acts.submit && submitBlocked" :content="$t('reqdocCheck.submit_blocked_tip')" placement="bottom">
+            <span><el-button type="primary" data-test="rdd-submit" disabled>{{ $t('reqdoc.btn_submit') }}</el-button></span>
+          </el-tooltip>
+          <el-button v-else-if="acts.submit" type="primary" data-test="rdd-submit" :loading="busy === 'submit'" @click="doSubmit">{{ $t('reqdoc.btn_submit') }}</el-button>
           <el-tooltip v-if="acts.approve && acts.selfApprove" :content="$t('reqdoc.self_approve_hint')" placement="bottom">
             <el-button type="success" data-test="rdd-approve" data-self="1" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve_self') }}</el-button>
           </el-tooltip>
@@ -74,6 +77,9 @@
           <el-button v-if="doc.viewer?.canRequestVoid" type="danger" plain data-test="rdd-void" @click="voidOpen = true">{{ $t('reqdoc.btn_void') }}</el-button>
         </div>
       </header>
+
+      <!-- 0.8.0 提交评审前按当前正文校验(与上传同一套规则): 红 = 提交按钮禁用; 黄 = 建议; 绿 = 已识别 N 个功能 -->
+      <ReqDocCheckPanel v-if="acts.submit && docCheck" class="rdd-check" :result="docCheck" context="submit" />
 
       <div class="rdd-grid" :class="{ 'no-toc': !showTocColumn }">
         <!-- 正文 -->
@@ -426,6 +432,8 @@ import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'   // 0.7.
 import VoidRequestDialog from './VoidRequestDialog.vue'
 import { confirmDeleteDoc } from './reqDocRemove.js'
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
+import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
+import { checkFromError, checkTone } from './reqDocCheck.js'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'
 import {
@@ -538,6 +546,19 @@ async function reload() {
   const d = await fde.requirementDocs.detail(route.params.id)
   setDoc(d)
 }
+// 0.8.0 草稿 / 已驳回: 拉一次当前正文的校验结果(GET /:id/validation), 提交按钮据此禁用
+const docCheck = ref(null)
+const submitBlocked = computed(() => checkTone(docCheck.value) === 'reject')
+let checkSeq = 0
+async function loadCheck() {
+  const d = doc.value
+  const seq = ++checkSeq
+  if (!d || d.deleted || !['DRAFT', 'REJECTED'].includes(d.status)) { docCheck.value = null; return }
+  try {
+    const r = await fde.requirementDocs.validation(d.id)
+    if (seq === checkSeq) docCheck.value = r
+  } catch { if (seq === checkSeq) docCheck.value = null }
+}
 // 0.7.6 功能弹窗: 打开不改 URL、不动滚动; 关掉回到原位置
 const fnDialog = reactive({ open: false, id: null })
 function openFunction(row) { fnDialog.id = String(row.id); fnDialog.open = true }
@@ -549,8 +570,10 @@ async function onFunctionChanged() {
   window.scrollTo({ top: y })
 }
 function setDoc(d) {
+  const changed = !doc.value || String(doc.value.id) !== String(d.id) || doc.value.status !== d.status || doc.value.updatedAt !== d.updatedAt
   doc.value = d
   savedOrder = (d.functions || []).map(f => String(f.id))
+  if (changed) loadCheck()
 }
 
 // ---------------- 目录 ----------------
@@ -604,7 +627,22 @@ async function run(kind, fn, okKey) {
 }
 async function doSubmit() {
   try { await ElMessageBox.confirm($t('reqdoc.submit_confirm'), $t('reqdoc.btn_submit'), { type: 'info' }) } catch { return }
-  run('submit', () => fde.requirementDocs.submit(doc.value.id), 'reqdoc.done_submit')
+  // 0.8.0 服务端提交时再校验: 被拒(422 + details) → 红条 + 按钮禁用, 不弹一句话了事
+  busy.value = 'submit'
+  try {
+    await fde.requirementDocs.submit(doc.value.id)
+    ElMessage.success($t('reqdoc.done_submit'))
+    await reload()
+  } catch (e) {
+    const rejected = checkFromError(e)
+    if (rejected) {
+      checkSeq++
+      docCheck.value = rejected
+      ElMessage.error($t('reqdocCheck.submit_rejected'))
+    } else if (e !== 'cancel' && e !== 'close') ElMessage.error(e.message || String(e))
+  } finally {
+    busy.value = ''
+  }
 }
 async function doApprove() {
   let comment = ''
@@ -1258,6 +1296,7 @@ onBeforeUnmount(() => {
 .rdd-detached-tip { margin: 6px 0; font-size: 12px; color: #8a847a; }
 .rdd-reject-note { margin-top: 8px; font-size: 13px; color: #c0392b; overflow-wrap: anywhere; }
 .rdd-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 50%; }
+.rdd-check { margin: 0 0 14px; }
 .rdd-actions .el-button + .el-button { margin-left: 0; }
 .rdd-link-btn { text-decoration: none; }
 

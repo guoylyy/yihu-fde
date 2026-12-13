@@ -860,7 +860,8 @@
     "user_guide": "使用文档",
     "document_not_found": "文档不存在",
     "pick_document_from_menu_on_left": "左侧目录里挑一篇吧。",
-    "blockquote_failed_load_document_new_version": "<blockquote>文档加载失败 —— 可能刚发布了新版本，<strong>刷新页面</strong>即可。</blockquote>"
+    "blockquote_failed_load_document_new_version": "<blockquote>文档加载失败 —— 可能刚发布了新版本，<strong>刷新页面</strong>即可。</blockquote>",
+    "featured": "上传需求文档前必看"
   },
   "layout": {
     "docs": "文档中心",
@@ -2120,7 +2121,11 @@
     "leader_is_manager": "部门负责人是项目经理",
     "leader_is_manager_note": "在以虎 One 里负责某个部门的人，登录时自动成为项目经理；管理员在这里设过角色的除外。",
     "platform_messages": "发到钉钉 / 飞书 / 企业微信",
-    "platform_messages_note": "重要通知（@:{'term.feature'}指派、工时审批、{'@'}提及）同时经{p0}发到本人。"
+    "platform_messages_note": "重要通知（@:{'term.feature'}指派、工时审批、{'@'}提及）同时经{p0}发到本人。",
+    "tab_reqdoc": "需求文档",
+    "reqdoc_strict": "需求文档严格校验",
+    "reqdoc_strict_note": "打开后，「建议」类问题（缺验收标准 / 缺编号 / 少于 3 个功能 / 功能名称重复）也会拦下上传和提交评审。默认关。",
+    "reqdoc_strict_rules": "规则见《需求文档规范》"
   },
   "okr": {
     "menu": "周 OKR",
@@ -2802,7 +2807,9 @@
     "settings": "设置",
     "requirement_docs": "需求文档",
     "functions": "功能",
-    "delivery_views": "交付视图"
+    "delivery_views": "交付视图",
+    "docs_center": "文档中心",
+    "reqdoc_spec": "需求文档规范"
   },
   "today": {
     "okr_week": "本周 OKR",
@@ -3055,7 +3062,7 @@
     "title_ph_write": "例如：客户门户 · 一期需求",
     "drop_here": "把文件拖到这里，或",
     "pick_file": "点击选择",
-    "file_hint": "支持 .md / .docx / .pdf，单个文件不超过 20MB。Word 和 PDF 会转成预览，原件一并保存。",
+    "file_hint": "支持 .md / .docx / .pdf，单个文件不超过 10MB。选好文件会立即按《需求文档规范》校验；Word 和 PDF 会转成预览，原件一并保存。",
     "remove_file": "移除",
     "content_label": "正文",
     "content_ph": "用 Markdown 写需求。功能清单放在「## 四、功能清单」下的表格里（列：编号 / 功能名称 / 说明 / 验收标准 / 优先级），之后可以一键解析成功能。",
@@ -3074,7 +3081,7 @@
     "err_title": "请填写标题",
     "err_content": "正文不能为空",
     "err_file_type": "只支持 .md / .docx / .pdf 文件（老版 .doc 请先另存为 .docx）",
-    "err_file_size": "文件超过 20MB",
+    "err_file_size": "文件超过 10MB",
     "err_file_empty": "请选择一个文件",
     "back_list": "需求文档",
     "version": "v{v}",
@@ -3122,7 +3129,8 @@
       "S1": "按表格",
       "S2": "按表格",
       "S3": "全文找表",
-      "S4": "按列表"
+      "S4": "按列表",
+      "SP": "按 PDF 文字行"
     },
     "extract_draft_tip": "核对后点「确认入库」；可先删掉不要的行。已入库的同编号功能会被更新，不会重复建。",
     "extract_skipped": "已跳过：{list}",
@@ -3522,5 +3530,88 @@
     "bulk_failed": "批量修改失败，没有任何改动：{msg}",
     "bulk_pick_person": "选择负责人",
     "bulk_pick_date": "选择完成时间"
+  },
+  "reqdocCheck": {
+    "spec_hint_lead": "不知道怎么写？看",
+    "spec_hint_link": "《需求文档规范》",
+    "checking": "正在按《需求文档规范》校验…",
+    "pass": "通过",
+    "warn": "有建议",
+    "reject": "不能提交",
+    "reject_submit": "不能提交评审",
+    "pass_from": "已识别 {n} 个功能，来自「{section}」",
+    "pass_n": "已识别 {n} 个功能",
+    "headings_title": "文档里出现过的 {n} 个标题，以及为什么没在那里找到功能：",
+    "no_headings": "文档里一个标题都没有。",
+    "tables_title": "文档里的 {n} 张表格为什么没用上：",
+    "open_existing": "打开已有文档 {no}",
+    "suggestions": "怎么改：",
+    "strict_on": "管理员开启了「需求文档严格校验」：下面 {n} 条建议要改完才能提交。",
+    "warn_note": "这些只是建议，仍可提交；改好再传更利于拆解和验收。",
+    "warn_note_submit": "这些只是建议，仍可提交评审。",
+    "write_note": "在线写的草稿可以先保存；提交评审时会按这些规则拦下。",
+    "see_spec": "查看《需求文档规范》",
+    "download_template": "下载模板（.md）",
+    "submit_blocked_tip": "正文不符合《需求文档规范》，改好后才能提交评审（原因见下方红条）",
+    "submit_rejected": "提交被拦下：正文不符合《需求文档规范》，原因见红条",
+    "local": {
+      "REQDOC_FILE_TYPE": "「{name}」是 {ext} 文件，需求文档只收 .md / .docx / .pdf",
+      "REQDOC_FILE_TOO_LARGE": "文件 {mb} MB，超过 {max} MB 上限"
+    },
+    "suggest": {
+      "REQDOC_FILE_TYPE": {
+        "1": "用 Word 另存为 .docx，或直接写成 .md 再上传",
+        "2": "老版 .doc / .wps / 图片 / 压缩包都不支持，先转换",
+        "3": "不确定怎么写：下载《需求文档规范》里的模板照着填"
+      },
+      "REQDOC_FILE_TOO_LARGE": {
+        "1": "压缩或删掉文档里的大图片（解析只看文字和表格）",
+        "2": "内容太多就拆成几份需求文档分别上传",
+        "3": "截图、原型图放知识库或附件，需求文档里只留文字和功能表格"
+      }
+    }
+  },
+  "reqdocSpec": {
+    "title": "需求文档规范",
+    "subtitle": "怎样写，上传后才能被系统自动拆成功能；上传时会按本页的规则当场校验。",
+    "download_template": "下载模板",
+    "go_upload": "去上传需求文档",
+    "sec": {
+      "summary": "一句话结论",
+      "structure": "必备结构",
+      "alternatives": "可接受的等价写法",
+      "bad": "常见不合格示例",
+      "skill": "Skill 描述（给 AI 用）",
+      "template": "模板下载",
+      "rules": "校验规则"
+    },
+    "copy": "复制",
+    "copied": "已复制",
+    "copy_failed": "复制失败，请手动选中复制",
+    "copy_skill": "复制 Skill",
+    "structure_note_heading": "功能所在章节的标题里要有「功能」二字（推荐就叫「四、功能清单」）；章节编号随意。",
+    "structure_note_row": "表格一行一个功能；列顺序随意，「功能名称」列必须有。",
+    "col": "列",
+    "col_need": "要求",
+    "col_rule": "写法",
+    "alternatives_lead": "系统按下面的顺序找功能，命中即停。不是这种标准写法也行，只要落在其中一种：",
+    "why": "为什么不合格：",
+    "fix": "改成：",
+    "skill_lead": "把下面这段交给 AI 助手（或存成工程里的 skill），它就会按本规范产出需求文档。",
+    "ai_write": "用 AI 写需求文档",
+    "ai_off": "AI 助手模块未开启，可复制后交给你常用的 AI 工具。",
+    "skill_save_hint": "工程里可以把它存成 skill，例如 .claude/skills/reqdoc-writer/SKILL.md，让 Claude Code / Codex 写需求文档时自动遵守。",
+    "template_lead": "一份完整的示例需求文档（四个功能、五列表格齐全），下载后改成你的项目内容即可，本身就能通过校验。",
+    "rules_lead": "以服务端为准：上传时预检一次、点「上传」时按真正收到的文件再查一次、提交评审时按当前正文再查一次。",
+    "rule_effect": "结果",
+    "rule_when": "什么时候触发",
+    "will_reject": "会拒绝",
+    "will_warn": "会提示",
+    "strict_rejects": "严格模式下也会拒绝",
+    "strict_on": "当前：严格校验已开启 —— 「会提示」的也一律拒绝。",
+    "strict_off": "当前：严格校验关闭（默认）—— 「会提示」的只提示，仍可提交。",
+    "strict_where": "在 系统设置 → 需求文档 里切换",
+    "strict_admin_only": "（只有管理员能在系统设置里切换）",
+    "rules_when_checked": "拒绝时界面会给出错误码、原因、三条可操作的建议和本页链接；0 个功能时还会列出文档里所有标题和各自被跳过的原因。"
   }
 }

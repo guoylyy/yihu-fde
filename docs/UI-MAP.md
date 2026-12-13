@@ -1,4 +1,4 @@
-# UI 地图（0.7.0 P2-b 起；0.7.1 工时放回菜单）
+# UI 地图（0.7.0 P2-b 起；0.7.1 工时放回菜单；0.8.0 加文档中心）
 
 后台导航的最终形态，以及下线模块的去处。菜单数据只有一份：`frontend/src/views/admin/navMenu.js`。桌面侧栏和手机抽屉都从它渲染。
 菜单项集合由 `frontend/test/views/nav-menu.test.js` 断言，改菜单要同时改那里和本文。
@@ -17,6 +17,8 @@
   ├ 客户                         /admin/customers          customer.view
   ├ 知识库                       /admin/knowledge          knowledge.view
   └ 开发上手                     /admin/onboarding         全员
+文档中心（0.8.0）
+  └ 需求文档规范                 /admin/docs/reqdoc-spec   全员（上传需求文档弹窗顶部也链到这里）
 设置
   ├ 工程师管理 / 能力矩阵        /admin/engineers、/admin/engineer-profiles   engineer.view
   ├ 用户管理                     /admin/users              user.view
