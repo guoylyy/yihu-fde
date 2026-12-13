@@ -141,6 +141,7 @@
             <RoadmapView
               ref="roadmapRef" :project-id="pid()" :can-edit="can('task.edit')" :can-change-status="can('task.changeStatus')" :can-ai="can('task.create')"
               :initial-milestone-id="String(route.query.milestone || '')"
+              :initial-doc-id="String(route.query.doc || '')" @doc-change="onRoadmapDocChange"
               @open-task="id => openTaskDetail({ id })" @create-task="openTaskFromRoadmap" @edit-milestone="activeTab = 'reqdocs'" @create-milestone="goNewReqDoc"
               @go-board="goBoardFromRoadmap" @change-status="quickChange"
             />
@@ -2215,6 +2216,12 @@ function openTaskFromRoadmap({ milestoneId = '', dependsOn = [], hint = '' } = {
   taskDialog.form.milestoneId = milestoneId ? String(milestoneId) : ''
   taskDialog.form.dependsOn = dependsOn.map(String)
   taskDialog.form.dependsOnHint = hint
+}
+// 0.7.5 规划页的需求文档筛选进 URL ?doc=(刷新 / 分享保持)
+function onRoadmapDocChange(docId) {
+  const q = { ...route.query }
+  if (docId) q.doc = String(docId); else delete q.doc
+  if (String(route.query.doc || '') !== String(docId || '')) router.replace({ path: route.path, query: q })
 }
 function goBoardFromRoadmap(milestoneId) {
   boardMilestoneId.value = milestoneId && milestoneId !== '' ? String(milestoneId) : ''

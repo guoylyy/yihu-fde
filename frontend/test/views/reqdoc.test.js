@@ -88,6 +88,11 @@ test('已批准: 只读 —— 只剩下载 / 导出, 没有重新解析 / 确�
   for (const st of ['PENDING_REVIEW', 'APPROVED', 'LEGACY']) assert.equal(docActions(doc({ status: st }), ctx()).extract, false, st)
   assert.equal(docActions(doc({ status: 'APPROVED' }), ctx()).download, false)
   assert.equal(docActions(doc({ status: 'LEGACY' }), ctx()).extract, false)
+  // 0.7.5 批准后还没拆解(functionCount === 0)可以首次拆解; 有功能 / 不知道功能数仍只读
+  assert.equal(docActions(doc({ status: 'APPROVED', functionCount: 0 }), ctx()).extract, true)
+  assert.equal(docActions(doc({ status: 'APPROVED', functionCount: 3 }), ctx()).extract, false)
+  assert.equal(docActions(doc({ status: 'APPROVED', functionCount: 0 }), ctx({ can: () => false })).extract, false, '没有 task.create 不给')
+  assert.equal(docActions(doc({ status: 'PENDING_REVIEW', functionCount: 0 }), ctx()).extract, false, '评审中仍冻结')
   assert.deepEqual(docActions(null, ctx()), {})
 })
 

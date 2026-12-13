@@ -1950,9 +1950,20 @@
     "filter_reqdoc": "Requirement doc",
     "filter_reqdoc_ph": "All docs",
     "filter_reqdoc_count": "{n}",
-    "filter_reqdoc_empty": "No requirement doc has features yet",
+    "filter_reqdoc_empty": "No requirement docs in scope yet",
     "filters_active": " ({n} active)",
-    "open_source_doc": "Open source doc"
+    "open_source_doc": "Open source doc",
+    "filter_reqdoc_summary": "Approved {approved} · Pending {pending} · Empty {empty}",
+    "doc_badge": {
+      "approved": "Approved",
+      "pending": "Pending",
+      "draft": "Draft",
+      "legacy": "Legacy",
+      "rejected": "Rejected"
+    },
+    "doc_empty_guide": "“{name}” has no features yet. Open the doc → Features → Generate from doc",
+    "doc_empty_guide_pending": "“{name}” has no features yet and is still under review. After approval, open the doc → Features → Generate from doc",
+    "doc_empty_guide_go": "Open this doc"
   },
   "teams": {
     "team_company_or_business_unit_sub": "Team = company or business unit; sub-groups are managed under \"Sub-groups\" · people can belong to several teams · instant notifications go to each member's team group; members without a team can't be reached precisely",

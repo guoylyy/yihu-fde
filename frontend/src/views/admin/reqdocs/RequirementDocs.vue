@@ -212,11 +212,15 @@ function openCreate(mode = 'upload') {
   createMode.value = mode
   createOpen.value = true
 }
+// 0.7.5 新建成功要去详情: 弹窗随后关闭时不能再把地址换回列表(之前从 /new 进来上传后会落回列表, 而不是新文档)
+let justCreated = false
 function onDialogToggle(v) {
   // 从 /new 进来的, 关掉弹窗回到列表地址(带上当前筛选)
-  if (!v && isNewRoute()) router.replace({ path: '/admin/requirement-docs', query: toListQuery(filters) })
+  if (!v && isNewRoute() && !justCreated) router.replace({ path: '/admin/requirement-docs', query: toListQuery(filters) })
+  justCreated = false
 }
 function onCreated(data) {
+  justCreated = true
   if (data.docType === 'DOCX' || data.docType === 'PDF') ElMessage.success({ message: $t('reqdoc.converted'), duration: 5000 })
   else ElMessage.success($t('reqdoc.created', { no: data.docNo }))
   router.push(`/admin/requirement-docs/${data.id}`)

@@ -74,7 +74,9 @@ describe('② 页面接线', () => {
     assert.match(src, /filterDocIds\.value = \[\]/)
     assert.match(src, /fde\.tasks\.filters\(/)
     assert.match(src, /:fit-input-width="true"/, '下拉宽度跟输入框走, 375 下不撑破')
-    assert.match(src, /\.task-doc-popper \{ max-width: calc\(100vw - 16px\); \}/)
+    // 0.7.5 下拉样式挪到共用的 assets/doc-filter-popper.css(规划页也用)
+    assert.match(src, /import '@\/assets\/doc-filter-popper\.css'/)
+    assert.match(readFileSync(new URL('../../src/assets/doc-filter-popper.css', import.meta.url), 'utf8'), /\.task-doc-popper \{ max-width: calc\(100vw - 16px\); \}/)
     assert.match(read('api/index.js'), /filters: \(params = \{\}\) => \{[\s\S]*?\/api\/fde\/tasks\/filters/)
   })
   test('功能详情: 来源文档 · 第几节第几条 + 原文; 没挂文档显示手工创建', () => {

@@ -257,7 +257,18 @@ export async function loadProjectEdges(projectId) {
  * @param {Object} [opts]
  * @param {string} [opts.milestoneId]  'none' = 未挂里程碑; 不传 = 整个项目
  */
-export async function loadProjectRoadmap(projectId, { milestoneId } = {}) {
+/**
+ * 0.7.5 规划视图按需求文档筛: 'none' = 手工创建(没挂文档); 数字 id = 该文档的功能; 其余(空 / 非法)= 不筛。
+ * 返回 task => boolean 或 null(不筛)
+ */
+export function roadmapDocPredicate(raw) {
+  const v = raw == null ? '' : String(raw).trim()
+  if (v === 'none') return t => t.requirementDocId == null
+  if (/^\d{1,19}$/.test(v)) return t => t.requirementDocId != null && sid(t.requirementDocId) === v
+  return null
+}
+
+export async function loadProjectRoadmap(projectId, { milestoneId, requirementDocId } = {}) {
   const [allTasks, allEdges, milestones] = await Promise.all([
     loadProjectTasks(projectId),
     loadProjectEdges(projectId),
@@ -288,14 +299,19 @@ export async function loadProjectRoadmap(projectId, { milestoneId } = {}) {
   const orphanStats = summarize(n => n.milestoneId === null)
 
   let focusTasks = allTasks, focusMilestone = null, focusIds = null
-  if (milestoneId) {
-    const wanted = milestoneId === 'none' ? null : sid(milestoneId)
-    if (wanted) {
-      const m = milestones.find(x => sid(x.id) === wanted)
-      if (!m) return null
-      focusMilestone = m
+  const docPred = roadmapDocPredicate(requirementDocId)   // 0.7.5 可与里程碑同时生效(取交集)
+  if (milestoneId || docPred) {
+    let msPred = () => true
+    if (milestoneId) {
+      const wanted = milestoneId === 'none' ? null : sid(milestoneId)
+      if (wanted) {
+        const m = milestones.find(x => sid(x.id) === wanted)
+        if (!m) return null
+        focusMilestone = m
+      }
+      msPred = t => (t.milestoneId != null ? sid(t.milestoneId) : null) === wanted
     }
-    focusIds = new Set(allTasks.filter(t => (t.milestoneId != null ? sid(t.milestoneId) : null) === wanted).map(t => sid(t.id)))
+    focusIds = new Set(allTasks.filter(t => msPred(t) && (!docPred || docPred(t))).map(t => sid(t.id)))
     // 跨里程碑前置: 焦点任务的 BLOCKS 前置若在别的里程碑, 作为 external 节点一并带出(否则 blocked 算不对)
     const extra = new Set()
     for (const e of allEdges) {

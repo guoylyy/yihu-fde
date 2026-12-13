@@ -3,7 +3,7 @@
 // 用例:
 //   ① GET /tasks 每条带 requirementDoc {id, docNo, title, itemNo, status}; 手工创建的为 null
 //   ② requirementDocId 单值 / 逗号多值(条数 = 各自之和) / none(只要手工创建) / 非法值忽略
-//   ③ GET /tasks/filters: 只列有功能的文档, count 与列表一致, 按 count 降序; manualCount; 项目范围外的人看不到
+//   ③ GET /tasks/filters: count 与列表一致, 按 count 降序; manualCount; 项目范围外的人看不到(0.7.5 起 0 条功能的文档也列, 见 tasks-filter-approved)
 //   ④ GET /tasks/:id: requirementDoc 带 itemNo + 原文摘录(第几节第几条 + 那一行原文)
 //   ⑤ GET /requirement-docs/:id: functions 带 taskStatus / assigneeName
 // 自建一个项目 + 两份文档 + 一条手工功能, after 里全删
@@ -98,7 +98,7 @@ describe('0.7.4 功能 ↔ 需求文档 绑定可见 + 按文档筛选', () => {
     assert.equal(bad.data.total, 6, '非法值忽略, 不报错')
   })
 
-  test('③ /tasks/filters: 有功能的文档 + 数量(降序) + 手工数; 范围外的人看不到', async () => {
+  test('③ /tasks/filters: 文档 + 数量(降序) + 手工数; 范围外的人看不到', async () => {
     const r = await api(PM.token).get(`${T}/filters?projectId=${P.id}`)
     assert.equal(r.status, 200, r.message)
     const docs = r.data.requirementDocs
@@ -112,7 +112,13 @@ describe('0.7.4 功能 ↔ 需求文档 绑定可见 + 按文档筛选', () => {
     const all = await api(PM.token).get(`${T}/filters`)
     const hit = all.data.requirementDocs.filter(d => [String(D1.id), String(D2.id)].includes(String(d.id)))
     assert.deepEqual(hit.map(d => d.count).sort(), [2, 3])
-    for (let i = 1; i < all.data.requirementDocs.length; i++) assert.ok(all.data.requirementDocs[i - 1].count >= all.data.requirementDocs[i].count, '按 count 降序')
+    // 0.7.5: 已批准优先 → count 降序(同为已批准 / 同为未批准内部按 count 降序)
+    const docsAll = all.data.requirementDocs
+    for (let i = 1; i < docsAll.length; i++) {
+      const a = docsAll[i - 1], b = docsAll[i]
+      const ra = a.status === 'APPROVED' ? 0 : 1, rb = b.status === 'APPROVED' ? 0 : 1
+      assert.ok(ra < rb || (ra === rb && a.count >= b.count), '已批准优先, 再按 count 降序')
+    }
     // 成员能看到, 局外工程师看不到
     const mine = await api(ENG.token).get(`${T}/filters`)
     assert.ok(mine.data.requirementDocs.some(d => String(d.id) === String(D1.id)))

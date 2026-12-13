@@ -89,6 +89,7 @@ const same = (a, b) => a != null && b != null && String(a) === String(b)
  *              0.7.3: 能自批的人(ADMIN / 本项目负责人 / 总经理)是提交人也给, selfApprove=true → 按钮显示「批准（自批）」
  *   撤回   = PENDING_REVIEW 且提交人
  *   拆解/确认入库(重新解析 / 确认入库) = 有 task.create 且 DRAFT/REJECTED(0.7.0 P1-b2: 批准后只读, 评审中也不动功能清单)
+ *              0.7.5 例外: APPROVED 且 functionCount === 0(批准后还没拆解)可以首次拆解, 有了功能就恢复只读(与后端一致)
  *   editLocked = APPROVED 且本来有编辑资格: 仍给「编辑」按钮, 点了提示走新版本(新版本流程未上线)
  * @param {object} doc  详情(status/createdBy/submittedBy/originalUrl)
  * @param {object} ctx  { userId, role, managerId, can, canSelfApprove }
@@ -112,7 +113,7 @@ export function docActions(doc, { userId, role, managerId, can = () => false, ca
     revoke: pending && isSubmitter,
     download: !!doc.originalUrl,
     export: true,
-    extract: editable && can('task.create'),
+    extract: (editable || (doc.status === 'APPROVED' && doc.functionCount === 0)) && can('task.create'),
     editLocked: doc.status === 'APPROVED' && (isCreator || isAdmin) && can('task.edit'),
     // 0.7.0 P2-a 功能清单排序 / 粗排计划: 草稿 / 已驳回 / 已批准都能排(评审中冻结, LEGACY 只读), 要 task.edit
     arrange: ARRANGE_STATUSES.includes(doc.status) && can('task.edit'),

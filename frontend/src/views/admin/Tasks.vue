@@ -82,17 +82,22 @@
             <el-option v-for="p in projects" :key="p.id" :label="`${p.code} ${p.name}`" :value="String(p.id)" />
           </el-select>
         </el-form-item>
-        <!-- 0.7.4 按来源需求文档筛(多选; 选项 = 挂了功能的文档 + 功能数, 选了项目只列该项目的); 选中状态进 URL ?doc= -->
+        <!-- 0.7.4 按来源需求文档筛(多选, 选了项目只列该项目的); 选中状态进 URL ?doc=
+             0.7.5 选项 = 范围内已批准 / 待审批 / 草稿 / 历史的全部文档, 0 条功能的置灰标「0 条」但仍可选; 状态徽标三色区分 -->
         <el-form-item :label="$t('tasks.filter_reqdoc')" class="doc-filter-item">
           <el-select
             v-model="filterDocIds" multiple collapse-tags collapse-tags-tooltip filterable clearable :fit-input-width="true"
             :placeholder="$t('tasks.filter_reqdoc_ph')" :no-data-text="$t('tasks.filter_reqdoc_empty')" popper-class="task-doc-popper"
             class="doc-filter-select" data-test="filter-reqdoc" @change="loadList"
           >
+            <template v-if="docSummary.total" #header>
+              <div class="doc-sum" data-test="filter-reqdoc-summary">{{ $t('tasks.filter_reqdoc_summary', docSummary) }}</div>
+            </template>
             <el-option v-for="d in docOptions" :key="d.id" :value="String(d.id)" :label="docLabel(d)" :data-test="`filter-reqdoc-${d.id}`">
-              <div class="doc-opt" :title="`${docLabel(d)}${d.projectName ? ' · ' + d.projectName : ''}`">
+              <div class="doc-opt" :class="{ 'is-empty': isEmptyDoc(d) }" :title="`${docLabel(d)}${d.projectName ? ' · ' + d.projectName : ''}`">
+                <span class="doc-badge" :class="docBadge(d.status).cls" data-test="filter-reqdoc-badge">{{ $t(docBadge(d.status).key) }}</span>
                 <span class="doc-opt-main"><span class="doc-opt-name">{{ docLabel(d) }}</span><span v-if="d.projectName" class="doc-opt-proj">{{ d.projectName }}</span></span>
-                <span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: d.count }) }}</span>
+                <span class="doc-opt-count" data-test="filter-reqdoc-count">{{ $t('tasks.filter_reqdoc_count', { n: d.count }) }}</span>
               </div>
             </el-option>
             <el-option v-if="manualCount" value="none" :label="$t('tasks.manual_created')" data-test="filter-reqdoc-none">
@@ -140,8 +145,20 @@
       </el-form>
     </el-card>
 
+    <!-- 0.7.5 选中的文档还没有功能: 不显示空看板, 引导去文档拆解(带按钮直达该文档的功能清单) -->
+    <el-card v-if="!viewArchived && guideDoc" shadow="never" class="block-card doc-guide" data-test="doc-empty-guide">
+      <el-empty :image-size="72">
+        <template #description>
+          <p class="doc-guide-text" data-test="doc-empty-guide-text">{{ $t(guideDoc.status === 'PENDING_REVIEW' ? 'tasks.doc_empty_guide_pending' : 'tasks.doc_empty_guide', { name: docLabel(guideDoc) }) }}</p>
+        </template>
+        <router-link :to="docLinkOf(guideDoc.id)" data-test="doc-empty-guide-go">
+          <el-button type="primary">{{ $t('tasks.doc_empty_guide_go') }}</el-button>
+        </router-link>
+      </el-empty>
+    </el-card>
+
     <!-- 看板视图：按状态分列 -->
-    <div v-if="!viewArchived" class="kanban">
+    <div v-if="!viewArchived && !guideDoc" class="kanban">
       <div v-for="col in columns" :key="col.status" class="kanban-col">
         <div class="col-head" :style="{ borderTopColor: col.color }">
           <span class="col-title">{{ col.label }}</span>
@@ -206,7 +223,7 @@
     </div>
 
     <!-- 列表视图：可筛选 -->
-    <el-card v-if="!viewArchived" shadow="never" class="block-card" style="margin-top: 16px;">
+    <el-card v-if="!viewArchived && !guideDoc" shadow="never" class="block-card" style="margin-top: 16px;">
       <template #header>
         <div class="block-title">
           <span>{{ $t('tasks.task_list') }}</span>
@@ -362,7 +379,8 @@ import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
-import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount } from '@/utils/taskDocSource.js'   // 0.7.4
+import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount, docBadge, isEmptyDoc, emptyDocGuide } from '@/utils/taskDocSource.js'   // 0.7.4 / 0.7.5
+import '@/assets/doc-filter-popper.css'   // 0.7.5 需求文档下拉样式(与规划页共用)
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
@@ -418,6 +436,10 @@ const filterDocIds = ref([])
 const allDocOptions = ref([])
 const manualCount = ref(0)
 const docOptions = computed(() => docFilterOptions(allDocOptions.value, { projectId: filterProjectId.value, selected: filterDocIds.value }))
+// 0.7.5 下拉顶部汇总(已批准 / 待审批 / 空文档) + 选中的文档全是 0 条时的引导
+const docCounts = ref({ approvedCount: 0, pendingCount: 0, emptyCount: 0 })
+const docSummary = computed(() => ({ total: allDocOptions.value.length, approved: docCounts.value.approvedCount || 0, pending: docCounts.value.pendingCount || 0, empty: docCounts.value.emptyCount || 0 }))
+const guideDoc = computed(() => (loading.value || list.value.length ? null : emptyDocGuide(filterDocIds.value, allDocOptions.value)))
 const activeFilters = computed(() => activeFilterCount([
   filterProjectId.value, filterDocIds.value, filterMilestoneId.value, filterAssigneeId.value, filterStatus.value, filterPriority.value, filterSource.value, quickFilter.value
 ]))
@@ -426,6 +448,7 @@ async function loadDocOptions() {
     const r = await fde.tasks.filters(viewArchived.value ? { archived: 'true' } : {})
     allDocOptions.value = r.requirementDocs || []
     manualCount.value = r.manualCount || 0
+    docCounts.value = { approvedCount: r.approvedCount || 0, pendingCount: r.pendingCount || 0, emptyCount: r.emptyCount || 0 }
   } catch { /* 筛选项拉不到不挡看板 */ }
 }
 function toggleQuickFilter(kind) {
@@ -861,6 +884,7 @@ onUnmounted(() => {
 .filter-bar { padding-bottom: 0; }
 /* 0.7.4 需求文档筛选 / 来源文档 */
 .doc-filter-select { width: 260px; }
+.doc-guide-text { max-width: 520px; margin: 0 auto; font-size: 14px; line-height: 1.6; color: #57534e; overflow-wrap: anywhere; }
 .task-doc { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin-top: 4px; font-size: 12px; color: #9a5b13; text-decoration: none; }
 .task-doc:hover .task-doc-name { text-decoration: underline; }
 .task-doc.muted { color: #b5b0a8; }
@@ -970,16 +994,4 @@ onUnmounted(() => {
   .kanban { grid-template-columns: repeat(6, minmax(160px, 72vw)); -webkit-overflow-scrolling: touch; }
   .kanban-col { min-height: 300px; }
 }
-</style>
-
-<!-- 0.7.4 需求文档下拉挂在 body 上(teleport), scoped 样式够不着: 选项两行(文档名 + 项目), 长名截断, 宽度跟输入框走, 375 下不撑破 -->
-<style>
-.task-doc-popper { max-width: calc(100vw - 16px); }
-.task-doc-popper .el-select-dropdown__item { height: auto; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
-.task-doc-popper .doc-opt { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.task-doc-popper .doc-opt-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.task-doc-popper .doc-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-doc-popper .doc-opt-name.muted { color: #8f8a82; }
-.task-doc-popper .doc-opt-proj { font-size: 11px; color: #a8a29e; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-doc-popper .doc-opt-count { flex-shrink: 0; font-size: 12px; color: #8f8a82; font-weight: 400; }
 </style>

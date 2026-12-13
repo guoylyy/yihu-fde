@@ -1950,9 +1950,20 @@
     "filter_reqdoc": "需求文档",
     "filter_reqdoc_ph": "全部文档",
     "filter_reqdoc_count": "{n} 条",
-    "filter_reqdoc_empty": "还没有挂了功能的需求文档",
+    "filter_reqdoc_empty": "当前范围内还没有需求文档",
     "filters_active": "（已筛 {n} 项）",
-    "open_source_doc": "打开来源文档"
+    "open_source_doc": "打开来源文档",
+    "filter_reqdoc_summary": "已批准 {approved} · 待审批 {pending} · 空文档 {empty}",
+    "doc_badge": {
+      "approved": "已批准",
+      "pending": "待审批",
+      "draft": "草稿",
+      "legacy": "历史",
+      "rejected": "已驳回"
+    },
+    "doc_empty_guide": "「{name}」还没有拆解功能，去文档详情 → 功能清单 → 从文档生成功能",
+    "doc_empty_guide_pending": "「{name}」还没有拆解功能，文档还在审批中；批准后去文档详情 → 功能清单 → 从文档生成功能",
+    "doc_empty_guide_go": "打开这份文档"
   },
   "teams": {
     "team_company_or_business_unit_sub": "团队 = 公司或事业部，公司下的小组在「小组管理」维护 · 一人可属多个团队 · 即时消息通知按成员所属团队定位接收群，未设团队的成员将无法精准触达",

@@ -277,10 +277,43 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
   }
 })
 
+/** 0.7.5 筛选下拉列哪些状态的文档: 这几种不管有没有功能都列(批准后还没拆解的正是要按它分类的时点) */
+export const FILTER_DOC_STATUSES = ['APPROVED', 'PENDING_REVIEW', 'DRAFT', 'LEGACY']
+
 /**
- * 0.7.4 GET /filters — 功能列表 / 看板的筛选项。
- * requirementDocs: 当前可见范围内挂了功能的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count}], 按 count 降序;
+ * 0.7.5 筛选下拉排序: 已批准优先 → 功能数降序 → 批准时间降序(新批的在前) → id 降序
+ * items: [{id, status, count, approvedAt}]
+ */
+export function sortFilterDocs(items) {
+  const ts = d => (d.approvedAt ? new Date(d.approvedAt).getTime() : 0)
+  return [...items].sort((a, b) =>
+    ((b.status === 'APPROVED') - (a.status === 'APPROVED')) ||
+    (b.count - a.count) ||
+    (ts(b) - ts(a)) ||
+    Number(BigInt(b.id) - BigInt(a.id))
+  )
+}
+
+/** 0.7.5 三类汇总: 已批准 / 待审批 / 空文档(0 条功能), 另带草稿 / 历史 */
+export function summarizeFilterDocs(items) {
+  const n = fn => items.filter(fn).length
+  return {
+    approvedCount: n(d => d.status === 'APPROVED'),
+    pendingCount: n(d => d.status === 'PENDING_REVIEW'),
+    emptyCount: n(d => !d.count),
+    draftCount: n(d => d.status === 'DRAFT'),
+    legacyCount: n(d => d.status === 'LEGACY')
+  }
+}
+
+/**
+ * GET /filters — 功能列表 / 看板 / 规划的筛选项。
+ * requirementDocs: 当前可见范围内(未删除项目)的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count, legacy, approvedAt}]
+ *   0.7.5: 状态 ∈ APPROVED / PENDING_REVIEW / DRAFT / LEGACY 的全部列出, **含 0 条功能的**(0.7.4 只列 count>0, 批准后未拆解的文档看不到);
+ *   REJECTED 只在还挂着功能时列(否则那批功能没法筛); deleted 一律排除。
+ *   排序: 已批准优先 → count 降序 → approvedAt 降序。approvedAt = 最近一次 APPROVE 的时间(非已批准为 null)
  *   count 口径与列表一致: 未删除、默认不含归档(archived=true 只数归档); 可带 projectId 收窄
+ * approvedCount / pendingCount / emptyCount (+ draftCount / legacyCount): 上面列表的汇总
  * manualCount: 同口径下没挂文档(手工创建)的功能数
  */
 router.get('/filters', requirePermission('task.view'), async (req, res) => {
@@ -288,31 +321,40 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
     const where = { deletedAt: null, archivedAt: req.query.archived === 'true' ? { not: null } : null }
     const projectScope = await buildScopeWhere(req.user, 'project')
     if (Object.keys(projectScope).length) where.project = { deletedAt: null, ...projectScope }
-    if (req.query.projectId && /^\d+$/.test(String(req.query.projectId))) where.projectId = BigInt(req.query.projectId)
-    const [grouped, manualCount] = await Promise.all([
+    const onlyProject = req.query.projectId && /^\d+$/.test(String(req.query.projectId)) ? BigInt(req.query.projectId) : null
+    if (onlyProject) where.projectId = onlyProject
+    const [grouped, manualCount, projects] = await Promise.all([
       prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null } }, _count: { _all: true } }),
-      prisma.task.count({ where: { ...where, requirementDocId: null } })
+      prisma.task.count({ where: { ...where, requirementDocId: null } }),
+      // 文档的可见范围 = 用户能看的项目(与项目列表同一 scope), 已删项目不列
+      prisma.project.findMany({ where: { deletedAt: null, ...projectScope, ...(onlyProject ? { id: onlyProject } : {}) }, select: { id: true, code: true, name: true } })
     ])
-    const docs = grouped.length
+    const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
+    const withTasks = grouped.map(g => g.requirementDocId)
+    const docs = projects.length
       ? await prisma.requirementDoc.findMany({
-          where: { id: { in: grouped.map(g => g.requirementDocId) }, deletedAt: null },
+          where: {
+            projectId: { in: projects.map(p => p.id) },
+            deletedAt: null,
+            OR: [{ status: { in: FILTER_DOC_STATUSES } }, ...(withTasks.length ? [{ id: { in: withTasks } }] : [])]
+          },
           select: { id: true, docNo: true, title: true, status: true, projectId: true }
         })
       : []
-    const projIds = [...new Set(docs.map(d => String(d.projectId)))]
-    const projects = projIds.length
-      ? await prisma.project.findMany({ where: { id: { in: projIds.map(BigInt) } }, select: { id: true, code: true, name: true } })
+    const approvedIds = docs.filter(d => d.status === 'APPROVED').map(d => d.id)
+    const approvals = approvedIds.length
+      ? await prisma.docApproval.groupBy({ by: ['docId'], where: { docId: { in: approvedIds }, action: 'APPROVE' }, _max: { decidedAt: true } })
       : []
+    const approvedAtMap = new Map(approvals.map(a => [String(a.docId), a._max.decidedAt]))
     const pm = new Map(projects.map(p => [String(p.id), p]))
-    const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
-    const requirementDocs = docs
-      .map(d => ({
-        id: d.id, docNo: d.docNo, title: d.title, status: d.status, projectId: d.projectId,
-        projectCode: pm.get(String(d.projectId))?.code || null, projectName: pm.get(String(d.projectId))?.name || null,
-        count: cnt.get(String(d.id)) || 0
-      }))
-      .sort((a, b) => (b.count - a.count) || Number(b.id - a.id))
-    res.json({ code: 0, data: { requirementDocs, manualCount } })
+    const requirementDocs = sortFilterDocs(docs.map(d => ({
+      id: d.id, docNo: d.docNo, title: d.title, status: d.status, projectId: d.projectId,
+      projectCode: pm.get(String(d.projectId))?.code || null, projectName: pm.get(String(d.projectId))?.name || null,
+      count: cnt.get(String(d.id)) || 0,
+      legacy: d.status === 'LEGACY',
+      approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null
+    })))
+    res.json({ code: 0, data: { requirementDocs, ...summarizeFilterDocs(requirementDocs), manualCount } })
   } catch (e) {
     console.error('[tasks filters]', e)
     res.status(500).json({ code: 9001, message: e.message })

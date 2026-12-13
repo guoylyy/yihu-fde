@@ -43,3 +43,31 @@ export function excerptText(text) {
 export function activeFilterCount(values) {
   return (values || []).filter(v => (Array.isArray(v) ? v.length > 0 : !!v)).length
 }
+
+// ---------------- 0.7.5 0 条功能的文档也进下拉 ----------------
+
+/** 下拉里的文档状态徽标: 已批准(绿) / 待审批(黄) / 草稿(灰) / 历史(浅灰) / 已驳回(红); 文案 key 在 tasks.doc_badge.* */
+const DOC_BADGE = { APPROVED: 'approved', PENDING_REVIEW: 'pending', DRAFT: 'draft', LEGACY: 'legacy', REJECTED: 'rejected' }
+export function docBadge(status) {
+  const k = DOC_BADGE[status] || 'draft'
+  return { key: `tasks.doc_badge.${k}`, cls: `doc-badge--${k}` }
+}
+
+/** 0 条功能(置灰但可选) */
+export function isEmptyDoc(doc) {
+  return !!doc && !doc.count
+}
+
+/**
+ * 选中的文档全都是 0 条功能时, 返回要引导去拆解的那份文档(选了多份取第一份); 否则 null。
+ * 选了「手工创建」或任何一份有功能的文档 → null(列表空是别的筛选造成的, 不该引导去拆解)
+ * selected: 选中的 id(字符串); docs: GET /tasks/filters 的 requirementDocs
+ */
+export function emptyDocGuide(selected, docs) {
+  const sel = (selected || []).map(String)
+  if (!sel.length || sel.includes('none')) return null
+  const byId = new Map((docs || []).map(d => [String(d.id), d]))
+  const picked = sel.map(id => byId.get(id))
+  if (picked.some(d => !d || d.count)) return null
+  return picked[0]
+}

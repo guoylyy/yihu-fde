@@ -515,9 +515,12 @@ router.post('/:id/revoke', requirePermission('task.create'), wrap('revoke', asyn
 
 /**
  * 0.7.0 P1-b2 批准后只读: 解析 / 确认入库只在 DRAFT / REJECTED; 评审中、已批准 → 409(已批准提示走新版本), LEGACY → 400(走迁移)
+ * 0.7.5 例外: 已批准但还没有任何功能(批准后未拆解)的文档, 允许首次拆解 —— 只是把批准的范围落成功能, 不改文档;
+ *   一旦有了功能就恢复只读(重新解析 / 改功能仍走新版本)
  */
-function assertFunctionsEditable(doc) {
+async function assertFunctionsEditable(doc) {
   if (doc.status === 'LEGACY') throw new DocError('STATE_INVALID', '历史需求文档(LEGACY)的功能走迁移, 不从表格确认', { status: doc.status })
+  if (doc.status === 'APPROVED' && await prisma.task.count({ where: { requirementDocId: doc.id, deletedAt: null } }) === 0) return
   if (!EDITABLE_STATUSES.includes(doc.status)) {
     const hint = doc.status === 'APPROVED'
       ? '已批准的文档只读, 不能重新解析 / 确认入库; 要改需走新版本(版本 +1 后重新评审, 即将上线)'
@@ -527,13 +530,13 @@ function assertFunctionsEditable(doc) {
 }
 
 /**
- * POST /:id/extract 解析正文里的功能(表格 / 列表) → 功能草稿(不落库); 仅 DRAFT / REJECTED。
+ * POST /:id/extract 解析正文里的功能(表格 / 列表) → 功能草稿(不落库); 仅 DRAFT / REJECTED(0.7.5 + 还没有功能的 APPROVED)。
  * 0.7.2: 按 S1 功能清单 → S2 同义标题 → S3 全文找表 → S4 列表 依次尝试, 返回用了哪条、从哪个章节、哪张表头;
  * 都没有 → 422 NO_FUNCTION_TABLE, details = {headings, skippedHeadings, suggestion}
  */
 router.post('/:id/extract', requirePermission('task.create'), wrap('extract', async (req, res) => {
   const doc = await loadDoc(req)
-  assertFunctionsEditable(doc)
+  await assertFunctionsEditable(doc)
   const r = parseFunctions(doc.contentMd)
   res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: r.items.length, ...r } })
 }))
@@ -563,7 +566,7 @@ function cleanItem(raw, i) {
  */
 router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('confirm', async (req, res) => {
   const doc = await loadDoc(req)
-  assertFunctionsEditable(doc)
+  await assertFunctionsEditable(doc)
   const raw = req.body?.items
   if (!Array.isArray(raw) || !raw.length) throw new DocError('VALIDATION', 'items 必须是非空数组')
   if (raw.length > MAX_ITEMS) throw new DocError('VALIDATION', `一次最多确认 ${MAX_ITEMS} 条`)

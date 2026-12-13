@@ -885,18 +885,33 @@ router.get('/:projectId/milestones', async (req, res) => {
  * v2.8.0(#1143) 里程碑路径图聚合: nodes/edges/topoOrder/ready/blocked/entries/terminals/criticalPath/mermaid
  * + milestones[].stats(各里程碑 总/完成/可开始/阻塞) —— 前端规划 Tab 与 MCP get_milestone_roadmap 共用
  * 不传 milestoneId = 整个项目一张图; 传了 = 该里程碑的任务 + 跨里程碑前置(external 节点)
+ * 0.7.5 &requirementDocId=<id>|none 按需求文档筛(与 milestoneId 取交集), 响应带 requirementDoc{id,docNo,title,status}; 0 条功能的文档 = 200 + 空图
  */
 router.get('/:projectId/roadmap', requirePermission('task.view'), async (req, res) => {
   try {
     const projectId = BigInt(req.params.projectId)
     const project = await findScopedProject(req, projectId)
     if (!project) return res.status(404).json({ code: 2004, message: '项目不存在' })
+    // 0.7.5 ?requirementDocId=<id>|none 按需求文档筛; 文档须属于本项目且未删除, 0 条功能的照常 200 + 空图
+    const rawDoc = req.query.requirementDocId == null ? '' : String(req.query.requirementDocId).trim()
+    let requirementDoc = null
+    if (rawDoc && rawDoc !== 'none') {
+      if (!/^\d{1,19}$/.test(rawDoc)) return res.status(400).json({ code: 1001, message: 'requirementDocId 必须是文档 id 或 none' })
+      requirementDoc = await prisma.requirementDoc.findFirst({ where: { id: BigInt(rawDoc), projectId, deletedAt: null }, select: { id: true, docNo: true, title: true, status: true } })
+      if (!requirementDoc) return res.status(404).json({ code: 2004, message: '需求文档不存在' })
+    }
     const [data, dev] = await Promise.all([
-      loadProjectRoadmap(projectId, { milestoneId: req.query.milestoneId || undefined }),
+      loadProjectRoadmap(projectId, { milestoneId: req.query.milestoneId || undefined, requirementDocId: rawDoc || undefined }),
       runsForProject(projectId).catch(() => ({ runs: {}, dispatches: [], activeDispatchCount: 0 }))   // v2.9.0(#1162) 派工运行态; 坏了不拖垮路径图
     ])
     if (!data) return res.status(404).json({ code: 2004, message: '里程碑不存在' })
-    res.json({ code: 0, data: { project: { id: String(project.id), code: project.code, name: project.name }, ...data, ...dev } })
+    res.json({
+      code: 0,
+      data: {
+        project: { id: String(project.id), code: project.code, name: project.name }, ...data, ...dev,
+        requirementDoc: requirementDoc ? { id: String(requirementDoc.id), docNo: requirementDoc.docNo, title: requirementDoc.title, status: requirementDoc.status } : null
+      }
+    })
   } catch (e) {
     console.error('[fde/projects GET /:projectId/roadmap]', e)
     res.status(500).json({ code: 9001, message: e.message })
