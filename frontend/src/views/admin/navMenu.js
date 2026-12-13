@@ -8,6 +8,8 @@
 //     周项目计划在周 OKR 页里, 每日总结并进我的今日
 //   - 经验组的经验库/会话: can('projects') 兜底
 //   - 资产库并在「经验库」里(页内切换), 路径仍是 /admin/assets, 侧栏高亮经验库
+//   - 0.7.0 P1-b1: 交付组「项目管理」后插「需求文档」(project.view); 任务菜单显示名改「功能」;
+//     里程碑本来就不在侧栏, 它的入口是项目详情左栏, 在那里下线(路由 / 栏目保留, ?tab=milestones 直达)
 
 /** 分组 index 单一来源: 模板 :index 与默认展开都用它 */
 export const NAV_GROUPS = { team: 'team', delivery: 'biz', experience: 'experience', config: 'base-config' }
@@ -41,7 +43,9 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
       key: 'delivery', index: NAV_GROUPS.delivery, title: 'nav.delivery',
       items: [
         { path: '/admin/projects', title: 'common.projects', icon: 'Document', show: can('projects') },
-        { path: '/admin/tasks', title: 'common.tasks', icon: 'List', show: can('project.view') || role === 'FDE_ENGINEER' },
+        // 0.7.0 P1-b1 需求文档接替里程碑做交付节点; 任务菜单显示名改「功能」(路由 / 权限键不动)
+        { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document', show: can('project.view') },
+        { path: '/admin/tasks', title: 'nav.functions', icon: 'List', show: can('project.view') || role === 'FDE_ENGINEER' },
         { path: '/admin/customers', title: 'common.customers', icon: 'User', show: can('customers') },
         { path: '/admin/knowledge', title: 'common.knowledge_base', icon: 'Reading', show: can('knowledge') },
         { path: '/admin/onboarding', title: 'common.developer_onboarding', icon: 'Guide', show: true }
@@ -82,7 +86,7 @@ export function activeMenuPath(path) {
   if (p === '/admin/assets' || p.startsWith('/admin/assets/')) {
     return '/admin/experience'
   }
-  const prefixes = ['/admin/team/members', '/admin/projects', '/admin/knowledge', '/admin/conversations', '/admin/experience', '/admin/okr', '/admin/timesheets']
+  const prefixes = ['/admin/team/members', '/admin/projects', '/admin/requirement-docs', '/admin/knowledge', '/admin/conversations', '/admin/experience', '/admin/okr', '/admin/timesheets']
   for (const pre of prefixes) {
     if (p.startsWith(pre + '/')) return pre
   }

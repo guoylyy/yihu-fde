@@ -1341,7 +1341,9 @@ const loading = ref(true)
 const saving = ref(false)
 const project = ref(null)
 // 2026-07-29: 「进展」为默认首屏(动态/任务/工时是大家最关心的), 原概览收进右上角图标弹窗
-const activeTab = ref('roadmap')   // v2.8.0(#1144): 规划(路径图)成为默认首屏; v2.0.1(#401) 之前是会议记录第一
+// 0.7.0 P1-b1: ?tab=<栏目> 直达(里程碑下线了左栏入口, 旧链接用 ?tab=milestones 仍能打开)
+const PD_TABS = ['roadmap', 'records', 'milestones', 'board', 'progress', 'repositories', 'knowledge', 'assets']
+const activeTab = ref(PD_TABS.includes(route.query.tab) ? route.query.tab : 'roadmap')   // v2.8.0(#1144): 规划(路径图)成为默认首屏; v2.0.1(#401) 之前是会议记录第一
 // H5(#1251): 手机上项目侧栏收进抽屉, 默认隐藏
 const pdSideOpen = ref(false)
 watch(activeTab, () => { pdSideOpen.value = false })
@@ -1358,7 +1360,7 @@ function togglePdSide() { pdSideCollapsed.value = !pdSideCollapsed.value; localS
 const pdNavItems = computed(() => [
   { name: 'roadmap', label: $t('projectDetail.planning'), icon: Guide },
   { name: 'records', label: $t('projectDetail.meeting_records'), icon: Notebook, count: rec.total },
-  { name: 'milestones', label: $t('common.milestone_2'), icon: Flag, count: project.value?.milestones?.length || 0 },
+  // 0.7.0 P1-b1 需求文档接替里程碑: 左栏入口下线(栏目本身保留, 统计卡 / 总览条下钻和 ?tab=milestones 仍可达), P1-c 再彻底处理
   { name: 'board', label: $t('projectDetail.task_board_2'), icon: Grid, count: `${taskDone.value}/${activeTasks.value.length}` },
   { name: 'progress', label: $t('projectDetail.progress_stats'), icon: TrendCharts },
   { name: 'repositories', label: $t('projectDetail.code_repositories_2'), icon: FolderOpened, count: project.value?.repositories?.length || 0 },
