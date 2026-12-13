@@ -234,7 +234,9 @@ test('项目详情: 里程碑入口全部下线(左栏 / 统计卡 / 总览条 /
   assert.match(pane, /ms_merged_title/)
   assert.doesNotMatch(pane, /can\('milestone\.manage'\)/, '栏目里不再有写操作')
   assert.match(src, /const msEditable = false/)
-  assert.match(src, /@create-milestone="goNewReqDoc"/, '路径图「+ 需求文档」去新建需求文档')
+  // 0.7.6 规划页的新建需求文档在左侧文档列表里就地弹上传框, 不再经由项目页跳转
+  assert.doesNotMatch(src, /@create-milestone=|@edit-milestone=/)
+  assert.match(src, /:can-create-doc="can\('task\.create'\)"/)
   const bar = read('components/admin/ProjectOverviewBar.vue')
   assert.doesNotMatch(bar, /'milestones'/)
   assert.match(bar, /'reqdocs'/)

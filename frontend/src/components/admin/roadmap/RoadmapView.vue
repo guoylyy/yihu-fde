@@ -1,29 +1,16 @@
 <template>
-  <!-- v2.8.0(#1144) 「规划」Tab 容器: 里程碑轨 + 路径图/列表 + 侧栏 -->
+  <!-- v2.8.0(#1144) 「规划」Tab 容器
+       0.7.6 改成需求文档驱动(里程碑从界面退场): 左 = 本项目需求文档列表(GET /tasks/filters?projectId=, 与看板同一接口)
+       右 = 未选文档时全部功能按文档分组 / 选中文档时该文档的路径图(列表)按清单编号排; 0 功能文档给「去拆解功能」空态 -->
   <div class="rm-view">
     <div class="rm-toolbar">
-      <el-radio-group v-model="view" size="small">
+      <el-radio-group v-if="docId" v-model="view" size="small" data-test="rm-view-switch">
         <el-radio-button value="graph">{{ $t('roadmapView.roadmap') }}</el-radio-button>
         <el-radio-button value="list">{{ $t('roadmapView.list') }}</el-radio-button>
         <el-radio-button value="board">{{ $t('roadmapView.board') }}</el-radio-button>
       </el-radio-group>
-      <!-- 0.7.5 按需求文档筛(本项目全部已批准 / 待审批 / 草稿 / 历史文档, 0 条功能的置灰标「0 条」仍可选); 选中进 URL ?doc= -->
-      <el-select
-        v-model="docId" clearable filterable size="small" :fit-input-width="true" class="rm-doc-select" popper-class="task-doc-popper"
-        :placeholder="$t('tasks.filter_reqdoc_ph')" :no-data-text="$t('tasks.filter_reqdoc_empty')" data-test="rm-filter-reqdoc"
-      >
-        <el-option v-for="d in docOptions" :key="d.id" :value="String(d.id)" :label="docLabel(d)" :data-test="`rm-filter-reqdoc-${d.id}`">
-          <div class="doc-opt" :class="{ 'is-empty': isEmptyDoc(d) }" :title="docLabel(d)">
-            <span class="doc-badge" :class="docBadge(d.status).cls">{{ $t(docBadge(d.status).key) }}</span>
-            <span class="doc-opt-main"><span class="doc-opt-name">{{ docLabel(d) }}</span></span>
-            <span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: d.count }) }}</span>
-          </div>
-        </el-option>
-        <el-option v-if="manualCount" value="none" :label="$t('tasks.manual_created')">
-          <div class="doc-opt"><span class="doc-opt-main"><span class="doc-opt-name muted">{{ $t('tasks.manual_created') }}</span></span><span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: manualCount }) }}</span></div>
-        </el-option>
-      </el-select>
-      <template v-if="view === 'graph'">
+      <span v-else class="rm-toolbar-hint">{{ $t('roadmapView.pick_doc_hint') }}</span>
+      <template v-if="docId && view === 'graph' && !emptyDoc">
         <el-checkbox v-model="highlightCritical" size="small">{{ $t('roadmapView.highlight_critical_path') }}</el-checkbox>
         <el-checkbox v-model="hideDone" size="small">{{ $t('roadmapView.unfinished_only') }}</el-checkbox>
         <!-- v2.12.0(#1261) 只看可开工节点 -->
@@ -38,35 +25,48 @@
       </template>
       <div class="rm-toolbar-right">
         <el-button size="small" text @click="mermaidVisible = true" :disabled="!data">Mermaid</el-button>
-        <el-button size="small" :icon="Refresh" :loading="loading" @click="load">{{ $t('common.refresh') }}</el-button>
+        <el-button size="small" :icon="Refresh" :loading="loading" data-test="rm-refresh" @click="reload">{{ $t('common.refresh') }}</el-button>
         <el-button v-if="canAi" size="small" type="warning" plain @click="aiVisible = true">{{ $t('roadmapView.ai_assistant') }}</el-button>
         <!-- 0.7.0 P2-b 派工下线: 「机器人」「派工」入口摘掉(接口与运行记录保留), 开关在 retired/retiredModules.js -->
         <el-badge v-if="!HIDDEN_ENTRIES.dispatch" :value="runningCount" :hidden="!runningCount" type="primary">
           <el-button size="small" plain @click="robotsVisible = true">{{ $t('roadmapView.robots') }}</el-button>
         </el-badge>
         <el-button v-if="canEdit && !HIDDEN_ENTRIES.dispatch" size="small" type="success" @click="dispatchVisible = true">{{ $t('roadmapView.dispatch') }}</el-button>
-        <el-button v-if="canEdit" size="small" type="primary" plain @click="$emit('create-task', { milestoneId: milestoneId && milestoneId !== 'none' ? milestoneId : '' })">{{ $t('roadmapView.task') }}</el-button>
+        <el-button v-if="canEdit" size="small" type="primary" plain @click="$emit('create-task', {})">{{ $t('roadmapView.task') }}</el-button>
       </div>
     </div>
 
     <div class="rm-body" v-loading="loading && !data">
       <div class="rm-rail-col">
-        <MilestoneRail v-model="milestoneId" :milestones="data?.milestones || []" :orphan-stats="data?.orphanStats" :can-edit="canEdit" @edit="m => $emit('edit-milestone', m)" @create="$emit('create-milestone')" />
+        <RoadmapDocRail
+          v-model="docId" :docs="docs" :manual-count="manualCount" :loaded="docsLoaded"
+          :project-id="projectId" :project="data?.project || null" :can-create="canCreateDoc" @created="onDocCreated"
+        />
       </div>
       <div class="rm-main">
-        <div v-if="data?.milestone" class="rm-ms-bar">
-          <span class="rm-ms-bar-name">🏁 {{ data.milestone.name }}</span>
-          <span class="rm-ms-bar-goal">{{ $t('common.p0', { p0: data.milestone.goal || $t('roadmapView.no_definition_done') }) }}</span>
-          <span class="rm-ms-bar-stats">{{ $t('roadmapView.done_ready_blocked', { p0: data.stats.done, p1: data.stats.total, p2: data.stats.ready, p3: data.stats.blocked }) }}<template v-if="data.criticalPath?.totalDays"> {{ $t('roadmapView.critical_path_about_days', { p0: data.criticalPath.totalDays }) }}</template></span>
+        <!-- 选中文档: 文档条(状态 / 功能数 / 进度 / 打开文档) -->
+        <div v-if="docId" class="rm-doc-bar fde-doc-scope" data-test="rm-doc-bar">
+          <template v-if="selectedDoc">
+            <span class="doc-badge" :class="docBadge(selectedDoc.status).cls">{{ $t(docBadge(selectedDoc.status).key) }}</span>
+            <span class="rm-doc-bar-name" :title="docLabel(selectedDoc)">{{ selectedDoc.title }}</span>
+          </template>
+          <span v-else class="rm-doc-bar-name muted">{{ $t('tasks.manual_created') }}</span>
+          <span class="rm-doc-bar-stats" data-test="rm-doc-bar-count">{{ $t('roadmapDocRail.n_functions', { n: data?.stats?.total ?? 0 }) }}</span>
+          <span v-if="data?.stats?.total" class="rm-doc-bar-stats muted">{{ $t('roadmapView.done_ready_blocked', { p0: data.stats.done, p1: data.stats.total, p2: data.stats.ready, p3: data.stats.blocked }) }}<template v-if="data.criticalPath?.totalDays"> {{ $t('roadmapView.critical_path_about_days', { p0: data.criticalPath.totalDays }) }}</template></span>
+          <router-link v-if="selectedDoc" :to="docLinkOf(selectedDoc.id)" class="rm-doc-bar-go" data-test="rm-doc-bar-open">{{ $t('roadmapView.open_doc') }} →</router-link>
         </div>
-        <!-- 0.7.5 选中的文档还没有功能: 引导去文档拆解 -->
-        <div v-if="guideDoc" class="rm-doc-guide" data-test="rm-doc-empty-guide">
-          <p class="rm-doc-guide-text">{{ $t(guideDoc.status === 'PENDING_REVIEW' ? 'tasks.doc_empty_guide_pending' : 'tasks.doc_empty_guide', { name: docLabel(guideDoc) }) }}</p>
-          <router-link :to="docLinkOf(guideDoc.id)"><el-button type="primary" size="small">{{ $t('tasks.doc_empty_guide_go') }}</el-button></router-link>
+
+        <!-- 选中的文档还没有功能: 空态 + 去拆解 -->
+        <div v-if="emptyDoc" class="rm-doc-guide" data-test="rm-doc-empty-guide">
+          <p class="rm-doc-guide-title">{{ $t('roadmapView.doc_no_functions') }}</p>
+          <p class="rm-doc-guide-text">{{ $t(emptyHintKey, { name: docLabel(selectedDoc) }) }}</p>
+          <router-link :to="docFunctionsLink(selectedDoc.id)" data-test="rm-doc-empty-go"><el-button type="primary">{{ $t('roadmapView.go_decompose') }}</el-button></router-link>
         </div>
-        <RoadmapCanvas v-else-if="view === 'graph'" ref="canvasRef" :data="graphData" :ghost="ghost" :can-edit="canEdit" :edge-type="edgeType" :highlight-critical="highlightCritical" @connect="onConnect" @select="s => selection = s" @open-task="id => $emit('open-task', id)" />
-        <el-table v-else-if="view === 'list'" :data="listRows" size="small" border max-height="560" highlight-current-row @row-click="row => selection = { kind: 'task', data: row }" @selection-change="rows => selectedTaskIds = rows.map(r => r.id)">
-          <el-table-column v-if="canEdit" type="selection" width="40" />
+        <!-- 未选文档: 按需求文档分组 -->
+        <RoadmapDocGroups v-else-if="!docId" :groups="groups" @open-task="id => $emit('open-task', id)" @pick="k => docId = k" />
+        <RoadmapCanvas v-else-if="view === 'graph'" ref="canvasRef" :data="graphData" :doc-names="docNames" :can-edit="canEdit" :edge-type="edgeType" :highlight-critical="highlightCritical" @connect="onConnect" @select="s => selection = s" @open-task="id => $emit('open-task', id)" />
+        <el-table v-else-if="view === 'list'" :data="listRows" size="small" border max-height="560" highlight-current-row data-test="rm-list" @row-click="row => selection = { kind: 'task', data: row }" @row-dblclick="row => $emit('open-task', row.id)">
+          <el-table-column :label="$t('reqdoc.f_no')" width="76"><template #default="{ row }"><span class="rm-mono">{{ row.docItemNo || '—' }}</span></template></el-table-column>
           <el-table-column label="#" width="64"><template #default="{ row }">#{{ row.id }}</template></el-table-column>
           <el-table-column prop="title" :label="$t('common.task')" min-width="220" show-overflow-tooltip />
           <el-table-column :label="$t('common.status')" width="96"><template #default="{ row }"><el-tag size="small" :type="STATUS_TYPES[row.status]" effect="plain">{{ STATUS_LABELS[row.status] || row.status }}</el-tag></template></el-table-column>
@@ -74,28 +74,29 @@
           <el-table-column :label="$t('roadmapView.prerequisite')" min-width="120"><template #default="{ row }"><span v-if="row.predecessors.length">{{ row.predecessors.map(x => '#' + x).join(' ') }}</span><span v-else class="muted">—</span></template></el-table-column>
           <el-table-column :label="$t('roadmapView.next')" min-width="120"><template #default="{ row }"><span v-if="row.successors.length">{{ row.successors.map(x => '#' + x).join(' ') }}</span><span v-else class="muted">—</span></template></el-table-column>
           <el-table-column :label="$t('roadmapView.path_status')" width="96"><template #default="{ row }"><span v-if="row.blocked" class="bad">{{ $t('roadmapView.blocked') }}</span><span v-else-if="row.ready" class="ok">{{ $t('common.ready') }}</span><span v-else-if="isDone(row.status)" class="muted">{{ $t('common.done_2') }}</span><span v-else class="muted">—</span></template></el-table-column>
-          <el-table-column :label="$t('common.robot')" width="150"><template #default="{ row }"><template v-if="data?.runs?.[row.id]"><el-tag size="small" :type="RUN_STATUS_TYPES[data.runs[row.id].status]" effect="plain">{{ RUN_STATUS_LABELS[data.runs[row.id].status] }}{{ data.runs[row.id].status === 'RUNNING' ? ` ${data.runs[row.id].progress}%` : '' }}</el-tag></template><span v-else class="muted">—</span></template></el-table-column>
           <el-table-column :label="$t('common.due')" width="96"><template #default="{ row }">{{ row.dueDate ? String(row.dueDate).slice(0, 10) : '—' }}</template></el-table-column>
           <el-table-column label="" width="70"><template #default="{ row }"><el-button link type="primary" size="small" @click.stop="$emit('open-task', row.id)">{{ $t('common.details') }}</el-button></template></el-table-column>
         </el-table>
         <div v-else class="rm-board-hint">
           <p>{{ $t('roadmapView.board_shows_five_state_lanes_shares') }}</p>
-          <el-button type="primary" plain @click="$emit('go-board', milestoneId)">{{ $t('roadmapView.open_board_filtered_current_milestone') }}</el-button>
+          <el-button type="primary" plain data-test="rm-go-board" @click="$emit('go-board', docId)">{{ $t('roadmapView.open_board_filtered_current_doc') }}</el-button>
         </div>
       </div>
       <div class="rm-side-col">
-        <RoadmapSidebar :selection="selection" :data="data" :can-edit="canEdit" :can-change-status="canChangeStatus"
+        <RoadmapSidebar :selection="selection" :data="data" :doc-names="docNames" :can-edit="canEdit" :can-change-status="canChangeStatus"
           @open-task="id => $emit('open-task', id)" @focus="focusNode" @remove-edge="removeEdge" @update-edge="updateEdge"
-          @change-status="(t, s) => $emit('change-status', t, s)" @create-successor="t => $emit('create-task', { milestoneId: t.milestoneId || '', dependsOn: [t.id], hint: `#${t.id} ${t.title}` })"
-          @edit-milestone="m => $emit('edit-milestone', m)" @cancel-run="cancelRun" @redispatch-run="redispatchRun" />
+          @change-status="(t, s) => $emit('change-status', t, s)" @create-successor="t => $emit('create-task', { dependsOn: [t.id], hint: `#${t.id} ${t.title}` })"
+          @cancel-run="cancelRun" @redispatch-run="redispatchRun" />
       </div>
     </div>
 
-    <!-- v2.9.0(#1163) 派工弹窗 + 机器人抽屉 -->
-    <DispatchDialog v-if="canEdit" v-model="dispatchVisible" :project-id="projectId" :milestone-id="milestoneId" :milestone-name="data?.milestone?.name || ''" :data="data" :selected-task-ids="selectedTaskIds" @created="onDispatched" />
-    <RobotsDrawer ref="robotsRef" v-model="robotsVisible" :project-id="projectId" @dispatch="robotsVisible = false; dispatchVisible = true" @changed="load" @open-task="id => $emit('open-task', id)" />
-    <!-- v2.8.0(#1145) AI 面板: 草案预览叠在画布上(ghost), 应用后刷新 -->
-    <RoadmapAiPanel v-if="canAi" v-model="aiVisible" :project-id="projectId" :milestone-id="milestoneId" :milestones="data?.milestones || []" @preview="d => setGhost(d)" @applied="onAiApplied" />
+    <!-- v2.9.0(#1163) 派工弹窗 + 机器人抽屉(0.7.0 P2-b 起入口隐藏) -->
+    <template v-if="!HIDDEN_ENTRIES.dispatch">
+      <DispatchDialog v-if="canEdit" v-model="dispatchVisible" :project-id="projectId" :data="data" :selected-task-ids="[]" @created="onDispatched" />
+      <RobotsDrawer ref="robotsRef" v-model="robotsVisible" :project-id="projectId" @dispatch="robotsVisible = false; dispatchVisible = true" @changed="load" @open-task="id => $emit('open-task', id)" />
+    </template>
+    <!-- v2.8.0(#1145) AI 面板: 补依赖 / 解释路径, 范围 = 当前选中的需求文档 -->
+    <RoadmapAiPanel v-if="canAi" v-model="aiVisible" :project-id="projectId" :doc-id="docId" :doc-name="selectedDoc ? selectedDoc.title : (docId === 'none' ? $t('tasks.manual_created') : '')" @applied="load" />
 
     <el-dialog v-model="mermaidVisible" :title="$t('roadmapView.mermaid_text_for_ai_or_docs')" width="640px">
       <el-input :model-value="data?.mermaid || ''" type="textarea" :rows="16" readonly style="font-family: ui-monospace, Menlo, monospace; font-size: 12px;" />
@@ -110,15 +111,18 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { fde } from '@/api/index.js'
-import MilestoneRail from './MilestoneRail.vue'
+import RoadmapDocRail from './RoadmapDocRail.vue'
+import RoadmapDocGroups from './RoadmapDocGroups.vue'
 import RoadmapCanvas from './RoadmapCanvas.vue'
 import RoadmapSidebar from './RoadmapSidebar.vue'
 import RoadmapAiPanel from './RoadmapAiPanel.vue'
 import DispatchDialog from './DispatchDialog.vue'
 import RobotsDrawer from './RobotsDrawer.vue'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'
-import { STATUS_LABELS, STATUS_TYPES, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone, draftToGhost } from './roadmapUtils.js'
-import { docLabel, docLinkOf, docBadge, isEmptyDoc, emptyDocGuide } from '@/utils/taskDocSource.js'   // 0.7.5
+import { STATUS_LABELS, STATUS_TYPES, isDone } from './roadmapUtils.js'
+import { docLabel, docLinkOf, docBadge } from '@/utils/taskDocSource.js'
+import { groupNodesByDoc, orderDocNodes, parsePlanDoc, docFunctionsLink } from '@/utils/planByDoc.js'   // 0.7.6
+import { useDocFilters } from '@/composables/useDocFilters.js'   // 0.7.6 唯一数据源 GET /tasks/filters
 import '@/assets/doc-filter-popper.css'
 
 const props = defineProps({
@@ -126,27 +130,24 @@ const props = defineProps({
   canEdit: { type: Boolean, default: false },          // task.edit: 建/删依赖
   canChangeStatus: { type: Boolean, default: false },
   canAi: { type: Boolean, default: false },
-  initialMilestoneId: { type: String, default: '' },
-  initialDocId: { type: String, default: '' }          // 0.7.5 ?doc= 预置的需求文档筛选
+  canCreateDoc: { type: Boolean, default: false },     // 0.7.6 左侧「+ 新建需求文档」(task.create, 与需求文档页一致)
+  initialDocId: { type: String, default: '' }          // ?doc= 预置的需求文档('none' = 手工创建)
 })
-const emit = defineEmits(['open-task', 'create-task', 'edit-milestone', 'create-milestone', 'go-board', 'change-status', 'loaded', 'applied', 'doc-change'])
+const emit = defineEmits(['open-task', 'create-task', 'go-board', 'change-status', 'loaded', 'applied', 'doc-change'])
 
 const VIEW_KEY = 'fde_roadmap_view'
 const view = ref(localStorage.getItem(VIEW_KEY) || 'graph')
 watch(view, v => localStorage.setItem(VIEW_KEY, v))
-const milestoneId = ref(props.initialMilestoneId)
-// 0.7.5 需求文档筛选: 选项走 GET /tasks/filters?projectId=(含 0 条功能的文档)
-const docId = ref(/^(\d+|none)$/.test(props.initialDocId) ? props.initialDocId : '')
-const docOptions = ref([])
-const manualCount = ref(0)
-async function loadDocOptions() {
-  try {
-    const r = await fde.tasks.filters({ projectId: String(props.projectId) })
-    docOptions.value = r.requirementDocs || []
-    manualCount.value = r.manualCount || 0
-  } catch { /* 拉不到不挡规划图 */ }
-}
-const guideDoc = computed(() => (docId.value ? emptyDocGuide([docId.value], docOptions.value) : null))
+
+// ---- 左侧: 需求文档(与看板同一接口) ----
+const docId = ref(parsePlanDoc(props.initialDocId))
+const { docs, manualCount, loaded: docsLoaded, load: loadDocFilters } = useDocFilters()
+const loadDocs = () => loadDocFilters({ projectId: props.projectId })
+const docMap = computed(() => new Map(docs.value.map(d => [String(d.id), d])))
+const docNames = computed(() => new Map(docs.value.map(d => [String(d.id), d.title])))
+const selectedDoc = computed(() => (docId.value && docId.value !== 'none' ? docMap.value.get(docId.value) || null : null))
+
+// ---- 右侧 ----
 const data = ref(null)
 const loading = ref(false)
 const selection = ref(null)
@@ -156,11 +157,21 @@ const hideDone = ref(false)
 const onlyReady = ref(false)
 const mermaidVisible = ref(false)
 const canvasRef = ref(null)
-// v2.9.0(#1163) 派工: 弹窗/抽屉/勾选/轮询(有进行中派工单时每 8 秒静默刷新)
+const aiVisible = ref(false)
+
+/** 选中的文档还没有功能(以左侧 count 为准; 左侧还没回来时看右侧接口的 0 条) */
+const emptyDoc = computed(() => {
+  if (!docId.value || docId.value === 'none' || !selectedDoc.value) return false
+  return !selectedDoc.value.count && !(data.value?.stats?.total)
+})
+const emptyHintKey = computed(() => ({
+  DRAFT: 'roadmapView.doc_no_functions_draft', PENDING_REVIEW: 'roadmapView.doc_no_functions_pending'
+}[selectedDoc.value?.status] || 'roadmapView.doc_no_functions_hint'))
+
+// v2.9.0(#1163) 派工轮询(有进行中派工单时每 8 秒静默刷新)
 const dispatchVisible = ref(false)
 const robotsVisible = ref(false)
 const robotsRef = ref(null)
-const selectedTaskIds = ref([])
 const runningCount = computed(() => Object.values(data.value?.runs || {}).filter(r => r.status === 'RUNNING').length)
 let pollTimer = null
 function schedulePoll() {
@@ -169,7 +180,6 @@ function schedulePoll() {
   if (!active) return
   pollTimer = setTimeout(async () => { if (!loading.value) await load({ silent: true }); schedulePoll() }, 8000)
 }
-onUnmounted(() => clearTimeout(pollTimer))
 async function onDispatched() { await load(); robotsRef.value?.load?.() }
 async function cancelRun(r) {
   try { await ElMessageBox.confirm($t('roadmapView.cancel_robot_run_for', { p0: r.taskId }), $t('common.cancel_run'), { type: 'warning' }) } catch { return }
@@ -178,28 +188,15 @@ async function cancelRun(r) {
 async function redispatchRun(r) {
   try { await fde.devDispatches.redispatchRun(r.id); ElMessage.success($t('common.requeued')); await load() } catch (e) { ElMessage.error(e.message) }
 }
-// v2.8.0(#1145) AI 面板与幽灵预览
-const aiVisible = ref(false)
-const ghost = ref(null)
-function setGhost(draft) { ghost.value = draftToGhost(draft, data.value); if (ghost.value) view.value = 'graph' }
-async function onAiApplied() { ghost.value = null; await load(); emit('applied') }
 
 async function load({ silent = false } = {}) {
   if (!silent) loading.value = true
-  const askedFor = String(props.projectId)
+  const askedFor = `${props.projectId}|${docId.value}`
   try {
-    const params = {}
-    if (milestoneId.value) params.milestoneId = milestoneId.value
-    if (docId.value) params.requirementDocId = docId.value   // 0.7.5
+    const params = docId.value ? { requirementDocId: docId.value } : {}
     const d = await fde.projects.roadmap(props.projectId, params)
-    if (askedFor !== String(props.projectId)) return
+    if (askedFor !== `${props.projectId}|${docId.value}`) return
     data.value = d
-    // 默认聚焦: 首次进来没选里程碑时, 自动落到第一个进行中的里程碑(有则), 主人每天排任务先看它
-    if (!milestoneId.value && !touched.value && !docId.value) {   // 0.7.5 按文档进来的不再自动聚焦里程碑(交集可能为空)
-      const first = d.milestones.find(m => m.status === 'IN_PROGRESS') || d.milestones.find(m => m.status !== 'COMPLETED')
-      if (first) { touched.value = true; milestoneId.value = String(first.id); return }
-    }
-    touched.value = true
     // 选中项刷新后同步最新数据
     if (selection.value?.kind === 'task') {
       const n = d.nodes.find(x => x.id === selection.value.data.id)
@@ -211,32 +208,52 @@ async function load({ silent = false } = {}) {
     emit('loaded', d)
     schedulePoll()
   } catch (e) {
+    if (askedFor !== `${props.projectId}|${docId.value}`) return
+    // ?doc= 指向已删除 / 别项目的文档: 退回「全部」, 不留一个打不开的选中态
+    if (docId.value && (e.status === 404 || e.code === 2004)) {
+      ElMessage.warning($t('roadmapView.doc_not_found'))
+      docId.value = ''
+      return
+    }
     if (!silent) ElMessage.error(e.message || $t('roadmapView.failed_load_roadmap'))
   } finally { if (!silent) loading.value = false }
 }
-const touched = ref(false)
-watch(milestoneId, () => { selection.value = null; load() })
-watch(docId, v => { selection.value = null; emit('doc-change', v || ''); load(); loadDocOptions() })
-onMounted(() => { load(); loadDocOptions() })
+function reload() { loadDocs(); return load() }
+watch(docId, v => { selection.value = null; emit('doc-change', v || ''); load() })
 
+async function onDocCreated(doc) {
+  await loadDocs()
+  docId.value = String(doc.id)   // 新文档自动选中(0 个功能 → 空态引导去拆解)
+}
+
+// 从文档详情批准 / 拆解完切回来: 窗口重新可见时静默刷新左侧(数字跟着变), 30 秒内不重复
+let lastFocusReload = 0
+function onVisible() {
+  if (document.visibilityState !== 'visible' || Date.now() - lastFocusReload < 30000) return
+  lastFocusReload = Date.now()
+  loadDocs(); load({ silent: true })
+}
+onMounted(() => { lastFocusReload = Date.now(); loadDocs(); load(); document.addEventListener('visibilitychange', onVisible) })
+onUnmounted(() => { clearTimeout(pollTimer); document.removeEventListener('visibilitychange', onVisible) })
+
+// 未选文档: 全部功能按文档分组(组的顺序与左侧一致, 手工创建垫底)
+const groups = computed(() => (data.value && !docId.value ? groupNodesByDoc(data.value.nodes, docs.value) : []))
+
+// 选中文档: 按清单编号排(无编号按 sort_order), 再交给 dagre(同层上下顺序跟着走)
 const graphData = computed(() => {
   if (!data.value) return data.value
-  let nodes = data.value.nodes
+  let nodes = orderDocNodes(data.value.nodes)
   let edges = data.value.edges
-  // 只看未完成
   if (hideDone.value) {
     nodes = nodes.filter(n => !isDone(n.status))
     const keep = new Set(nodes.map(n => n.id))
     edges = edges.filter(e => keep.has(e.source) && keep.has(e.target))
   }
-  // 只看可开工: 保留 ready 节点（其前置可能已被滤掉, 故只过滤节点, 不再按边收缩）
-  if (onlyReady.value) {
-    nodes = nodes.filter(n => n.ready)
-  }
-  if (nodes === data.value.nodes && edges === data.value.edges) return data.value
-  return { ...data.value, nodes, edges: onlyReady.value ? edges : edges }
+  // v2.12.0(#1261) 只看可开工: 保留 ready 节点(其前置可能已被滤掉, 故只过滤节点)
+  if (onlyReady.value) nodes = nodes.filter(n => n.ready)
+  return { ...data.value, nodes, edges }
 })
-const listRows = computed(() => (data.value?.nodes || []).filter(n => !n.external))
+const listRows = computed(() => orderDocNodes((data.value?.nodes || []).filter(n => !n.external)))
 
 async function onConnect({ predecessorId, successorId, type }) {
   try {
@@ -268,39 +285,45 @@ async function copyMermaid() {
   try { await navigator.clipboard.writeText(data.value?.mermaid || ''); ElMessage.success($t('common.copied')) } catch { ElMessage.warning($t('common.copy_failed_please_select_manually')) }
 }
 
-defineExpose({ reload: () => { loadDocOptions(); return load() }, refit: () => canvasRef.value?.refit?.(), currentMilestoneId: () => milestoneId.value, setMilestone: (id) => { milestoneId.value = id } })
+defineExpose({ reload, refit: () => canvasRef.value?.refit?.(), currentDocId: () => docId.value, setDoc: (id) => { docId.value = parsePlanDoc(id) } })
 </script>
 
 <style scoped>
 .rm-view { display: flex; flex-direction: column; gap: 10px; container-type: inline-size; }
 .rm-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.rm-toolbar-right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-.rm-doc-select { width: 240px; }
-.rm-doc-guide { min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; border: 1px dashed #eae7e2; border-radius: 10px; }
-.rm-doc-guide-text { max-width: 480px; margin: 0; text-align: center; font-size: 14px; line-height: 1.6; color: #57534e; overflow-wrap: anywhere; }
+.rm-toolbar-hint { font-size: 12px; color: #a8a29e; }
+.rm-toolbar-right { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .rm-edge-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #78716c; }
-.rm-body { display: grid; grid-template-columns: 184px minmax(0, 1fr) 244px; gap: 12px; align-items: start; }
-.rm-rail-col { background: #fafaf9; border-radius: 10px; padding: 8px; max-height: 620px; overflow-y: auto; }
-.rm-side-col { background: #fafaf9; border-radius: 10px; padding: 12px; min-height: 200px; max-height: 620px; overflow-y: auto; }
-.rm-ms-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px; background: #fff7ed; border: 1px dashed #f5c9b3; border-radius: 8px; font-size: 12px; }
-.rm-ms-bar-name { font-weight: 600; color: #1c1917; white-space: nowrap; }
-.rm-ms-bar-goal { color: #78716c; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rm-ms-bar-stats { color: #57534e; white-space: nowrap; }
-.rm-board-hint { height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #78716c; font-size: 13px; border: 1px dashed #eae7e2; border-radius: 10px; }
-.muted { color: #c0c4cc; } .ok { color: #2e7d4f; font-weight: 600; } .bad { color: #b91c1c; font-weight: 600; }
-/* v2.8.1(#1148) 三栏布局下内容栏可能只有 800~1000px: 按容器宽自适应 —— 窄时里程碑轨横排成 chips 放到画布上方, 侧栏收窄 */
+.rm-body { display: grid; grid-template-columns: 232px minmax(0, 1fr) 244px; gap: 12px; align-items: start; }
+.rm-rail-col { background: #fafaf9; border-radius: 10px; padding: 8px; max-height: 660px; overflow-y: auto; min-width: 0; }
+.rm-main { min-width: 0; }
+.rm-side-col { background: #fafaf9; border-radius: 10px; padding: 12px; min-height: 200px; max-height: 660px; overflow-y: auto; }
+.rm-doc-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 8px; background: #fff7ed; border: 1px dashed #f5c9b3; border-radius: 8px; font-size: 12px; flex-wrap: wrap; min-width: 0; }
+.rm-doc-bar-name { font-weight: 600; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 140px; font-size: 13px; }
+.rm-doc-bar-stats { color: #57534e; white-space: nowrap; }
+.rm-doc-bar-go { margin-left: auto; color: #9a5b13; text-decoration: none; white-space: nowrap; }
+.rm-doc-bar-go:hover { text-decoration: underline; }
+.rm-doc-guide { min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; border: 1px dashed #eae7e2; border-radius: 10px; background: #fafaf9; }
+.rm-doc-guide-title { margin: 0; font-size: 16px; font-weight: 600; color: #1c1917; text-align: center; }
+.rm-doc-guide-text { max-width: 460px; margin: 0 0 4px; text-align: center; font-size: 13px; line-height: 1.6; color: #78716c; overflow-wrap: anywhere; }
+.rm-board-hint { height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #78716c; font-size: 13px; border: 1px dashed #eae7e2; border-radius: 10px; text-align: center; padding: 0 16px; }
+.rm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #57534e; }
+.muted { color: #a8a29e; } .ok { color: #2e7d4f; font-weight: 600; } .bad { color: #b91c1c; font-weight: 600; }
+/* v2.8.1(#1148) 内容栏窄时: 文档列表放到上方整行(限高滚动), 侧栏收窄 */
+/* 中等宽度(项目页 1440 带项目侧栏时规划区约 840px): 文档列表仍在左侧, 统计栏挪到主区下方 */
 @container (max-width: 1040px) {
-  .rm-body { grid-template-columns: minmax(0, 1fr) 232px; }
-  .rm-rail-col { grid-column: 1 / -1; max-height: none; padding: 6px 8px; }
-  .rm-rail-col :deep(.rm-rail) { flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: stretch; }
-  .rm-rail-col :deep(.rm-rail-item) { min-width: 150px; max-width: 220px; flex: 1 1 150px; padding: 6px 8px; }
-  .rm-rail-col :deep(.rm-rail-item .el-progress) { display: none; }
-  .rm-rail-col :deep(.rm-rail > .el-button) { width: auto; margin: 0; align-self: center; }
-  .rm-rail-col :deep(.rm-rail > .el-link) { align-self: center; margin: 0 4px; }
+  .rm-body { grid-template-columns: 210px minmax(0, 1fr); }
+  .rm-rail-col { grid-row: 1 / span 2; max-height: 900px; }
+  .rm-side-col { grid-column: 2; min-height: 0; }
 }
 @container (max-width: 720px) {
-  .rm-body { grid-template-columns: 1fr; }
+  .rm-body { grid-template-columns: minmax(0, 1fr); }
+  .rm-rail-col { grid-row: auto; max-height: 280px; }
+  .rm-side-col { grid-column: auto; }
 }
-/* 0.7.5 窄屏(手机 375): 文档筛选占满一行 */
-@container (max-width: 520px) { .rm-doc-select { width: 100%; } }
+@container (max-width: 520px) {
+  .rm-toolbar { gap: 8px; }
+  .rm-toolbar-right { margin-left: 0; }
+  .rm-doc-bar-go { margin-left: 0; }
+}
 </style>

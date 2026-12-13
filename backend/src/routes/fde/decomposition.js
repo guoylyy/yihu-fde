@@ -50,7 +50,7 @@ router.post('/apply', requirePermission('task.create'), async (req, res) => {
 router.post('/suggest-dependencies', requirePermission('task.edit'), async (req, res) => {
   try {
     if (!(await scoped(req, res))) return
-    res.json({ code: 0, data: await suggestDependencies({ projectId: req.body.projectId, milestoneId: req.body.milestoneId || undefined }) })
+    res.json({ code: 0, data: await suggestDependencies({ projectId: req.body.projectId, milestoneId: req.body.milestoneId || undefined, requirementDocId: req.body.requirementDocId || undefined }) })
   } catch (e) { fail(res, e) }
 })
 
@@ -58,7 +58,7 @@ router.post('/suggest-dependencies', requirePermission('task.edit'), async (req,
 router.post('/explain', async (req, res) => {
   try {
     if (!(await scoped(req, res))) return
-    res.json({ code: 0, data: await explainRoadmap({ projectId: req.body.projectId, milestoneId: req.body.milestoneId || undefined }) })
+    res.json({ code: 0, data: await explainRoadmap({ projectId: req.body.projectId, milestoneId: req.body.milestoneId || undefined, requirementDocId: req.body.requirementDocId || undefined }) })
   } catch (e) { fail(res, e) }
 })
 

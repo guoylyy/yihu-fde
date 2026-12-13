@@ -404,9 +404,6 @@
     "activity_score": "活跃分",
     "presentation_mode": "📺 投屏模式",
     "milestones_done": "🚩 @:{'term.reqdoc'}（{p0}/{p1} 完成）",
-    "planned": "计划 {p0}",
-    "actual": "实际 {p0}",
-    "overdue": "⚠️ 已逾期",
     "task_states_total": "📋 @:{'term.feature'}五态（共 {p0}）",
     "by_assignee": "按负责人",
     "hours_last_12_weeks_h": "⏱ 工时分析（近12周 {p0}h）",
@@ -432,7 +429,8 @@
     "updates_last_30_days": "次更新 · 近 30 日",
     "updates": "次更新",
     "normal": "正常",
-    "watch": "关注"
+    "watch": "关注",
+    "doc_functions_done": "@:{'term.feature'} {d}/{n} 完成"
   },
   "projectOverviewBar": {
     "agents_working": "Agent 作业中",
@@ -470,7 +468,6 @@
     "project": "- 项目：{p0} {p1}",
     "status_priority": "- 状态：{p0} ｜ 优先级：{p1}",
     "assignee_due": "- 指派给：{p0} ｜ 截止：{p1}",
-    "milestone": "- @:{'term.reqdoc'}：{p0}",
     "task_copied_markdown": "已复制@:{'term.feature'}内容（Markdown）",
     "copy_failed_check_browsers_clipboard_permission": "复制失败, 请检查浏览器剪贴板权限",
     "task": "【@:{'term.feature'}#{p0}】{p1} {p2}",
@@ -487,7 +484,9 @@
     "source_quote": "原文",
     "source_manual": "手工创建",
     "source_doc_deleted": "（文档已删除）",
-    "source_go_hint": "回到需求文档并高亮这一条"
+    "source_go_hint": "回到需求文档并高亮这一条",
+    "acceptance": "验收标准",
+    "source_doc_line": "- 来源@:{'term.reqdoc'}：{p0}"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 今日变化",
@@ -516,37 +515,10 @@
     "skipped_already_in_another_dispatch": "，{p0} 个已在别的派工单里跳过",
     "failed_start": "启动失败"
   },
-  "milestoneRail": {
-    "all_milestones": "🗺 全部@:{'term.reqdoc'}",
-    "whole_project_on_one_map": "整个项目一张图",
-    "ready": "· 可开始 {p0}",
-    "blocked": "· 阻塞 {p0}",
-    "hide_completed": "收起已完成",
-    "completed_milestones": "已完成@:{'term.reqdoc'} ({p0})",
-    "milestone": "+ @:{'term.reqdoc'}"
-  },
   "roadmapAiPanel": {
     "ai_roadmap_assistant": "✨ AI 路径图助手",
     "no_llm_available_yet": "还没有可用的大模型",
     "ask_admin_add_enable_llm_under": "请管理员到「基础配置 → 大模型配置」添加并启用一个配置（DeepSeek / 通义 / Claude 均可），配好后回来重试。",
-    "generate_roadmap": "生成路径图",
-    "target_milestone": "目标@:{'term.reqdoc'}",
-    "none_selected_let_ai_organize_milestones": "不选 = 让 AI 自己分@:{'term.reqdoc'}（可能新建）",
-    "goal_requirements_existing_milestones_tasks_incl": "目标 / 需求（会带上项目已有@:{'term.reqdoc'}和@:{'term.feature'}作上下文，AI 不会重复拆已有的）",
-    "e_g_this_milestone_ships_customer": "例：本@:{'term.reqdoc'}要把客户对话服务上线：包含接口契约评审、后端对话服务、前端对话面板、端到端联调、灰度上线；联调要等前后端都完成；灰度前要压测。",
-    "regenerate": "重新生成",
-    "generate_draft": "生成草案",
-    "at_least_20_characters": "至少 20 个字",
-    "draft_editable_not_saved_yet": "草案（可删可改，未落库）",
-    "where_ai_unsure": "AI 拿不准的地方",
-    "attach": "🏁 挂到「{p0}」",
-    "reuse_milestone_with_same_name_if": "同名@:{'term.reqdoc'}存在则复用，否则新建",
-    "entry_tasks": "入口@:{'term.feature'}",
-    "about_days": "· 约 {p0} 天",
-    "all_tasks_were_removed": "@:{'term.feature'}都删光了",
-    "overlay_on_canvas": "叠加到画布预览",
-    "apply_project_tasks": "应用到项目（{p0} 个@:{'term.feature'}）",
-    "discard": "丢弃",
     "add_dependencies": "补依赖",
     "let_ai_review_tasks_in_suggest": "让 AI 看一遍{p0}里已有的@:{'term.feature'}，提议还缺的\"先做→后做\"关系。已存在/会成环的建议后端已过滤掉，勾选后再建立。",
     "current_view": "当前视图",
@@ -558,24 +530,14 @@
     "in_plain_words_what_can_start": "用大白话说清：现在能开工什么、谁挡着谁、离终点还差几步、今天先做什么。",
     "explain_again": "重新解读",
     "explain_current_path": "解读当前路径",
-    "drafted_tasks_please_review": "生成了 {p0} 个@:{'term.feature'}的草案，请审核",
-    "write_tasks_into_project_their_source": "把 {p0} 个@:{'term.feature'}{p1}写入项目？@:{'term.feature'}来源会标为 AI，依赖按草案建硬依赖。",
-    "attach_2": "挂到「{p0}」",
-    "with_milestones": "（含@:{'term.reqdoc'}）",
-    "apply_draft": "应用草案",
-    "apply": "应用",
-    "created_tasks_dependencies": "已创建 {p0} 个@:{'term.feature'}、{p1} 条依赖{p2}",
-    "milestones": "、{p0} 个@:{'term.reqdoc'}",
-    "dependencies_not_created_prerequisite_not_found": "{p0} 条依赖没建成（前置找不到）：{p1}",
-    "apply_failed": "应用失败",
     "analysis_failed": "分析失败",
     "created_dependencies": "已建立 {p0} 条依赖{p1}",
-    "explanation_failed": "解读失败"
+    "explanation_failed": "解读失败",
+    "scope_hint": "范围：{p0}。要生成新@:{'term.feature'}，请到@:{'term.reqdoc'}里「拆解@:{'term.feature'}」。"
   },
   "roadmapCanvas": {
-    "previewing_ai_draft_purple_dashed_nodes": "✨ 正在预览 AI 草案（紫色虚线节点），确认后在右侧面板点「应用到项目」才会落库",
-    "this_milestone_has_no_tasks_yet": "这个@:{'term.reqdoc'}还没有@:{'term.feature'} —— 点右上「+ @:{'term.feature'}」添加，或让 AI 生成一份路径图草案",
-    "waiting_on_prerequisites": "待前置"
+    "waiting_on_prerequisites": "待前置",
+    "nothing_to_show": "没有符合条件的@:{'term.feature'}（试试取消「只看未完成 / 只看可开工」）"
   },
   "roadmapSidebar": {
     "roadmap": "路径图",
@@ -583,7 +545,6 @@
     "critical_path": "关键路径",
     "steps_about_days": "{p0} 步 · 约 {p1} 天",
     "can_start_now": "现在就能开始",
-    "prerequisite_from_another_milestone_read_only": "跨@:{'term.reqdoc'}前置@:{'term.feature'}（属于「{p0}」），在这里只读。",
     "run": "第 {p0} 次",
     "result": "结果",
     "tests": "测试：{p0}",
@@ -601,9 +562,7 @@
     "next": "后继 #{p0} {p1}",
     "hard_dependency_until_prerequisite_done_next": "硬依赖：前置没完成，后继就是阻塞态，且不允许成环。回环：表达\"做完后继可能回到前置再迭代\"，只画虚线，不阻塞。",
     "e_g_waiting_for_api_doc": "如：等接口文档",
-    "milestone_finish": "🏁 @:{'term.reqdoc'}终点",
-    "plan": "计划",
-    "no_definition_done_yet_in_one": "还没写完成定义 —— 一句话说清\"做到什么算这个@:{'term.reqdoc'}完成\"。"
+    "prerequisite_from_another_doc_read_only": "跨文档的前置@:{'term.feature'}（属于「{p0}」），在这里只读。"
   },
   "roadmapView": {
     "roadmap": "🧭 路径图",
@@ -617,7 +576,6 @@
     "robots": "🤖 机器人",
     "dispatch": "▶ 派工",
     "task": "+ @:{'term.feature'}",
-    "no_definition_done": "（未写完成定义）",
     "done_ready_blocked": "{p0}/{p1} 完成 · 可开始 {p2} · 阻塞 {p3}",
     "critical_path_about_days": "· 关键路径约 {p0} 天",
     "prerequisite": "前置",
@@ -625,7 +583,6 @@
     "path_status": "路径状态",
     "blocked": "⛔ 阻塞",
     "board_shows_five_state_lanes_shares": "看板按五态泳道展示，与「@:{'term.feature'}看板」Tab 共用一套实现。",
-    "open_board_filtered_current_milestone": "打开看板（已带上当前@:{'term.reqdoc'}筛选）→",
     "mermaid_text_for_ai_or_docs": "Mermaid 文本（给 AI 或文档用）",
     "cancel_robot_run_for": "取消 #{p0} 的机器人运行？",
     "failed_load_roadmap": "路径图加载失败",
@@ -633,7 +590,16 @@
     "dependency_created": "已建依赖",
     "failed_create_dependency": "建立依赖失败",
     "remove_dependency": "解除 #{p0} → #{p1} 的依赖？",
-    "removed": "已解除"
+    "removed": "已解除",
+    "pick_doc_hint": "在左侧选一份@:{'term.reqdoc'}，看它的路径图",
+    "open_doc": "打开文档",
+    "doc_no_functions": "这份文档还没有拆解@:{'term.feature'}",
+    "doc_no_functions_hint": "打开「{name}」的@:{'term.feature'}清单，一键拆解出@:{'term.feature'}。",
+    "doc_no_functions_draft": "「{name}」还是草稿：可以先拆解@:{'term.feature'}，再提交审批。",
+    "doc_no_functions_pending": "「{name}」正在审批：批准后就能拆解@:{'term.feature'}。",
+    "go_decompose": "去拆解@:{'term.feature'}",
+    "doc_not_found": "这份@:{'term.reqdoc'}不存在或已删除，已切回全部",
+    "open_board_filtered_current_doc": "打开看板（已带上当前@:{'term.reqdoc'}筛选）→"
   },
   "robotsDrawer": {
     "robots_dispatches": "🤖 机器人与派工单",
@@ -662,7 +628,6 @@
   },
   "taskNode": {
     "ai_draft_not_saved": "AI 草案（未落库）",
-    "cross_milestone_prerequisite": "跨@:{'term.reqdoc'}前置 · {p0}",
     "draft": "✨ 草案",
     "p0_p1": "{p0}{p1}",
     "d": " · {p0}天",
@@ -675,7 +640,9 @@
     "lost_contact": " 失联",
     "done": "{p0} 完成",
     "failed": "{p0} 失败",
-    "run_cancelled": "运行已取消"
+    "run_cancelled": "运行已取消",
+    "cross_doc_prerequisite": "跨文档前置 · {p0}",
+    "cross_doc_short": "↗ {p0}"
   },
   "roadmapUtils": {
     "robot_developing": "机器人开发中",
@@ -1272,7 +1239,8 @@
     "ms_merged_search": "搜索历史里程碑（标题/描述）",
     "ms_merged_empty": "本项目没有历史里程碑",
     "ms_merged_no_match": "没有匹配「{p0}」的历史里程碑",
-    "ms_merged_completed": "✅ 已完成的历史里程碑 ({p0})"
+    "ms_merged_completed": "✅ 已完成的历史里程碑 ({p0})",
+    "board_doc_count": "筛出 {n} 个@:{'term.feature'}"
   },
   "agentProfiles": {
     "register_your_agents_openhex_claude_code": "注册你的 Agent（OpenHex / Claude Code / 扣子等），拿到专属 API Key 后 Agent 即可经 MCP 以你的身份干活， 并把过程资源（对话 / 研究记录 / 聊天记录）沉淀回系统。权限与数据范围完全等同你本人。",
@@ -3414,5 +3382,25 @@
     "dispatch": "派工",
     "bell": "顶栏铃铛",
     "module": "该模块"
+  },
+  "roadmapDocRail": {
+    "title": "@:{'term.reqdoc'}",
+    "new": "+ 新建@:{'term.reqdoc'}",
+    "search_ph": "搜索文档标题",
+    "all": "全部@:{'term.reqdoc'}",
+    "n_functions": "{n} 个@:{'term.feature'}",
+    "grouped": "按文档分组",
+    "approved_on": "{d} 批准",
+    "empty": "本项目还没有@:{'term.reqdoc'}。点上方「+ 新建@:{'term.reqdoc'}」上传一份，拆解出@:{'term.feature'}后就会出现在这里。",
+    "no_match": "没有匹配「{k}」的文档"
+  },
+  "roadmapDocGroups": {
+    "summary": "共 {n} 个@:{'term.feature'} · {g} 组",
+    "collapse_all": "全部收起",
+    "expand_all": "全部展开",
+    "done": "{d}/{n} 完成",
+    "only_this": "只看这份 →",
+    "orphan": "其他（来源文档已删除）",
+    "empty": "本项目还没有@:{'term.feature'} —— 在左侧选一份@:{'term.reqdoc'}，去拆解@:{'term.feature'}"
   }
 }

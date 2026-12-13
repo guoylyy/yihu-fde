@@ -404,9 +404,6 @@
     "activity_score": "Activity score",
     "presentation_mode": "📺 Presentation mode",
     "milestones_done": "🚩 @:{'term.Reqdocs'} ({p0}/{p1} done)",
-    "planned": "Planned {p0}",
-    "actual": "Actual {p0}",
-    "overdue": "⚠️ Overdue",
     "task_states_total": "📋 @:{'term.Feature'} states ({p0} total)",
     "by_assignee": "By assignee",
     "hours_last_12_weeks_h": "⏱ Hours (last 12 weeks, {p0}h)",
@@ -432,7 +429,8 @@
     "updates_last_30_days": "updates · last 30 days",
     "updates": "updates",
     "normal": "Normal",
-    "watch": "Watch"
+    "watch": "Watch",
+    "doc_functions_done": "{d}/{n} @:{'term.features'} done"
   },
   "projectOverviewBar": {
     "agents_working": "Agents working",
@@ -470,7 +468,6 @@
     "project": "- Project: {p0} {p1}",
     "status_priority": "- Status: {p0} · Priority: {p1}",
     "assignee_due": "- Assignee: {p0} · Due: {p1}",
-    "milestone": "- @:{'term.Reqdoc'}: {p0}",
     "task_copied_markdown": "@:{'term.Feature'} copied (Markdown)",
     "copy_failed_check_browsers_clipboard_permission": "Copy failed, check the browser's clipboard permission",
     "task": "[@:{'term.Feature'} #{p0}] {p1} {p2}",
@@ -487,7 +484,9 @@
     "source_quote": "Original",
     "source_manual": "Created manually",
     "source_doc_deleted": " (doc deleted)",
-    "source_go_hint": "Back to the requirement doc with this item highlighted"
+    "source_go_hint": "Back to the requirement doc with this item highlighted",
+    "acceptance": "Acceptance criteria",
+    "source_doc_line": "- Source @:{'term.reqdoc'}: {p0}"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 Changes today",
@@ -516,37 +515,10 @@
     "skipped_already_in_another_dispatch": ", {p0} skipped (already in another dispatch)",
     "failed_start": "Failed to start"
   },
-  "milestoneRail": {
-    "all_milestones": "🗺 All @:{'term.reqdocs'}",
-    "whole_project_on_one_map": "Whole project on one map",
-    "ready": "· {p0} ready",
-    "blocked": "· {p0} blocked",
-    "hide_completed": "Hide completed",
-    "completed_milestones": "Completed @:{'term.reqdocs'} ({p0})",
-    "milestone": "+ @:{'term.Reqdoc'}"
-  },
   "roadmapAiPanel": {
     "ai_roadmap_assistant": "✨ AI roadmap assistant",
     "no_llm_available_yet": "No LLM available yet",
     "ask_admin_add_enable_llm_under": "Ask an admin to add and enable an LLM under \"Settings → LLM settings\" (DeepSeek / Qwen / Claude all work), then try again.",
-    "generate_roadmap": "Generate roadmap",
-    "target_milestone": "Target @:{'term.reqdoc'}",
-    "none_selected_let_ai_organize_milestones": "None selected = let AI organize @:{'term.reqdocs'} (may create new ones)",
-    "goal_requirements_existing_milestones_tasks_incl": "Goal / requirements (existing @:{'term.reqdocs'} and @:{'term.features'} are included as context, so AI won't duplicate them)",
-    "e_g_this_milestone_ships_customer": "e.g. This @:{'term.reqdoc'} ships the customer chat service: API contract review, backend chat service, frontend chat panel, end-to-end testing, gradual rollout. Integration testing waits for frontend and backend; load testing comes before rollout.",
-    "regenerate": "Regenerate",
-    "generate_draft": "Generate draft",
-    "at_least_20_characters": "At least 20 characters",
-    "draft_editable_not_saved_yet": "Draft (editable, not saved yet)",
-    "where_ai_unsure": "Where AI is unsure",
-    "attach": "🏁 Attach to \"{p0}\"",
-    "reuse_milestone_with_same_name_if": "Reuse a @:{'term.reqdoc'} with the same name if it exists, otherwise create it",
-    "entry_tasks": "Entry @:{'term.features'}",
-    "about_days": "· about {p0} days",
-    "all_tasks_were_removed": "All @:{'term.features'} were removed",
-    "overlay_on_canvas": "Overlay on canvas",
-    "apply_project_tasks": "Apply to project ({p0} @:{'term.features'})",
-    "discard": "Discard",
     "add_dependencies": "Add dependencies",
     "let_ai_review_tasks_in_suggest": "Let AI review the @:{'term.features'} in {p0} and suggest missing \"do first → do next\" links. Existing or cyclic suggestions are filtered on the server; select the ones to create.",
     "current_view": "Current view",
@@ -558,24 +530,14 @@
     "in_plain_words_what_can_start": "In plain words: what can start now, what blocks what, how far to the finish, and what to do first today.",
     "explain_again": "Explain again",
     "explain_current_path": "Explain current path",
-    "drafted_tasks_please_review": "Drafted {p0} @:{'term.features'}, please review",
-    "write_tasks_into_project_their_source": "Write {p0} @:{'term.features'}{p1} into the project? Their source is marked as AI, and dependencies are created as hard dependencies per the draft.",
-    "attach_2": "Attach to \"{p0}\"",
-    "with_milestones": "(with @:{'term.reqdocs'})",
-    "apply_draft": "Apply draft",
-    "apply": "Apply",
-    "created_tasks_dependencies": "Created {p0} @:{'term.features'} and {p1} dependencies{p2}",
-    "milestones": ", {p0} @:{'term.reqdocs'}",
-    "dependencies_not_created_prerequisite_not_found": "{p0} dependencies not created (prerequisite not found): {p1}",
-    "apply_failed": "Apply failed",
     "analysis_failed": "Analysis failed",
     "created_dependencies": "Created {p0} dependencies{p1}",
-    "explanation_failed": "Explanation failed"
+    "explanation_failed": "Explanation failed",
+    "scope_hint": "Scope: {p0}. To create new @:{'term.features'}, use \"Break down\" in the @:{'term.reqdoc'}."
   },
   "roadmapCanvas": {
-    "previewing_ai_draft_purple_dashed_nodes": "✨ Previewing the AI draft (purple dashed nodes). Nothing is saved until you click \"Apply to project\" in the right panel",
-    "this_milestone_has_no_tasks_yet": "This @:{'term.reqdoc'} has no @:{'term.features'} yet. Click \"+ @:{'term.Feature'}\" (top right) or let AI draft a roadmap",
-    "waiting_on_prerequisites": "Waiting on prerequisites"
+    "waiting_on_prerequisites": "Waiting on prerequisites",
+    "nothing_to_show": "No @:{'term.features'} match (try turning off \"unfinished only / ready only\")"
   },
   "roadmapSidebar": {
     "roadmap": "Roadmap",
@@ -583,7 +545,6 @@
     "critical_path": "Critical path",
     "steps_about_days": "{p0} steps · about {p1} days",
     "can_start_now": "Can start now",
-    "prerequisite_from_another_milestone_read_only": "Prerequisite from another @:{'term.reqdoc'} (\"{p0}\"); read-only here.",
     "run": "Run {p0}",
     "result": "Result",
     "tests": "Tests: {p0}",
@@ -601,9 +562,7 @@
     "next": "Next #{p0} {p1}",
     "hard_dependency_until_prerequisite_done_next": "Hard dependency: until the prerequisite is done the next @:{'term.feature'} is blocked; cycles aren't allowed. Loop: means \"after the next @:{'term.feature'} we may iterate on the prerequisite\"; drawn dashed and never blocks.",
     "e_g_waiting_for_api_doc": "e.g. waiting for the API doc",
-    "milestone_finish": "🏁 @:{'term.Reqdoc'} finish",
-    "plan": "Plan",
-    "no_definition_done_yet_in_one": "No definition of done yet. In one sentence: what counts as this @:{'term.reqdoc'} being done."
+    "prerequisite_from_another_doc_read_only": "Prerequisite @:{'term.feature'} from another doc (\"{p0}\"), read-only here."
   },
   "roadmapView": {
     "roadmap": "🧭 Roadmap",
@@ -617,7 +576,6 @@
     "robots": "🤖 Robots",
     "dispatch": "▶ Dispatch",
     "task": "+ @:{'term.Feature'}",
-    "no_definition_done": "(no definition of done)",
     "done_ready_blocked": "{p0}/{p1} done · {p2} ready · {p3} blocked",
     "critical_path_about_days": "· critical path about {p0} days",
     "prerequisite": "Prerequisite",
@@ -625,7 +583,6 @@
     "path_status": "Path status",
     "blocked": "⛔ Blocked",
     "board_shows_five_state_lanes_shares": "The board shows five state lanes and shares its implementation with the \"@:{'term.Feature'} board\" tab.",
-    "open_board_filtered_current_milestone": "Open the board (filtered to the current @:{'term.reqdoc'}) →",
     "mermaid_text_for_ai_or_docs": "Mermaid text (for AI or docs)",
     "cancel_robot_run_for": "Cancel the robot run for #{p0}?",
     "failed_load_roadmap": "Failed to load the roadmap",
@@ -633,7 +590,16 @@
     "dependency_created": "Dependency created",
     "failed_create_dependency": "Failed to create dependency",
     "remove_dependency": "Remove the dependency #{p0} → #{p1}?",
-    "removed": "Removed"
+    "removed": "Removed",
+    "pick_doc_hint": "Pick a @:{'term.reqdoc'} on the left to see its roadmap",
+    "open_doc": "Open doc",
+    "doc_no_functions": "This doc has no @:{'term.features'} yet",
+    "doc_no_functions_hint": "Open the @:{'term.features'} list of \"{name}\" and break it down in one click.",
+    "doc_no_functions_draft": "\"{name}\" is a draft: you can break it down into @:{'term.features'} first, then submit it for approval.",
+    "doc_no_functions_pending": "\"{name}\" is under review: you can break it down once it is approved.",
+    "go_decompose": "Break down into @:{'term.features'}",
+    "doc_not_found": "This @:{'term.reqdoc'} no longer exists; showing all docs",
+    "open_board_filtered_current_doc": "Open the board (filtered to the current @:{'term.reqdoc'}) →"
   },
   "robotsDrawer": {
     "robots_dispatches": "🤖 Robots and dispatches",
@@ -662,7 +628,6 @@
   },
   "taskNode": {
     "ai_draft_not_saved": "AI draft (not saved)",
-    "cross_milestone_prerequisite": "Cross-@:{'term.reqdoc'} prerequisite · {p0}",
     "draft": "✨ Draft",
     "p0_p1": "{p0}{p1}",
     "d": " · {p0}d",
@@ -675,7 +640,9 @@
     "lost_contact": " lost contact",
     "done": "{p0} done",
     "failed": "{p0} failed",
-    "run_cancelled": "Run cancelled"
+    "run_cancelled": "Run cancelled",
+    "cross_doc_prerequisite": "Cross-doc prerequisite · {p0}",
+    "cross_doc_short": "↗ {p0}"
   },
   "roadmapUtils": {
     "robot_developing": "Robot developing",
@@ -1272,7 +1239,8 @@
     "ms_merged_search": "Search past milestones (title/description)",
     "ms_merged_empty": "This project has no past milestones",
     "ms_merged_no_match": "No past milestone matches \"{p0}\"",
-    "ms_merged_completed": "✅ Completed past milestones ({p0})"
+    "ms_merged_completed": "✅ Completed past milestones ({p0})",
+    "board_doc_count": "{n} @:{'term.features'} match"
   },
   "agentProfiles": {
     "register_your_agents_openhex_claude_code": "Register your agents (OpenHex / Claude Code / Coze, etc.). With a dedicated API key an agent works through MCP as you and writes its process (conversations / research notes / chat logs) back into the system. Its permissions and data scope are exactly yours.",
@@ -3414,5 +3382,25 @@
     "dispatch": "Dispatch",
     "bell": "the bell in the top bar",
     "module": "This module"
+  },
+  "roadmapDocRail": {
+    "title": "@:{'term.Reqdocs'}",
+    "new": "+ New @:{'term.reqdoc'}",
+    "search_ph": "Search by title",
+    "all": "All @:{'term.reqdocs'}",
+    "n_functions": "{n} @:{'term.features'}",
+    "grouped": "grouped by doc",
+    "approved_on": "approved {d}",
+    "empty": "No @:{'term.reqdoc'} in this project yet. Click \"+ New @:{'term.reqdoc'}\" to upload one; once it is broken down into @:{'term.features'}, they show up here.",
+    "no_match": "No doc matches \"{k}\""
+  },
+  "roadmapDocGroups": {
+    "summary": "{n} @:{'term.features'} · {g} groups",
+    "collapse_all": "Collapse all",
+    "expand_all": "Expand all",
+    "done": "{d}/{n} done",
+    "only_this": "Only this →",
+    "orphan": "Other (source doc deleted)",
+    "empty": "No @:{'term.features'} in this project yet — pick a @:{'term.reqdoc'} on the left and break it down"
   }
 }

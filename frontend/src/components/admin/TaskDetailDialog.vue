@@ -2,7 +2,7 @@
   <!-- 1.2.6: 任务详情弹窗组件 —— 从 Tasks.vue 抽出, 任务管理/项目详情/个人仪表盘共用
        props 传 taskId, 打开时拉取详情(含 assignee/project), 3 个 tab: 信息/子任务/评论 -->
   <!-- v1.9.13(#366): 标题带任务编号, 与看板/分享链接对得上 -->
-  <el-dialog :model-value="modelValue" :title="task ? `#${task.id} ${task.title}` : $t('taskDetailDialog.task_details')" width="720px" top="6vh" @update:model-value="v => emit('update:modelValue', v)">
+  <el-dialog :model-value="modelValue" :title="task ? `#${task.id} ${task.title}` : $t('taskDetailDialog.task_details')" width="720px" top="6vh" :fullscreen="isMobile" append-to-body class="task-detail-dialog" data-test="task-detail-dialog" @update:model-value="v => emit('update:modelValue', v)">
     <el-tabs v-model="tab" v-loading="loading">
       <!-- 详情信息 -->
       <el-tab-pane :label="$t('common.details')" name="info">
@@ -45,8 +45,7 @@
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.priority') }}</div><div class="info-value"><el-tag :type="priorityType(task.priority)" effect="dark">{{ priorityLabel(task.priority) }}</el-tag></div></el-col>
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.due') }}</div><div class="info-value" :class="{ overdue: isOverdue }">{{ formatDate(task.dueDate) || '—' }}</div></el-col>
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.created') }}</div><div class="info-value">{{ formatDateTime(task.createdAt) }}</div></el-col>
-            <!-- 0.7.0 P1-b2 里程碑并入需求文档: 有「所属需求文档」行时不再重复显示旧里程碑 -->
-            <el-col v-if="!task.requirementDoc" :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.milestone') }}</div><div class="info-value">{{ task.milestone?.name || '—' }}</div></el-col>
+            <!-- 0.7.6 里程碑从界面退场: 来源一律看顶部「来源文档」行 -->
             <!-- v2.1.13(#563) 任务来源标注 -->
             <el-col :span="8" style="margin-top: 12px;">
               <div class="info-label">{{ $t('common.source') }}</div>
@@ -82,6 +81,13 @@
               </div>
             </el-col>
             <!-- 1.2.7: 描述按 Markdown 渲染 (需求文档常以 MD 形式写在描述里) -->
+            <!-- 0.7.6 验收标准(文档拆解时带过来的 [{acNo, text}]) -->
+            <el-col :span="24" v-if="acList.length" style="margin-top: 12px;" data-test="task-ac">
+              <div class="info-label">{{ $t('taskDetailDialog.acceptance') }}</div>
+              <ol class="ac-list">
+                <li v-for="(a, i) in acList" :key="i"><span v-if="a.acNo" class="ac-no">{{ a.acNo }}</span>{{ a.text }}</li>
+              </ol>
+            </el-col>
             <el-col :span="24" v-if="task.description" style="margin-top: 12px;">
               <div class="info-label">{{ $t('common.description') }}</div>
               <div class="info-value md-body" v-html="renderedDescription"></div>
@@ -114,7 +120,8 @@
             <el-button v-for="act in nextActions(task.status)" :key="act.to" :type="act.type" size="small" :disabled="!can('task.changeStatus')" @click="quickChange(act.to)">
               {{ act.label }}
             </el-button>
-            <el-button v-if="can('task.edit')" size="small" @click="emit('edit', task)">{{ $t('common.edit_task') }}</el-button>
+            <!-- 0.7.6 宿主页面没有编辑表单(如需求文档详情)时不显示「编辑」, 状态 / 工时 / 子项 / 评论仍可在弹窗里改 -->
+            <el-button v-if="can('task.edit') && hasEditForm" size="small" data-test="task-edit" @click="emit('edit', task)">{{ $t('common.edit_task') }}</el-button>
             <el-button size="small" @click="shareTask">{{ $t('taskDetailDialog.share_link') }}</el-button>
             <el-button size="small" @click="copyTask">{{ $t('taskDetailDialog.copy_task') }}</el-button>
             <el-button v-if="can('task.delete')" size="small" type="danger" plain @click="deleteTask">{{ $t('taskDetailDialog.delete_task') }}</el-button>
@@ -193,7 +200,8 @@
 import { withBase } from '@/utils/base.js'
 import { $t } from '@/i18n'
 import { taskStatusLabel } from '@/utils/labels.js'
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, getCurrentInstance } from 'vue'
+import { useIsMobile } from '@/composables/useResponsive.js'   // 0.7.6 手机上全屏(文档详情里也弹它)
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { fde } from '@/api/index.js'
@@ -207,12 +215,20 @@ const props = defineProps({
   taskId: { type: [String, Number], default: null }
 })
 const emit = defineEmits(['update:modelValue', 'changed', 'edit'])
+// 0.7.6 父组件挂了 @edit 才显示「编辑」按钮(文档详情 / 工作台没有编辑表单, 之前点了没反应)
+const hasEditForm = !!getCurrentInstance()?.vnode?.props?.onEdit
+const isMobile = useIsMobile()
 
 const user = JSON.parse(localStorage.getItem('fde_internal_user') || 'null')
 const currentUserId = computed(() => user?.id)
 
 const task = ref(null)
 // 0.7.4 来源文档里的位置: 第 4 节 第 3 条(没有章节时只说第几条)
+const acList = computed(() => {
+  const ac = task.value?.acceptanceCriteria
+  if (!Array.isArray(ac)) return []
+  return ac.map(a => (typeof a === 'string' ? { acNo: '', text: a } : { acNo: a?.acNo || '', text: a?.text || '' })).filter(a => a.text)
+})
 const sourcePos = computed(() => {
   const ex = task.value?.requirementDoc?.excerpt
   if (!ex) return ''
@@ -321,7 +337,7 @@ async function copyTask() {
     $t('taskDetailDialog.project', { p0: t.project?.code || '', p1: t.project?.name || '' }),
     $t('taskDetailDialog.status_priority', { p0: statusLabel(t.status), p1: priorityLabel(t.priority) }),
     $t('taskDetailDialog.assignee_due', { p0: t.assignee?.name || $t('common.unassigned'), p1: formatDate(t.dueDate) || '—' }),
-    t.milestone?.name ? $t('taskDetailDialog.milestone', { p0: t.milestone.name }) : null,
+    t.requirementDoc?.title ? $t('taskDetailDialog.source_doc_line', { p0: t.requirementDoc.title }) : null,
     '',
     t.description || ''
   ].filter(v => v !== null).join('\n')
@@ -566,6 +582,12 @@ function renderContent(text) {
 .detail-info { padding: 8px 0; }
 .detail-aw-row { margin-bottom: 12px; }
 .info-label { font-size: 12px; color: #909399; margin-bottom: 4px; }
+.ac-list { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; color: #1c1917; }
+.ac-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #78716c; margin-right: 6px; }
+/* 0.7.6 手机: 三列信息改两列, 长标题 / 原文换行不撑破 */
+@media (max-width: 600px) {
+  .detail-info :deep(.el-col-8) { max-width: 50%; flex: 0 0 50%; }
+}
 .info-value { font-size: 14px; color: #1c1917; }
 .info-value code { background: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-size: 12px; color: #606266; }
 .info-value.overdue, .overdue { color: #c2362b; font-weight: 600; }

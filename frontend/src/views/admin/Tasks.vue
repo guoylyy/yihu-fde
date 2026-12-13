@@ -85,33 +85,10 @@
         <!-- 0.7.4 按来源需求文档筛(多选, 选了项目只列该项目的); 选中状态进 URL ?doc=
              0.7.5 选项 = 范围内已批准 / 待审批 / 草稿 / 历史的全部文档, 0 条功能的置灰标「0 条」但仍可选; 状态徽标三色区分 -->
         <el-form-item :label="$t('tasks.filter_reqdoc')" class="doc-filter-item">
-          <el-select
-            v-model="filterDocIds" multiple collapse-tags collapse-tags-tooltip filterable clearable :fit-input-width="true"
-            :placeholder="$t('tasks.filter_reqdoc_ph')" :no-data-text="$t('tasks.filter_reqdoc_empty')" popper-class="task-doc-popper"
-            class="doc-filter-select" data-test="filter-reqdoc" @change="loadList"
-          >
-            <template v-if="docSummary.total" #header>
-              <div class="doc-sum" data-test="filter-reqdoc-summary">{{ $t('tasks.filter_reqdoc_summary', docSummary) }}</div>
-            </template>
-            <el-option v-for="d in docOptions" :key="d.id" :value="String(d.id)" :label="docLabel(d)" :data-test="`filter-reqdoc-${d.id}`">
-              <div class="doc-opt" :class="{ 'is-empty': isEmptyDoc(d) }" :title="`${docLabel(d)}${d.projectName ? ' · ' + d.projectName : ''}`">
-                <span class="doc-badge" :class="docBadge(d.status).cls" data-test="filter-reqdoc-badge">{{ $t(docBadge(d.status).key) }}</span>
-                <span class="doc-opt-main"><span class="doc-opt-name">{{ docLabel(d) }}</span><span v-if="d.projectName" class="doc-opt-proj">{{ d.projectName }}</span></span>
-                <span class="doc-opt-count" data-test="filter-reqdoc-count">{{ $t('tasks.filter_reqdoc_count', { n: d.count }) }}</span>
-              </div>
-            </el-option>
-            <el-option v-if="manualCount" value="none" :label="$t('tasks.manual_created')" data-test="filter-reqdoc-none">
-              <div class="doc-opt"><span class="doc-opt-main"><span class="doc-opt-name muted">{{ $t('tasks.manual_created') }}</span></span><span class="doc-opt-count">{{ $t('tasks.filter_reqdoc_count', { n: manualCount }) }}</span></div>
-            </el-option>
-          </el-select>
+          <!-- 0.7.6 抽成 DocFilterSelect(项目看板同款); 选项 = GET /tasks/filters, 选了项目时带 projectId 只列本项目(与规划页左侧同口径) -->
+          <DocFilterSelect v-model="filterDocIds" :docs="docOptions" :manual-count="manualCount" :summary="docSummary" test-id="filter-reqdoc" @change="loadList" />
         </el-form-item>
-        <!-- v1.9.3: 里程碑/成员筛选, 跨项目无意义, 只在选中项目后出现 -->
-        <el-form-item v-if="filterProjectId" :label="$t('common.milestone_2')">
-          <el-select v-model="filterMilestoneId" clearable :placeholder="$t('common.all')" style="width: 180px;" @change="loadList">
-            <el-option :label="$t('common.no_milestone')" value="none" />
-            <el-option v-for="m in filterMilestones" :key="m.id" :label="m.name" :value="String(m.id)" />
-          </el-select>
-        </el-form-item>
+        <!-- v1.9.3: 成员筛选, 跨项目无意义, 只在选中项目后出现(0.7.6 里程碑筛选下线: 它列的是里程碑, 却标着「需求文档」) -->
         <el-form-item v-if="filterProjectId" :label="$t('common.members')">
           <el-select v-model="filterAssigneeId" clearable filterable :placeholder="$t('common.all')" style="width: 140px;" @change="loadList">
             <el-option v-for="o in filterMembers" :key="o.value" :label="o.label" :value="o.value" />
@@ -379,8 +356,10 @@ import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
-import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount, docBadge, isEmptyDoc, emptyDocGuide } from '@/utils/taskDocSource.js'   // 0.7.4 / 0.7.5
+import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, activeFilterCount, emptyDocGuide } from '@/utils/taskDocSource.js'   // 0.7.4 / 0.7.5
 import '@/assets/doc-filter-popper.css'   // 0.7.5 需求文档下拉样式(与规划页共用)
+import DocFilterSelect from '@/components/admin/DocFilterSelect.vue'   // 0.7.6 与项目看板共用
+import { useDocFilters } from '@/composables/useDocFilters.js'      // 0.7.6 唯一数据源
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
@@ -423,56 +402,35 @@ const projects = ref([])
 const filterProjectId = ref('')
 const filterStatus = ref('')
 const filterPriority = ref('')
-// v1.9.3: 里程碑/成员筛选(选中项目后出现) + 逾期/今日快捷筛选
-const filterMilestoneId = ref('')   // 里程碑 id 或 'none'(未挂里程碑)
+// v1.9.3: 成员筛选(选中项目后出现) + 逾期/今日快捷筛选; 0.7.6 里程碑筛选下线
 const filterAssigneeId = ref('')    // 工程师档案 id(接口 assigneeId 语义)
-const filterMilestones = ref([])
 const filterMembers = ref([])
 // v2.1.13(#563): 来源筛选('none'=未标注)
 const filterSource = ref('')
 const quickFilter = ref('')         // '' | 'overdue' | 'due_today', 两者互斥
 // 0.7.4 需求文档多选筛选: 选中的文档 id(字符串; 'none' = 手工创建) + 下拉选项(GET /tasks/filters)
 const filterDocIds = ref([])
-const allDocOptions = ref([])
-const manualCount = ref(0)
+// 0.7.6 唯一数据源 useDocFilters(GET /tasks/filters): 选了项目带 projectId(只列本项目, manualCount 也按本项目), 与规划页左侧同口径
+const { docs: allDocOptions, manualCount, summary: docSummary, load: loadDocFilters } = useDocFilters()
 const docOptions = computed(() => docFilterOptions(allDocOptions.value, { projectId: filterProjectId.value, selected: filterDocIds.value }))
-// 0.7.5 下拉顶部汇总(已批准 / 待审批 / 空文档) + 选中的文档全是 0 条时的引导
-const docCounts = ref({ approvedCount: 0, pendingCount: 0, emptyCount: 0 })
-const docSummary = computed(() => ({ total: allDocOptions.value.length, approved: docCounts.value.approvedCount || 0, pending: docCounts.value.pendingCount || 0, empty: docCounts.value.emptyCount || 0 }))
+// 0.7.5 选中的文档全是 0 条时的引导
 const guideDoc = computed(() => (loading.value || list.value.length ? null : emptyDocGuide(filterDocIds.value, allDocOptions.value)))
 const activeFilters = computed(() => activeFilterCount([
-  filterProjectId.value, filterDocIds.value, filterMilestoneId.value, filterAssigneeId.value, filterStatus.value, filterPriority.value, filterSource.value, quickFilter.value
+  filterProjectId.value, filterDocIds.value, filterAssigneeId.value, filterStatus.value, filterPriority.value, filterSource.value, quickFilter.value
 ]))
-async function loadDocOptions() {
-  try {
-    const r = await fde.tasks.filters(viewArchived.value ? { archived: 'true' } : {})
-    allDocOptions.value = r.requirementDocs || []
-    manualCount.value = r.manualCount || 0
-    docCounts.value = { approvedCount: r.approvedCount || 0, pendingCount: r.pendingCount || 0, emptyCount: r.emptyCount || 0 }
-  } catch { /* 筛选项拉不到不挡看板 */ }
+function loadDocOptions() {
+  return loadDocFilters({ projectId: filterProjectId.value || '', archived: viewArchived.value })
 }
 function toggleQuickFilter(kind) {
   quickFilter.value = quickFilter.value === kind ? '' : kind
   loadList()
 }
-// 切换项目: 清空里程碑/成员选择并按新项目重拉选项
+// 切换项目: 清空成员选择并按新项目重拉选项(需求文档下拉跟着 loadList 按 projectId 重拉)
 function onFilterProjectChange() {
-  filterMilestoneId.value = ''
   filterAssigneeId.value = ''
-  filterMilestones.value = []
   filterMembers.value = []
-  if (filterProjectId.value) {
-    loadFilterMilestones(filterProjectId.value)
-    loadFilterMembers(filterProjectId.value)
-  }
+  if (filterProjectId.value) loadFilterMembers(filterProjectId.value)
   loadList()
-}
-async function loadFilterMilestones(projectId) {
-  try {
-    const data = await fde.projects.milestones(projectId)
-    // 只列未完成的 —— 已完成里程碑下的任务基本都已验收, 筛出来意义不大
-    filterMilestones.value = (data.list || []).filter(m => m.status !== 'COMPLETED')
-  } catch (e) { /* 无权限等静默 */ }
 }
 async function loadFilterMembers(projectId) {
   // 复用表单的成员缓存; 筛选只认工程师档案 id(u: 前缀的无档案成员筛不了, 不列)
@@ -485,9 +443,7 @@ function resetFilters() {
   filterProjectId.value = ''
   filterStatus.value = ''
   filterPriority.value = ''
-  filterMilestoneId.value = ''
   filterAssigneeId.value = ''
-  filterMilestones.value = []
   filterMembers.value = []
   filterSource.value = ''
   filterDocIds.value = []
@@ -560,7 +516,6 @@ async function loadList(silent) {
     if (filterPriority.value) params.priority = filterPriority.value
     if (mineOnly.value) params.mine = 'true'
     // v1.9.3: 里程碑/成员筛选只在选中项目时生效; 逾期/今日快捷筛选
-    if (filterProjectId.value && filterMilestoneId.value) params.milestone_id = filterMilestoneId.value
     if (filterProjectId.value && filterAssigneeId.value) params.assigneeId = filterAssigneeId.value
     if (quickFilter.value === 'overdue') params.overdue = '1'
     if (quickFilter.value === 'due_today') params.due_today = '1'
@@ -806,7 +761,7 @@ const router = useRouter()
 // v2.5.5(#914): 筛选条件 ↔ URL query 双向同步(小组多选用逗号); open 仍是一次性参数
 const FILTER_QUERY = {
   projectId: filterProjectId, status: filterStatus, priority: filterPriority, source: filterSource,
-  milestone: filterMilestoneId, assignee: filterAssigneeId, quick: quickFilter
+  assignee: filterAssigneeId, quick: quickFilter
 }
 function syncFiltersToQuery() {
   const q = {}
@@ -820,12 +775,11 @@ function syncFiltersToQuery() {
 function applyQuery() {
   const q = route.query
   for (const [k, r] of Object.entries(FILTER_QUERY)) if (q[k] != null && q[k] !== '') r.value = String(q[k])
-  if (q.doc) filterDocIds.value = parseDocQuery(q.doc)
+  if (q.doc || q.docs) filterDocIds.value = parseDocQuery(q.doc || q.docs)   // 0.7.6 ?docs= 也认(项目看板写的是 docs)
   if (q.mine === '1') mineOnly.value = true
   if (q.archived === '1') viewArchived.value = true
   if (filterProjectId.value) {
-    // v1.9.3: 预置了项目筛选时, 里程碑/成员下拉的选项也要跟上
-    loadFilterMilestones(filterProjectId.value)
+    // v1.9.3: 预置了项目筛选时, 成员下拉的选项也要跟上
     loadFilterMembers(filterProjectId.value)
   }
   if (q.open) {

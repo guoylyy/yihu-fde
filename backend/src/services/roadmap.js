@@ -132,6 +132,10 @@ export function buildRoadmap({ tasks, edges, milestone = null, focusIds = null }
       plannedEndAt: t.plannedEndAt || null,
       milestoneId: t.milestoneId != null ? sid(t.milestoneId) : null,
       milestoneName: t.milestone?.name || null,
+      // 0.7.6 规划页按需求文档分组 / 排序(文档清单编号优先, 无编号按 sort_order)
+      requirementDocId: t.requirementDocId != null ? sid(t.requirementDocId) : null,
+      docItemNo: t.docItemNo || null,
+      sortOrder: t.sortOrder ?? 0,
       assignee: t.assignee || null,
       subtaskStats: t.subtaskStats || { total: 0, done: 0 },
       durationDays: durationDays(t),

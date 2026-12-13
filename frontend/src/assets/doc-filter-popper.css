@@ -9,13 +9,13 @@
 .task-doc-popper .doc-opt-name.muted { color: #8f8a82; }
 .task-doc-popper .doc-opt-proj { font-size: 11px; color: #a8a29e; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-doc-popper .doc-opt-count { flex-shrink: 0; font-size: 12px; color: #8f8a82; font-weight: 400; white-space: nowrap; }
-/* 0.7.5 状态徽标三色 + 0 条置灰(仍可选) + 顶部汇总 */
-.task-doc-popper .doc-badge { flex-shrink: 0; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 3px; font-weight: 500; white-space: nowrap; border: 1px solid transparent; }
-.task-doc-popper .doc-badge--approved { color: #2e7d4f; background: #e8f4ec; border-color: #c4e2cf; }
-.task-doc-popper .doc-badge--pending { color: #8a5a00; background: #fff4d6; border-color: #f0d68c; }
-.task-doc-popper .doc-badge--draft { color: #6b665e; background: #f1efec; border-color: #dedad4; }
-.task-doc-popper .doc-badge--legacy { color: #8f8a82; background: #fafaf9; border-color: #e7e5e4; }
-.task-doc-popper .doc-badge--rejected { color: #b42318; background: #fdecea; border-color: #f5c2bc; }
+/* 0.7.5 状态徽标三色 + 0 条置灰(仍可选) + 顶部汇总; 0.7.6 规划页左侧文档列表 / 分组标题(.fde-doc-scope)共用同一套徽标 */
+.task-doc-popper .doc-badge, .fde-doc-scope .doc-badge { flex-shrink: 0; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 3px; font-weight: 500; white-space: nowrap; border: 1px solid transparent; }
+.task-doc-popper .doc-badge--approved, .fde-doc-scope .doc-badge--approved { color: #2e7d4f; background: #e8f4ec; border-color: #c4e2cf; }
+.task-doc-popper .doc-badge--pending, .fde-doc-scope .doc-badge--pending { color: #8a5a00; background: #fff4d6; border-color: #f0d68c; }
+.task-doc-popper .doc-badge--draft, .fde-doc-scope .doc-badge--draft { color: #6b665e; background: #f1efec; border-color: #dedad4; }
+.task-doc-popper .doc-badge--legacy, .fde-doc-scope .doc-badge--legacy { color: #8f8a82; background: #fafaf9; border-color: #e7e5e4; }
+.task-doc-popper .doc-badge--rejected, .fde-doc-scope .doc-badge--rejected { color: #b42318; background: #fdecea; border-color: #f5c2bc; }
 .task-doc-popper .doc-opt.is-empty .doc-opt-name,
 .task-doc-popper .doc-opt.is-empty .doc-opt-count { color: #b5b0a8; }
 .task-doc-popper .doc-sum { font-size: 12px; color: #8f8a82; white-space: normal; }

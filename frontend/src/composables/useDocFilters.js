@@ -1,0 +1,40 @@
+// 0.7.6 「按需求文档筛选」的唯一数据源: GET /tasks/filters
+// 全局功能看板 / 项目功能看板 / 规划页左侧 / 规划页 ?doc= 深链 都走这里, 参数与返回结构完全相同:
+//   带 projectId 只列本项目文档; 不带按用户可见范围; archived=true 时 count 只数归档的
+import { ref, computed } from 'vue'
+import { fde } from '@/api/index.js'
+
+export function useDocFilters() {
+  const docs = ref([])
+  const manualCount = ref(0)
+  const counts = ref({ approvedCount: 0, pendingCount: 0, emptyCount: 0, draftCount: 0, legacyCount: 0 })
+  const loaded = ref(false)
+  const loading = ref(false)
+  let seq = 0
+
+  async function load({ projectId = '', archived = false } = {}) {
+    const my = ++seq
+    loading.value = true
+    try {
+      const params = {}
+      if (projectId) params.projectId = String(projectId)
+      if (archived) params.archived = 'true'
+      const r = await fde.tasks.filters(params)
+      if (my !== seq) return   // 切项目时旧请求晚回来, 丢掉
+      docs.value = r.requirementDocs || []
+      manualCount.value = r.manualCount || 0
+      counts.value = {
+        approvedCount: r.approvedCount || 0, pendingCount: r.pendingCount || 0, emptyCount: r.emptyCount || 0,
+        draftCount: r.draftCount || 0, legacyCount: r.legacyCount || 0
+      }
+      loaded.value = true
+    } catch { /* 筛选项拉不到不挡页面 */ } finally { if (my === seq) loading.value = false }
+  }
+
+  /** 下拉顶部汇总(tasks.filter_reqdoc_summary 的参数) */
+  const summary = computed(() => ({
+    total: docs.value.length, approved: counts.value.approvedCount, pending: counts.value.pendingCount, empty: counts.value.emptyCount
+  }))
+
+  return { docs, manualCount, counts, summary, loaded, loading, load }
+}

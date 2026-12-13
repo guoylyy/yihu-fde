@@ -135,14 +135,14 @@
           <!-- 栏目内容: 仍用 el-tabs 承载(保留各 pane 的 lazy/keep-alive 行为), 只是把页签头藏掉, 由左侧 pd-nav 驱动 activeTab -->
           <el-tabs v-model="activeTab" class="pd-tabs">
 
-          <!-- ---- v2.8.0(#1144) 规划: 里程碑路径图(默认首屏) —— 里程碑轨 + 任务 DAG + 侧栏; 看板/里程碑两个旧 Tab 保留一个版本周期 ---- -->
+          <!-- ---- v2.8.0(#1144) 规划(默认首屏) —— 0.7.6 改成需求文档驱动: 左侧本项目需求文档 + 右侧按文档的功能路径图 + 侧栏 ---- -->
           <el-tab-pane name="roadmap">
             <template #label><el-icon><Guide /></el-icon> {{ $t('projectDetail.planning') }}</template>
             <RoadmapView
               ref="roadmapRef" :project-id="pid()" :can-edit="can('task.edit')" :can-change-status="can('task.changeStatus')" :can-ai="can('task.create')"
-              :initial-milestone-id="String(route.query.milestone || '')"
+              :can-create-doc="can('task.create')"
               :initial-doc-id="String(route.query.doc || '')" @doc-change="onRoadmapDocChange"
-              @open-task="id => openTaskDetail({ id })" @create-task="openTaskFromRoadmap" @edit-milestone="activeTab = 'reqdocs'" @create-milestone="goNewReqDoc"
+              @open-task="id => openTaskDetail({ id })" @create-task="openTaskFromRoadmap"
               @go-board="goBoardFromRoadmap" @change-status="quickChange"
             />
           </el-tab-pane>
@@ -295,14 +295,14 @@
               <h4 class="block-title" style="margin: 0;">{{ $t('projectDetail.task_board_2') }}</h4>
               <!-- 2026-07-31: 仅看我的 / 归档 对齐任务管理页(主人反馈: 项目看板同样需要) -->
               <div class="board-controls">
-                <!-- v1.9.3: 里程碑筛选 + 手动刷新, 用看板管理里程碑内的任务 -->
-                <!-- v2.5.5(#916): 已完成的里程碑不再出现在筛选项里(已选中的保留到清空为止) -->
-                <el-select v-if="(project.milestones || []).length" v-model="boardMilestoneId" clearable :placeholder="$t('projectDetail.all_milestones')" size="small" style="width: 170px;" @change="loadBoard">
-                  <el-option v-for="m in boardMilestoneOptions" :key="m.id" :value="String(m.id)" :label="m.name + (m.status === 'COMPLETED' ? $t('projectDetail.done') : '')" />
-                  <el-option value="none" :label="$t('common.no_milestone')" />
-                </el-select>
+                <!-- 0.7.6 按需求文档筛(多选, 与全局看板 / 规划页左侧同一接口 GET /tasks/filters?projectId=); 选中进 URL ?docs=1,2 -->
+                <DocFilterSelect
+                  v-model="boardDocIds" :docs="boardDocs.docs.value" :manual-count="boardDocs.manualCount.value" :summary="boardDocs.summary.value"
+                  :show-project="false" size="small" class="pd-board-doc" test-id="pd-board-reqdoc" @change="onBoardDocChange"
+                />
+                <span v-if="boardDocIds.length && !boardArchived" class="pd-board-count" data-test="pd-board-count">{{ $t('projectDetail.board_doc_count', { n: boardTotal }) }}</span>
                 <el-checkbox v-model="boardMineOnly" @change="onBoardMineChange">{{ $t('projectDetail.mine_only') }}</el-checkbox>
-                <el-checkbox v-model="boardArchived" @change="loadBoard">{{ $t('common.view_archived') }}</el-checkbox>
+                <el-checkbox v-model="boardArchived" @change="() => { loadBoard(); loadBoardDocs() }">{{ $t('common.view_archived') }}</el-checkbox>
                 <!-- v2.0.1(#396): 默认精简(只看编号+标题), 需要细节再展开 -->
                 <el-checkbox v-model="boardCompact" @change="onBoardCompactChange">{{ $t('common.compact_cards') }}</el-checkbox>
                 <el-button size="small" :icon="Refresh" :loading="boardLoading" @click="loadBoard">{{ $t('common.refresh') }}</el-button>
@@ -317,8 +317,8 @@
             <template v-if="boardArchived">
               <el-table v-loading="boardLoading" :data="boardTasks" size="small" border>
                 <el-table-column prop="title" :label="$t('common.task')" min-width="200" show-overflow-tooltip />
-                <el-table-column v-if="(project.milestones || []).length" :label="$t('common.milestone')" width="150" show-overflow-tooltip>
-                  <template #default="{ row }">{{ row.milestone?.name || '—' }}</template>
+                <el-table-column :label="$t('tasks.source_doc')" width="160" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.requirementDoc?.title || $t('tasks.manual_created') }}</template>
                 </el-table-column>
                 <el-table-column :label="$t('common.owner')" width="110">
                   <template #default="{ row }">{{ row.assignee?.name || '—' }}</template>
@@ -353,7 +353,7 @@
                         <span class="task-no">#{{ t.id }}</span>
                         <el-tag v-if="t.status === 'BLOCKED'" type="danger" size="small" effect="light" data-test="card-blocked">{{ taskStatusLabel('BLOCKED') }}</el-tag>
                       </div>
-                      <span v-if="t.milestone" class="task-milestone" :title="t.milestone.name">{{ t.milestone.name }}</span>
+                      <span v-if="t.requirementDoc" class="task-milestone" :title="t.requirementDoc.title" data-test="pd-card-reqdoc">{{ t.requirementDoc.title }}</span>
                     </div>
                     <div class="task-title-row">
                       <div class="task-title">{{ t.title }}</div>
@@ -941,11 +941,6 @@
     <el-dialog v-model="reqGen.visible" :title="reqGen.mode === 'task' ? $t('projectDetail.generate_task_from_requirement') : $t('projectDetail.generate_milestone_from_requirement')" width="400px" append-to-body>
       <div class="muted" style="margin-bottom: 12px; font-size: 13px;">"{{ reqGen.req?.title }}"</div>
       <el-form label-width="80px">
-        <el-form-item v-if="reqGen.mode === 'task'" :label="$t('projectDetail.milestone')">
-          <el-select v-model="reqGen.milestoneId" clearable :placeholder="$t('projectDetail.optional_no_milestone')" style="width: 100%;">
-            <el-option v-for="m in openMilestones" :key="m.id" :label="m.name" :value="String(m.id)" />
-          </el-select>
-        </el-form-item>
         <!-- v2.0.7(#420): 生成时直接指派负责人, 免看板二次指派 -->
         <el-form-item v-if="reqGen.mode === 'task'" :label="$t('common.owner')">
           <el-select v-model="reqGen.assignee" clearable filterable :placeholder="$t('projectDetail.pick_from_project_members')" style="width: 100%;">
@@ -965,13 +960,6 @@
     <!-- v2.6.1: 批量生成任务 —— 统一挂一个里程碑, 负责人按每条需求各自的责任人自动带入 -->
     <el-dialog v-model="reqBatchGen.visible" :title="$t('projectDetail.generate_tasks_in_bulk_2')" width="400px" append-to-body>
       <div class="muted" style="margin-bottom: 12px; font-size: 13px;">{{ $t('projectDetail.requirements_confirmed_but_have_no_task', { p0: reqBatchGen.count }) }}</div>
-      <el-form label-width="80px">
-        <el-form-item :label="$t('projectDetail.milestone')">
-          <el-select v-model="reqBatchGen.milestoneId" clearable :placeholder="$t('projectDetail.optional_no_milestone')" style="width: 100%;">
-            <el-option v-for="m in openMilestones" :key="m.id" :label="m.name" :value="String(m.id)" />
-          </el-select>
-        </el-form-item>
-      </el-form>
       <div class="muted" style="font-size: 12px;">{{ $t('projectDetail.owners_come_from_each_requirements_assigned') }}</div>
       <template #footer>
         <el-button @click="reqBatchGen.visible = false">{{ $t('common.cancel') }}</el-button>
@@ -998,12 +986,6 @@
       <el-form :model="taskDialog.form" label-width="90px">
         <el-form-item :label="$t('common.title')" required><el-input v-model="taskDialog.form.title" :placeholder="$t('projectDetail.task_title')" /></el-form-item>
         <el-form-item :label="$t('common.description')"><el-input v-model="taskDialog.form.description" type="textarea" :rows="8" :placeholder="$t('projectDetail.markdown_supported_heading_list_code_block')" /></el-form-item>
-        <el-form-item v-if="(project.milestones || []).length" :label="$t('common.milestone')">
-          <!-- v2.0.0(#376): 只列未完成里程碑(已完成的太长); 编辑时若原挂在已完成里程碑上, 兜底带出保证回显 -->
-          <el-select v-model="taskDialog.form.milestoneId" clearable :placeholder="$t('common.optional')" style="width: 100%;">
-            <el-option v-for="m in taskMilestoneOptions" :key="m.id" :label="m.name" :value="String(m.id)" />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="$t('common.assignee')">
           <el-select v-model="taskDialog.form.assigneeId" clearable :placeholder="$t('projectDetail.optional_active_project_members')" style="width: 100%;">
             <el-option v-for="o in assigneeOptions" :key="o.value" :label="o.label" :value="o.value" />
@@ -1285,7 +1267,10 @@ const ProgressDashboard = defineAsyncComponent(() => import('@/components/admin/
 const ProjectAssetsPanel = defineAsyncComponent(() => import('@/components/admin/assets/ProjectAssetsPanel.vue'))
 import DeliveryViews from '@/views/admin/delivery/DeliveryViews.vue'   // 0.7.0 P1-c 交付三视图
 import { statusTag as rdStatusTag, statusKey as rdStatusKey } from '@/views/admin/reqdocs/reqDocUtils.js'
-import RoadmapView from '@/components/admin/roadmap/RoadmapView.vue'   // v2.8.0(#1144) 里程碑路径图
+import RoadmapView from '@/components/admin/roadmap/RoadmapView.vue'   // v2.8.0(#1144) 规划; 0.7.6 按需求文档
+import DocFilterSelect from '@/components/admin/DocFilterSelect.vue'   // 0.7.6 看板按需求文档筛选(与全局看板同一组件)
+import { useDocFilters } from '@/composables/useDocFilters.js'
+import { parseDocQuery, docQueryValue } from '@/utils/taskDocSource.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -1299,6 +1284,13 @@ const activeTab = ref(PD_TABS.includes(route.query.tab) ? route.query.tab : 'roa
 // H5(#1251): 手机上项目侧栏收进抽屉, 默认隐藏
 const pdSideOpen = ref(false)
 watch(activeTab, () => { pdSideOpen.value = false })
+// 0.7.6 栏目进 URL ?tab=(规划是默认栏目不写), 与 ?doc= / ?docs= 一起刷新、分享都保持
+watch(activeTab, (v) => {
+  if (String(route.query.tab || 'roadmap') === v) return
+  const q = { ...route.query }
+  if (v === 'roadmap') delete q.tab; else q.tab = v
+  router.replace({ path: route.path, query: q })
+})
 // H5(#1251): 手机抽屉里信息一律展开, 无视桌面的 collapsed 本机记忆
 const isMobile = useIsMobile()
 const sideExpanded = computed(() => isMobile.value || !pdSideCollapsed.value)
@@ -1507,6 +1499,7 @@ async function load() {
     loadRecords()           // v1.4.x 项目记录(不阻塞主渲染)
     refreshReqDraftCount()  // v1.9.8(#350) 需求清单待确认数(不阻塞主渲染)
     loadBoard()             // 2026-07-31 任务看板(不阻塞主渲染)
+    loadBoardDocs()         // 0.7.6 看板的需求文档筛选项
     loadKb()                // 2026-07-31 知识库内容(不阻塞主渲染)
     loadReqDocCount()       // 0.7.0 P1-b2 需求文档数(替代里程碑统计卡)
   }
@@ -1882,7 +1875,7 @@ function openReqBatchGen() {
   const targets = reqPanel.list.filter(q => reqSel.value.has(String(q.id)) && q.status === 'CONFIRMED' && !q.taskId)
   if (!targets.length) return ElMessage.warning($t('projectDetail.none_selected_requirements_confirmed_without_tas'))
   reqBatchGen.count = targets.length
-  reqBatchGen.milestoneId = latestOpenMilestoneId()
+  reqBatchGen.milestoneId = ''   // 0.7.6 不再挂里程碑
   reqBatchGen.visible = true
 }
 async function reqBatchRun(kind, opts = {}) {
@@ -1941,31 +1934,11 @@ async function saveReqEdit() {
 }
 // ---------- v1.9.9(#351) 已确认需求 → 生成任务/里程碑 ----------
 const reqGen = reactive({ visible: false, mode: 'task', req: null, milestoneId: '', plannedDate: '', assignee: '', submitting: false })
-// 挂里程碑候选: 只列未完成的(已完成里程碑没有再挂新任务的意义)
-const openMilestones = computed(() => (project.value?.milestones || []).filter(m => m.status !== 'COMPLETED'))
-// v2.5.5(#916) 任务看板里程碑筛选: 只列未完成的; 若当前选中的恰好已完成, 仍保留该项直到用户清空, 避免筛选条件凭空消失
-const boardMilestoneOptions = computed(() => {
-  const cur = boardMilestoneId.value
-  if (cur && cur !== 'none' && !openMilestones.value.some(m => String(m.id) === String(cur))) {
-    const m = (project.value?.milestones || []).find(x => String(x.id) === String(cur))
-    if (m) return [m, ...openMilestones.value]
-  }
-  return openMilestones.value
-})
-// v2.0.0(#376): 任务弹窗的里程碑选项 = 未完成里程碑 + (编辑回显兜底)已选中的已完成里程碑
-const taskMilestoneOptions = computed(() => {
-  const cur = taskDialog.form.milestoneId
-  if (cur && !openMilestones.value.some(m => String(m.id) === String(cur))) {
-    const m = (project.value?.milestones || []).find(x => String(x.id) === String(cur))
-    if (m) return [m, ...openMilestones.value]
-  }
-  return openMilestones.value
-})
 function openReqGen(q, mode) {
   reqGen.mode = mode
   reqGen.req = q
-  // v2.6.1: 里程碑默认值 —— 该需求自己生成过里程碑就挂它, 否则挂最新的未完成里程碑; 不想挂再清空
-  reqGen.milestoneId = q.milestoneId ? String(q.milestoneId) : latestOpenMilestoneId()
+  // 0.7.6 里程碑从界面退场: 生成的功能不再挂里程碑
+  reqGen.milestoneId = ''
   reqGen.plannedDate = ''
   // v2.6.1: 负责人优先带入需求上已指认的责任人(纪要→需求→任务一路承接);
   //         需求没有责任人时再退回预填当前登录人(v2.0.7#420 的老行为), 可改可清
@@ -1978,12 +1951,6 @@ function memberAssigneeValue(userId) {
   const m = (project.value?.members || []).find(x => !x.leaveDate && String(x.user?.id ?? x.userId) === String(userId))
   if (!m) return ''
   return m.engineer ? 'e:' + m.engineer.id : 'u:' + (m.user?.id ?? m.userId)
-}
-// 最新的未完成里程碑 = id 最大的那个(新建的排最后), 没有就空
-function latestOpenMilestoneId() {
-  const list = openMilestones.value
-  if (!list.length) return ''
-  return String(list.reduce((a, b) => (BigInt(a.id) > BigInt(b.id) ? a : b)).id)
 }
 async function confirmReqGen() {
   // v2.0.7(#420): 负责人为空明确提示(仍允许生成, 但避免无感漏指派)
@@ -2210,10 +2177,9 @@ const assigneeOptions = computed(() => (project.value?.members || [])
   })
   .filter(Boolean))
 const taskDialog = reactive({ visible: false, form: { id: null, title: '', description: '', milestoneId: '', assigneeId: '', priority: 'MEDIUM', status: 'TODO', dueDate: '', dependsOn: [], dependsOnHint: '' } })
-// v2.8.0(#1144) 从路径图建任务: 带上里程碑, 可带前置(「+ 后继任务」)
-function openTaskFromRoadmap({ milestoneId = '', dependsOn = [], hint = '' } = {}) {
+// v2.8.0(#1144) 从路径图建功能: 可带前置(「+ 后继功能」); 0.7.6 不再挂里程碑
+function openTaskFromRoadmap({ dependsOn = [], hint = '' } = {}) {
   openTask()
-  taskDialog.form.milestoneId = milestoneId ? String(milestoneId) : ''
   taskDialog.form.dependsOn = dependsOn.map(String)
   taskDialog.form.dependsOnHint = hint
 }
@@ -2223,8 +2189,14 @@ function onRoadmapDocChange(docId) {
   if (docId) q.doc = String(docId); else delete q.doc
   if (String(route.query.doc || '') !== String(docId || '')) router.replace({ path: route.path, query: q })
 }
-function goBoardFromRoadmap(milestoneId) {
-  boardMilestoneId.value = milestoneId && milestoneId !== '' ? String(milestoneId) : ''
+// 0.7.6 规划页「看板」→ 项目看板带上当前文档筛选
+// 先把 ?docs=&tab=board 写进 URL 再切栏目: 否则 activeTab 的 URL 同步 watcher 拿到旧 route.query 会把 docs 覆盖掉
+async function goBoardFromRoadmap(docId) {
+  boardDocIds.value = docId ? [String(docId)] : []
+  const q = { ...route.query, tab: 'board' }
+  const v = docQueryValue(boardDocIds.value)
+  if (v) q.docs = v; else delete q.docs
+  await router.replace({ path: route.path, query: q })
   activeTab.value = 'board'
   loadBoard()
 }
@@ -2258,8 +2230,18 @@ function onBoardCompactChange() { localStorage.setItem(BOARD_COMPACT_KEY, boardC
 const BOARD_MINE_KEY = 'fde_project_board_mine_only'
 const boardMineOnly = ref(localStorage.getItem(BOARD_MINE_KEY) === '1')
 const boardArchived = ref(false)
-// v1.9.3: 看板按里程碑筛选(默认全部; 'none'=未挂里程碑), 用任务看板管理里程碑
-const boardMilestoneId = ref('')
+// 0.7.6 看板按需求文档筛选(多选; 'none' = 手工创建), 选项走 useDocFilters(与规划页左侧 / 全局看板同一接口); ?docs=1,2
+const boardDocIds = ref(parseDocQuery(route.query.docs || ''))
+const boardDocs = useDocFilters()
+const boardTotal = ref(0)
+function loadBoardDocs() { return boardDocs.load({ projectId: pid(), archived: boardArchived.value }) }
+function onBoardDocChange() {
+  const q = { ...route.query }
+  const v = docQueryValue(boardDocIds.value)
+  if (v) { q.docs = v; q.tab = 'board' } else delete q.docs
+  if (JSON.stringify(q) !== JSON.stringify(route.query)) router.replace({ path: route.path, query: q })
+  loadBoard()
+}
 const boardVerifiedCount = computed(() => boardGroups.value.VERIFIED?.length || 0)
 function onBoardMineChange() {
   localStorage.setItem(BOARD_MINE_KEY, boardMineOnly.value ? '1' : '0')
@@ -2284,10 +2266,11 @@ async function loadBoard(silent = false) {
     const params = { projectId: askedFor, page_size: 100 }
     if (boardMineOnly.value) params.mine = 'true'
     if (boardArchived.value) params.archived = 'true'
-    if (boardMilestoneId.value) params.milestone_id = boardMilestoneId.value   // v1.9.3
+    if (boardDocIds.value.length) params.requirementDocId = docQueryValue(boardDocIds.value)   // 0.7.6
     const data = await fde.tasks.list(params)
     if (askedFor !== pid()) return
     boardTasks.value = data.list
+    boardTotal.value = data.total
   } catch (e) { /* 无 task.view 权限时静默, 看板留空 */ }
   finally { if (askedFor === pid()) boardLoading.value = false }
   loadPatrollingAgents()   // #434: 不阻塞看板, 失败静默
@@ -2456,12 +2439,6 @@ function milestoneTaskStats(m) {
   }
   return { total: tasks.length, done, blocked, ready, developing, overdueDays }
 }
-// v1.9.3: 点任务数 → 跳看板并带上该里程碑筛选
-function viewMilestoneTasks(m) {
-  boardMilestoneId.value = String(m.id)
-  activeTab.value = 'board'
-  loadBoard()
-}
 // v2.1.2(#465): 里程碑搜索 —— 标题/描述包含关键词(不区分大小写), 输入即时过滤
 const msKeyword = ref('')
 const msMatch = m => {
@@ -2498,11 +2475,6 @@ const orphanTaskStats = computed(() => {
   const ts = (project.value?.tasks || []).filter(t => !t.milestone)
   return { total: ts.length, done: ts.filter(t => t.status === 'DONE' || t.status === 'VERIFIED').length }
 })
-function viewOrphanTasks() {
-  boardMilestoneId.value = 'none'
-  activeTab.value = 'board'
-  loadBoard()
-}
 
 // v1.9.3: 负责人选项 = 项目成员(按 userId; 双轨: user 直挂 / engineer.user)
 const memberUserOptions = computed(() =>
@@ -2655,6 +2627,7 @@ watch(() => route.params.id, (id, old) => {
   if (!id || id === old) return
   activeTab.value = 'progress'
   Object.assign(rec, { list: [], total: 0, typeFilter: '', page: 1, error: '' })
+  boardDocIds.value = []   // 0.7.6 别把上个项目的文档筛选带过去
   load()
 })
 </script>
@@ -2877,7 +2850,7 @@ watch(() => route.params.id, (id, old) => {
 .danger-hint { font-size: 13px; color: #57534e; line-height: 1.6; }
 
 /* 任务看板 (2026-07-31 自进展拆出, 样式与任务管理页看板同款) */
-.board-controls { display: flex; align-items: center; gap: 12px; }
+.board-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* v1.9.13(#363): 列最小宽度兜底, 空列/窄屏不再被压瘪, 放不下时横向滚动 */
 .kanban { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 12px; overflow-x: auto; }
 .kanban-col { background: #f8f9fa; border-radius: 10px; padding: 8px; min-height: 400px; }
@@ -2913,6 +2886,8 @@ watch(() => route.params.id, (id, old) => {
 .task-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .head-left { display: flex; align-items: center; gap: 6px; } /* v1.9.13(#366) */
 .task-no { font-size: 11px; color: #909399; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pd-board-doc { width: 220px; }
+.pd-board-count { font-size: 12px; color: #78716c; white-space: nowrap; }
 .task-milestone { font-size: 11px; color: #909399; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-title { font-weight: 600; font-size: 14px; color: #1c1917; margin-bottom: 4px; line-height: 1.4; }
 /* v2.12.0(#1255): 标题+徽标, 窄屏堆叠 */
@@ -3056,6 +3031,7 @@ watch(() => route.params.id, (id, old) => {
 /* 已有的 @media(1000px) 把 pd-layout 主框架单栏化, 这里处理其余多栏/宽组件 */
 @media (max-width: 767px) {
   .admin-project-detail { padding: 4px; }
+  .pd-board-doc { width: 100%; }   /* 0.7.6 看板的需求文档筛选在手机上占满一行 */
   /* #1251: 项目侧栏改抽屉 —— 默认固定在屏幕左侧之外, 内容独占整宽;
      打开时滑入并盖在内容之上, 遮罩可点关。覆盖 @media(1000px) 的 static 堆叠 */
   .pd-layout, .pd-layout.side-collapsed { grid-template-columns: minmax(0, 1fr); position: relative; }

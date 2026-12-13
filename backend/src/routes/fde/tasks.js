@@ -308,7 +308,8 @@ export function summarizeFilterDocs(items) {
 
 /**
  * GET /filters — 功能列表 / 看板 / 规划的筛选项。
- * requirementDocs: 当前可见范围内(未删除项目)的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count, legacy, approvedAt}]
+ * requirementDocs: 当前可见范围内(未删除项目)的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count, doneCount, legacy, approvedAt}]
+ *   0.7.6: 全局看板 / 项目看板 / 规划页左侧 / 项目进展的文档泳道 都只用这一个接口(doneCount = 其中 DONE / VERIFIED 的条数)
  *   0.7.5: 状态 ∈ APPROVED / PENDING_REVIEW / DRAFT / LEGACY 的全部列出, **含 0 条功能的**(0.7.4 只列 count>0, 批准后未拆解的文档看不到);
  *   REJECTED 只在还挂着功能时列(否则那批功能没法筛); deleted 一律排除。
  *   排序: 已批准优先 → count 降序 → approvedAt 降序。approvedAt = 最近一次 APPROVE 的时间(非已批准为 null)
@@ -323,13 +324,16 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
     if (Object.keys(projectScope).length) where.project = { deletedAt: null, ...projectScope }
     const onlyProject = req.query.projectId && /^\d+$/.test(String(req.query.projectId)) ? BigInt(req.query.projectId) : null
     if (onlyProject) where.projectId = onlyProject
-    const [grouped, manualCount, projects] = await Promise.all([
+    const [grouped, doneGrouped, manualCount, projects] = await Promise.all([
       prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null } }, _count: { _all: true } }),
+      // 0.7.6 每份文档已完成(DONE / VERIFIED)的功能数 —— 项目进展页的文档泳道用, 与 count 同口径
+      prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null }, status: { in: ['DONE', 'VERIFIED'] } }, _count: { _all: true } }),
       prisma.task.count({ where: { ...where, requirementDocId: null } }),
       // 文档的可见范围 = 用户能看的项目(与项目列表同一 scope), 已删项目不列
       prisma.project.findMany({ where: { deletedAt: null, ...projectScope, ...(onlyProject ? { id: onlyProject } : {}) }, select: { id: true, code: true, name: true } })
     ])
     const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
+    const doneCnt = new Map(doneGrouped.map(g => [String(g.requirementDocId), g._count._all]))
     const withTasks = grouped.map(g => g.requirementDocId)
     const docs = projects.length
       ? await prisma.requirementDoc.findMany({
@@ -351,6 +355,7 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
       id: d.id, docNo: d.docNo, title: d.title, status: d.status, projectId: d.projectId,
       projectCode: pm.get(String(d.projectId))?.code || null, projectName: pm.get(String(d.projectId))?.name || null,
       count: cnt.get(String(d.id)) || 0,
+      doneCount: doneCnt.get(String(d.id)) || 0,
       legacy: d.status === 'LEGACY',
       approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null
     })))

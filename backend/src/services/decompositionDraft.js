@@ -228,8 +228,8 @@ const SUGGEST_SYSTEM = `你是项目排期助手。只输出 JSON。给定一个
 规则：只在确有先后逻辑(接口先于联调、设计先于开发、开发先于测试/上线)时提议；不要为并行任务硬造顺序；不要重复已有依赖；不要与已有依赖方向冲突；每条给一句理由。
 输出 {"suggestions":[{"predecessorId":"前置任务编号","successorId":"后继任务编号","reason":"一句理由"}]}，最多 15 条，可以为空数组。`
 
-export async function suggestDependencies({ projectId, milestoneId, llm = chatJSON }) {
-  const rm = await loadProjectRoadmap(projectId, { milestoneId })
+export async function suggestDependencies({ projectId, milestoneId, requirementDocId, llm = chatJSON }) {
+  const rm = await loadProjectRoadmap(projectId, { milestoneId, requirementDocId })   // 0.7.6 规划页按需求文档看时只针对该文档的功能
   if (!rm) { const e = new Error('里程碑不存在'); e.code = 2004; throw e }
   const nodes = rm.nodes.filter(n => !n.external)
   if (nodes.length < 2) return { suggestions: [], reason: '任务不足两个，无需补依赖' }
@@ -243,7 +243,7 @@ export async function suggestDependencies({ projectId, milestoneId, llm = chatJS
   for (const s of raw.slice(0, 15)) {
     const a = String(s.predecessorId || '').replace(/^#/, ''), b = String(s.successorId || '').replace(/^#/, '')
     const item = { predecessorId: a, successorId: b, reason: String(s.reason || '').slice(0, 200) }
-    if (!ids.has(a) || !ids.has(b) || a === b) { rejected.push({ ...item, why: '编号不在本里程碑内' }); continue }
+    if (!ids.has(a) || !ids.has(b) || a === b) { rejected.push({ ...item, why: '编号不在当前范围内' }); continue }
     if (have.has(`${a}>${b}`)) { rejected.push({ ...item, why: '已存在' }); continue }
     if (findCycle(existing, a, b)) { rejected.push({ ...item, why: '会成环' }); continue }
     existing.push({ predecessorId: a, successorId: b, type: 'BLOCKS' }); have.add(`${a}>${b}`)
@@ -253,13 +253,13 @@ export async function suggestDependencies({ projectId, milestoneId, llm = chatJS
   return { suggestions: accepted, rejected }
 }
 
-const EXPLAIN_SYSTEM = `你是项目经理的排期参谋。用大白话中文、不超过 250 字、分 3 段短句回答：①现在能开工的是哪几个（按优先级）；②谁挡着谁、瓶颈在哪；③离里程碑终点还差几步、建议今天先做什么。只依据给定数据，不编造。不要 Markdown 标题。`
+const EXPLAIN_SYSTEM = `你是项目经理的排期参谋。用大白话中文、不超过 250 字、分 3 段短句回答：①现在能开工的是哪几个（按优先级）；②谁挡着谁、瓶颈在哪；③离做完还差几步、建议今天先做什么。只依据给定数据，不编造。不要 Markdown 标题。`
 
-export async function explainRoadmap({ projectId, milestoneId, llm = chatComplete }) {
-  const rm = await loadProjectRoadmap(projectId, { milestoneId })
+export async function explainRoadmap({ projectId, milestoneId, requirementDocId, llm = chatComplete }) {
+  const rm = await loadProjectRoadmap(projectId, { milestoneId, requirementDocId })   // 0.7.6 规划页按需求文档看时只针对该文档的功能
   if (!rm) { const e = new Error('里程碑不存在'); e.code = 2004; throw e }
   const nodes = rm.nodes.filter(n => !n.external)
-  if (!nodes.length) return { text: '这个里程碑还没有任务，先拆任务再来看路径。', stats: rm.stats }
+  if (!nodes.length) return { text: '这里还没有功能，先在需求文档里拆解功能再来看路径。', stats: rm.stats }
   const facts = nodes.map(n => `#${n.id} ${n.title} | ${n.status} | 优先级${n.priority}${n.assignee ? ` | ${n.assignee.name}` : ' | 未指派'}${n.blocked ? ` | 阻塞于 ${n.blockedBy.map(x => '#' + x).join(',')}` : n.ready ? ' | 可开始' : ''}${n.dueDate ? ` | 截止 ${String(n.dueDate).slice(0, 10)}` : ''}`).join('\n')
   const text = await llm({
     system: EXPLAIN_SYSTEM,

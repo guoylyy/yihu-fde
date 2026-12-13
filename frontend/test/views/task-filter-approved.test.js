@@ -51,13 +51,15 @@ describe('① 纯函数', () => {
 
 describe('② 页面接线', () => {
   test('看板下拉: 徽标 + 0 条置灰仍可选 + 顶部汇总; 下拉样式共用', () => {
-    const src = read('views/admin/Tasks.vue')
+    // 0.7.6 下拉抽成 DocFilterSelect(全局 + 项目看板共用), 汇总走 useDocFilters
+    const src = read('components/admin/DocFilterSelect.vue')
     assert.match(src, /class="doc-badge" :class="docBadge\(d\.status\)\.cls"/)
     assert.match(src, /:class="\{ 'is-empty': isEmptyDoc\(d\) \}"/)
-    assert.doesNotMatch(src, /<el-option v-for="d in docOptions"[^>]*:disabled/, '0 条的不禁用')
-    assert.match(src, /data-test="filter-reqdoc-summary"/)
-    assert.match(src, /tasks\.filter_reqdoc_summary', docSummary/)
-    assert.match(src, /docCounts\.value = \{ approvedCount: r\.approvedCount/)
+    assert.doesNotMatch(src, /<el-option v-for="d in docs"[^>]*:disabled/, '0 条的不禁用')
+    assert.match(src, /:data-test="`\$\{testId\}-summary`"/)
+    assert.match(src, /tasks\.filter_reqdoc_summary', summary/)
+    assert.match(read('views/admin/Tasks.vue'), /:summary="docSummary"/)
+    assert.match(read('composables/useDocFilters.js'), /approvedCount: r\.approvedCount/)
     const css = read('assets/doc-filter-popper.css')
     for (const k of ['approved', 'pending', 'draft', 'legacy']) assert.match(css, new RegExp(`\\.doc-badge--${k} \\{`))
     assert.match(css, /\.doc-opt\.is-empty \.doc-opt-name/)
@@ -73,11 +75,11 @@ describe('② 页面接线', () => {
     assert.match(src, /const guideDoc = computed\(\(\) => \(loading\.value \|\| list\.value\.length \? null : emptyDocGuide\(filterDocIds\.value, allDocOptions\.value\)\)\)/)
     assert.equal(typeof compileView('views/admin/Tasks.vue'), 'function')
   })
-  test('规划页: 同款文档筛选(项目内) → roadmap?requirementDocId=, 0 条引导, 选中进 URL ?doc=', () => {
+  test('规划页: 左侧文档列表(项目内, 0.7.6 替代下拉) → roadmap?requirementDocId=, 0 条引导, 选中进 URL ?doc=', () => {
     const src = read('components/admin/roadmap/RoadmapView.vue')
-    assert.match(src, /data-test="rm-filter-reqdoc"/)
-    assert.match(src, /fde\.tasks\.filters\(\{ projectId: String\(props\.projectId\) \}\)/)
-    assert.match(src, /params\.requirementDocId = docId\.value/)
+    assert.match(src, /<RoadmapDocRail/)
+    assert.match(src, /loadDocFilters\(\{ projectId: props\.projectId \}\)/)
+    assert.match(src, /\{ requirementDocId: docId\.value \}/)
     assert.match(src, /data-test="rm-doc-empty-guide"/)
     assert.match(src, /emit\('doc-change', v \|\| ''\)/)
     assert.match(src, /import '@\/assets\/doc-filter-popper\.css'/)

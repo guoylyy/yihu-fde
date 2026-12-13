@@ -1,11 +1,11 @@
 <template>
   <!-- v2.8.0(#1144) 路径图任务节点: 编号/标题/负责人/子任务进度/阻塞角标; 左入右出两个把手 -->
-  <div class="rm-node" :class="[`tone-${data.tone}`, { external: data.external, critical: data.critical, ghost: data.ghost, selected }]" :title="data.ghost ? $t('taskNode.ai_draft_not_saved') : data.external ? $t('taskNode.cross_milestone_prerequisite', { p0: data.milestoneName || $t('common.no_milestone') }) : data.title">
+  <div class="rm-node" :class="[`tone-${data.tone}`, { external: data.external, critical: data.critical, ghost: data.ghost, selected }]" :title="data.ghost ? $t('taskNode.ai_draft_not_saved') : data.external ? $t('taskNode.cross_doc_prerequisite', { p0: data.docName || $t('tasks.manual_created') }) : data.title">
     <Handle v-if="!data.external && !data.ghost" type="target" :position="Position.Left" class="rm-handle" />
     <div class="rm-head">
-      <span class="rm-no">{{ $t('common.p0', { p0: data.ghost ? $t('taskNode.draft') : '#' + data.id }) }}</span>
+      <span class="rm-no">{{ $t('common.p0', { p0: data.ghost ? $t('taskNode.draft') : (data.docItemNo ? `${data.docItemNo} · #${data.id}` : '#' + data.id) }) }}</span>
       <el-tag v-if="data.ghost" size="small" effect="plain" class="rm-tag rm-ghost-tag">{{ $t('taskNode.p0_p1', { p0: data.role, p1: data.estimateDays ? $t('taskNode.d', { p0: data.estimateDays }) : '' }) }}</el-tag>
-      <el-tag v-else-if="data.external" size="small" effect="plain" type="info" class="rm-tag">{{ $t('common.p0', { p0: data.milestoneName || $t('common.no_milestone') }) }}</el-tag>
+      <el-tag v-else-if="data.external" size="small" effect="plain" type="info" class="rm-tag rm-ext-tag">{{ $t('taskNode.cross_doc_short', { p0: data.docName || $t('tasks.manual_created') }) }}</el-tag>
       <el-tag v-else size="small" :type="statusType" :effect="data.tone === 'active' ? 'dark' : 'plain'" class="rm-tag">{{ statusLabel }}</el-tag>
       <span v-if="data.priority === 'URGENT' || data.priority === 'HIGH'" class="rm-prio" :class="data.priority.toLowerCase()">{{ $t('common.p0', { p0: data.priority === 'URGENT' ? $t('common.urgent') : $t('common.high') }) }}</span>
     </div>
@@ -65,6 +65,7 @@ const runTitle = computed(() => { const r = props.data.run; return r ? `${runTex
 .rm-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .rm-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #78716c; font-size: 11px; }
 .rm-tag { height: 18px; line-height: 16px; padding: 0 5px; font-size: 10px; }
+.rm-ext-tag { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 .rm-prio { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 4px; background: #fee2e2; color: #991b1b; }
 .rm-prio.high { background: #fef3c7; color: #92400e; }
 .rm-title { font-weight: 600; font-size: 13px; line-height: 1.35; max-height: 36px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

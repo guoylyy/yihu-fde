@@ -21,19 +21,18 @@
         </div>
       </div>
 
-      <!-- #407 里程碑泳道 -->
-      <div class="pd-card">
-        <div class="pd-card-title">{{ $t('progressDashboard.milestones_done', { p0: msDone, p1: d.milestones.length }) }}</div>
+      <!-- #407 泳道 —— 0.7.6 由里程碑换成本项目需求文档(GET /tasks/filters?projectId=, 与规划页左侧同一数据源) -->
+      <div class="pd-card" data-test="pd-doc-lane">
+        <div class="pd-card-title">{{ $t('progressDashboard.milestones_done', { p0: docsDone, p1: lane.length }) }}</div>
         <div class="ms-lane">
-          <div v-for="m in d.milestones" :key="m.id" class="ms-node" :class="['ms-' + m.status, { 'ms-overdue': m.overdue }]">
-            <div class="ms-name" :title="m.name">{{ m.name }}</div>
+          <div v-for="m in lane" :key="m.id" class="ms-node" :class="'ms-' + m.tone" :data-test="`pd-doc-lane-${m.id}`">
+            <div class="ms-name" :title="m.title">{{ m.title }}</div>
             <div class="ms-dates">
-              <span>{{ $t('progressDashboard.planned', { p0: fd(m.plannedDate) || '—' }) }}</span>
-              <span v-if="m.actualDate" class="ms-actual">{{ $t('progressDashboard.actual', { p0: fd(m.actualDate) }) }}</span>
-              <span v-else-if="m.overdue" class="ms-warn">{{ $t('progressDashboard.overdue') }}</span>
+              <span>{{ $t('progressDashboard.doc_functions_done', { d: m.doneCount, n: m.count }) }}</span>
+              <span v-if="m.approvedAt" class="ms-actual">{{ $t('roadmapDocRail.approved_on', { d: fd(m.approvedAt).slice(5) }) }}</span>
             </div>
           </div>
-          <el-empty v-if="!d.milestones.length" :description="$t('common.no_milestones')" :image-size="50" />
+          <el-empty v-if="!lane.length" :description="$t('common.no_milestones')" :image-size="50" />
         </div>
       </div>
 
@@ -113,12 +112,12 @@
               <div class="pds-kpi"><div class="pds-num"><span class="health-dot big" :class="'h-' + (screen.d.project.health || 'GREEN')"></span></div><div class="pds-label">{{ $t('common.health') }}</div></div>
               <div class="pds-kpi"><div class="pds-num">{{ screen.d.project.progress }}%</div><div class="pds-label">{{ $t('progressDashboard.overall_progress') }}</div></div>
               <div class="pds-kpi"><div class="pds-num">{{ screen.d.tasks.completionRate }}%</div><div class="pds-label">{{ $t('progressDashboard.task_completion') }}</div></div>
-              <div class="pds-kpi"><div class="pds-num">{{ msDoneOf(screen.d) }}/{{ screen.d.milestones.length }}</div><div class="pds-label">{{ $t('progressDashboard.milestones_done_2') }}</div></div>
+              <div class="pds-kpi"><div class="pds-num">{{ docsDone }}/{{ lane.length }}</div><div class="pds-label">{{ $t('progressDashboard.milestones_done_2') }}</div></div>
             </div>
             <div class="pds-ms">
-              <div v-for="m in screen.d.milestones" :key="m.id" class="pds-ms-node" :class="['ms-' + m.status]">
-                <span class="pds-ms-dot"></span>{{ m.name }}
-                <span class="pds-ms-date">{{ fd(m.actualDate || m.plannedDate) }}</span>
+              <div v-for="m in lane" :key="m.id" class="pds-ms-node" :class="'ms-' + m.tone">
+                <span class="pds-ms-dot"></span>{{ m.title }}
+                <span class="pds-ms-date">{{ m.doneCount }}/{{ m.count }}</span>
               </div>
             </div>
           </div>
@@ -156,6 +155,8 @@ import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { echarts } from '@/utils/echarts.js'
 import { fde } from '@/api/index.js'
+import { useDocFilters } from '@/composables/useDocFilters.js'   // 0.7.6 文档泳道
+import { sortRailDocs } from '@/utils/planByDoc.js'
 
 const props = defineProps({ projectId: { type: [String, Number], required: true } })
 
@@ -172,8 +173,12 @@ const d = ref(null)
 const hoursChartRef = ref(null)
 
 const healthLabel = computed(() => ({ GREEN: $t('progressDashboard.normal'), YELLOW: $t('progressDashboard.watch'), RED: $t('common.risks') }[d.value?.project?.health] || d.value?.project?.health || '—'))
-const msDone = computed(() => (d.value?.milestones || []).filter(m => m.status === 'COMPLETED').length)
-function msDoneOf(data) { return (data?.milestones || []).filter(m => m.status === 'COMPLETED').length }
+// 0.7.6 文档泳道: 有功能且全部完成 = 完成(绿), 有完成的 = 进行中(橙), 其余待开始(灰); 排序同规划页左侧
+const docFilters = useDocFilters()
+const lane = computed(() => sortRailDocs(docFilters.docs.value).map(x => ({
+  ...x, tone: x.count && x.doneCount >= x.count ? 'COMPLETED' : x.doneCount ? 'IN_PROGRESS' : 'PENDING'
+})))
+const docsDone = computed(() => lane.value.filter(x => x.tone === 'COMPLETED').length)
 const weekHours = computed(() => {
   const w = d.value?.hours?.weekly
   return w?.length ? w[w.length - 1].hours : 0
@@ -201,6 +206,7 @@ function commitBarsOf(data) { return buildCommitBars(data) }
 async function load() {
   loading.value = true
   try {
+    docFilters.load({ projectId: props.projectId })   // 0.7.6 不阻塞驾驶舱
     d.value = await fde.projects.progressDashboard(props.projectId)
     nextTick(renderHoursChart)
   } catch (e) { ElMessage.error(e.message) }

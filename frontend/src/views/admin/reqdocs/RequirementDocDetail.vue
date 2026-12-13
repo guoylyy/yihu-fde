@@ -171,16 +171,21 @@
                 </el-table-column>
                 <el-table-column :label="$t('reqdoc.f_name')" min-width="88">
                   <template #default="{ row }">
-                    <span class="rdd-fn-name">{{ row.name }}</span>
+                    <!-- 0.7.6 点标题 = 就地弹功能详情(URL 不变、不跳页、不丢滚动); 草稿行还没落成功能, 只显示文字 -->
+                    <button
+                      v-if="!drafts && row.id" type="button" class="rdd-fn-name rdd-fn-name-btn" :title="$t('reqdoc.open_function_hint')"
+                      data-test="rdd-fn-title" @click="openFunction(row)"
+                    >{{ row.name }}</button>
+                    <span v-else class="rdd-fn-name">{{ row.name }}</span>
                     <el-button
                       v-if="!drafts" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
                       @click="openFunctionComposer(row, $event)"
                     ><el-icon><ChatDotRound /></el-icon></el-button>
-                    <!-- 0.7.4 双向导航: 清单这一行 → 功能详情(功能页 ?open= 直接弹详情) -->
-                    <router-link
-                      v-if="!drafts && row.id" :to="{ path: '/admin/tasks', query: { open: String(row.id) } }" class="rdd-fn-open"
-                      :title="$t('reqdoc.open_function_hint')" data-test="rdd-fn-open"
-                    >{{ $t('reqdoc.open_function') }} →</router-link>
+                    <!-- 0.7.4 双向导航: 清单这一行 → 功能详情; 0.7.6 改成弹窗(之前跳到功能页) -->
+                    <button
+                      v-if="!drafts && row.id" type="button" class="rdd-fn-open" :title="$t('reqdoc.open_function_hint')" data-test="rdd-fn-open"
+                      @click="openFunction(row)"
+                    >{{ $t('reqdoc.open_function') }} →</button>
                   </template>
                 </el-table-column>
                 <el-table-column v-if="!drafts" :label="$t('reqdoc.f_plan')" width="66">
@@ -292,6 +297,8 @@
       </div>
 
       <ReqDocEditorDialog v-model="editOpen" :doc="doc" @saved="onSaved" />
+      <!-- 0.7.6 功能详情弹窗(与项目规划 / 看板同一个组件); 弹窗里改了状态等 → 静默刷新清单 -->
+      <TaskDetailDialog v-model="fnDialog.open" :task-id="fnDialog.id" @changed="onFunctionChanged" />
 
       <el-dialog v-model="planDialog.open" :title="$t('reqdoc.plan.date_title')" width="min(360px, 92vw)" append-to-body data-test="rdd-plan-dialog">
         <div class="rdd-plan-dlg-label">{{ planDialog.row?.itemNo ? `${planDialog.row.itemNo} ` : '' }}{{ planDialog.row?.name }}</div>
@@ -374,6 +381,7 @@ import { can } from '@/api/permissions.js'
 import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { useResponsive } from '@/composables/useResponsive.js'
 import ReqDocEditorDialog from './ReqDocEditorDialog.vue'
+import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'   // 0.7.6 清单里点功能就地弹详情
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'
@@ -479,6 +487,16 @@ async function loadTeam() {
 async function reload() {
   const d = await fde.requirementDocs.detail(route.params.id)
   setDoc(d)
+}
+// 0.7.6 功能弹窗: 打开不改 URL、不动滚动; 关掉回到原位置
+const fnDialog = reactive({ open: false, id: null })
+function openFunction(row) { fnDialog.id = String(row.id); fnDialog.open = true }
+async function onFunctionChanged() {
+  if (drafts.value) return   // 正在审拆解草稿时不刷, 免得冲掉草稿
+  const y = window.scrollY
+  try { await reload() } catch { /* 刷新失败不影响弹窗 */ }
+  await nextTick()
+  window.scrollTo({ top: y })
 }
 function setDoc(d) {
   doc.value = d
@@ -1151,7 +1169,9 @@ onBeforeUnmount(() => {
 .rdd-fn-table :deep(.cell) { padding: 0 6px; }
 .rdd-fn-name { font-weight: 500; }
 /* 0.7.4 功能清单 → 功能详情 */
-.rdd-fn-open { display: inline-block; margin-left: 4px; font-size: 12px; color: #9a5b13; text-decoration: none; white-space: nowrap; }
+.rdd-fn-open { display: inline-block; margin-left: 4px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: 12px; color: #9a5b13; text-decoration: none; white-space: nowrap; }
+.rdd-fn-name-btn { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: #1c1917; text-align: left; overflow-wrap: anywhere; }
+.rdd-fn-name-btn:hover, .rdd-fn-name-btn:focus-visible { color: #d2521e; text-decoration: underline; outline: none; }
 .rdd-fn-open:hover { text-decoration: underline; }
 :deep(.rdd-fn-focus) > td { background: #fff8e6 !important; }
 .rdd-ac { white-space: pre-line; font-size: 12px; color: #5c574f; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

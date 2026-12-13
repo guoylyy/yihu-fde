@@ -1,5 +1,5 @@
 <template>
-  <!-- v2.8.0(#1144) 路径图侧栏: 选中任务节点 / 边 / 里程碑的摘要与快捷操作 -->
+  <!-- v2.8.0(#1144) 路径图侧栏: 选中功能节点 / 边的摘要与快捷操作(0.7.6 里程碑终点节点下线) -->
   <div class="rm-side">
     <template v-if="!selection">
       <div class="rm-side-empty">
@@ -23,7 +23,8 @@
     <template v-else-if="selection.kind === 'task'">
       <div class="rm-side-title">#{{ t.id }} <el-tag size="small" :type="STATUS_TYPES[t.status]" effect="plain">{{ STATUS_LABELS[t.status] || t.status }}</el-tag></div>
       <div class="rm-side-name">{{ t.title }}</div>
-      <div v-if="t.external" class="rm-note">{{ $t('roadmapSidebar.prerequisite_from_another_milestone_read_only', { p0: t.milestoneName || $t('common.no_milestone') }) }}</div>
+      <div v-if="t.external" class="rm-note">{{ $t('roadmapSidebar.prerequisite_from_another_doc_read_only', { p0: docNameOf(t) }) }}</div>
+      <div v-if="t.docItemNo || docNameOf(t)" class="rm-kv" data-test="rm-side-doc"><span>{{ $t('tasks.source_doc') }}</span><b class="rm-side-doc">{{ t.docItemNo ? `${t.docItemNo} · ` : '' }}{{ docNameOf(t) }}</b></div>
       <div class="rm-kv"><span>{{ $t('common.owner') }}</span><b>{{ $t('common.p0', { p0: t.assignee?.name || $t('common.unassigned') }) }}</b></div>
       <div class="rm-kv"><span>{{ $t('common.priority') }}</span><el-tag size="small" :type="PRIORITY_TYPES[t.priority]" effect="dark">{{ PRIORITY_LABELS[t.priority] || t.priority }}</el-tag></div>
       <div class="rm-kv" v-if="t.dueDate"><span>{{ $t('common.due') }}</span><b>{{ String(t.dueDate).slice(0, 10) }}</b></div>
@@ -112,39 +113,31 @@
       </div>
     </template>
 
-    <!-- 里程碑终点 -->
-    <template v-else-if="selection.kind === 'milestone'">
-      <div class="rm-side-title">{{ $t('roadmapSidebar.milestone_finish') }}</div>
-      <div class="rm-side-name">{{ selection.data.name }}</div>
-      <div class="rm-kv"><span>{{ $t('common.status') }}</span><el-tag size="small" :type="MS_STATUS_TYPES[selection.data.status]">{{ MS_STATUS_LABELS[selection.data.status] || selection.data.status }}</el-tag></div>
-      <div class="rm-kv" v-if="selection.data.plannedDate"><span>{{ $t('roadmapSidebar.plan') }}</span><b>{{ String(selection.data.plannedDate).slice(0, 10) }}</b></div>
-      <div class="rm-side-sub">{{ $t('common.definition_done') }}</div>
-      <p class="rm-goal">{{ $t('common.p0', { p0: selection.data.goal || $t('roadmapSidebar.no_definition_done_yet_in_one') }) }}</p>
-      <div class="rm-actions">
-        <el-button v-if="canEdit" size="small" plain @click="$emit('edit-milestone', selection.data)">{{ $t('common.edit_milestone') }}</el-button>
-      </div>
-    </template>
   </div>
 </template>
 
 <script setup>
+import { $t } from '@/i18n'
 import { computed, ref, watch } from 'vue'
-import { STATUS_LABELS, STATUS_TYPES, PRIORITY_LABELS, PRIORITY_TYPES, MS_STATUS_LABELS, MS_STATUS_TYPES, DEP_TYPE_LABELS, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone } from './roadmapUtils.js'
+import { STATUS_LABELS, STATUS_TYPES, PRIORITY_LABELS, PRIORITY_TYPES, DEP_TYPE_LABELS, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone } from './roadmapUtils.js'
 import { fde } from '@/api/index.js'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 派工下线: 不再「重新派工」
 
 const props = defineProps({
-  selection: { type: Object, default: null },   // { kind: 'task'|'edge'|'milestone', data }
+  selection: { type: Object, default: null },   // { kind: 'task'|'edge', data }
   data: { type: Object, default: null },        // roadmap
   canEdit: { type: Boolean, default: false },
-  canChangeStatus: { type: Boolean, default: false }
+  canChangeStatus: { type: Boolean, default: false },
+  docNames: { type: Object, default: null }     // 0.7.6 Map<文档 id, 显示名>
 })
-const emit = defineEmits(['open-task', 'focus', 'remove-edge', 'update-edge', 'change-status', 'create-successor', 'edit-milestone', 'cancel-run', 'redispatch-run'])
+const emit = defineEmits(['open-task', 'focus', 'remove-edge', 'update-edge', 'change-status', 'create-successor', 'cancel-run', 'redispatch-run'])
 
 const t = computed(() => props.selection?.data || {})
 const ed = computed(() => props.selection?.data || {})
 const nodeMap = computed(() => new Map((props.data?.nodes || []).map(n => [n.id, n])))
 function nodeTitle(id) { return nodeMap.value.get(String(id))?.title || '' }
+// 0.7.6 来源文档名(手工创建的给「手工创建」)
+function docNameOf(n) { return n?.requirementDocId ? (props.docNames?.get(String(n.requirementDocId)) || `#${n.requirementDocId}`) : $t('tasks.manual_created') }
 function edgesOf(dir) {
   const id = t.value.id
   return (props.data?.edges || []).filter(e => dir === 'in' ? e.target === id : e.source === id).map(e => ({ ...e, id: e.id }))
@@ -191,7 +184,7 @@ function saveNote() {
 .rm-edge-pair { background: #fafaf9; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .rm-arrow { color: #a8a29e; text-align: center; }
 .rm-hint { color: #a8a29e; line-height: 1.5; margin: 4px 0 8px; }
-.rm-goal { line-height: 1.6; color: #44403c; background: #fafaf9; border-radius: 6px; padding: 8px; margin: 0; }
+.rm-side-doc { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
 .rm-ready-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
 /* v2.9.0(#1163) 机器人运行 */
 .rm-run-box { border: 1px solid #bfdbfe; background: #f8fbff; border-radius: 8px; padding: 8px; margin-top: 8px; }

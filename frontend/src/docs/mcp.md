@@ -54,7 +54,7 @@ curl -s <以虎 One 地址>/api/mcp \
 | 工时 | `create_timesheet` `list_timesheets` `update_timesheet` `submit_timesheet` `approve_timesheet` |
 | 任务 | `list_my_tasks` `list_project_tasks` `get_task` `create_task` `update_task` `assign_task` `update_task_status` `verify_task` `delete_task` `add_task_attachment` `list_task_comments` `add_task_comment` `list_subtasks` `create_subtask` `update_subtask` `delete_subtask` |
 | 派工(v2.9.0) | `claim_dev_run` `report_dev_run_progress` `complete_dev_run` `fail_dev_run` `list_dev_dispatches` `create_dev_dispatch`（详见「开发机器人接入」文档） |
-| 路径图(v2.8.0) | `get_milestone_roadmap` `add_task_dependency` `remove_task_dependency` `apply_decomposition_draft`（`create_task` 支持 `dependsOn`，`get_task` 返回 `blocked/blockedBy`；详见「里程碑路径图」文档） |
+| 路径图(v2.8.0) | `get_milestone_roadmap` `add_task_dependency` `remove_task_dependency` `apply_decomposition_draft`（`create_task` 支持 `dependsOn`，`get_task` 返回 `blocked/blockedBy`；详见「规划」文档） |
 | 问题/风险 | `list_issues` `report_issue` `update_issue` `delete_issue` `list_risks` `report_risk` `update_risk` `delete_risk` |
 | 创意中心（v2.10.0） | `list_idea_topics` `create_idea_topic` `list_ideas` `get_idea` `create_idea` `add_idea_comment` `summarize_idea`（AI 总结讨论） `draft_idea_milestone`（AI 起草里程碑） `convert_idea_to_milestone`（想法 → 项目里程碑） |
 | 项目记录 | `add_project_record`（v1.6.0 起类型含 CHAT/RESEARCH） `list_project_records` |
