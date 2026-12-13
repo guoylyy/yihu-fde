@@ -86,7 +86,7 @@
 
           <!-- 栏目(替代原顶部 Tab) -->
           <nav class="pd-nav">
-            <div v-for="it in pdNavItems" :key="it.name" class="pd-nav-item" :class="{ active: activeTab === it.name }" :title="it.label" @click="activeTab = it.name">
+            <div v-for="it in pdNavItems" :key="it.name" class="pd-nav-item" :class="{ active: activeTab === it.name }" :title="it.label" :data-test="`pd-nav-${it.name}`" @click="it.to ? router.push(it.to) : (activeTab = it.name)">
               <el-icon><component :is="it.icon" /></el-icon>
               <span v-if="sideExpanded" class="pd-nav-label">{{ it.label }}</span>
               <span v-if="!pdSideCollapsed && it.count !== undefined && it.count !== ''" class="pd-nav-count">{{ it.count }}</span>
@@ -1270,7 +1270,7 @@ import { taskStatusLabel, TASK_STATUSES, boardLaneOf } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, DataBoard, TrendCharts, Flag, Document, DataAnalysis, User, Plus, UploadFilled, FolderOpened, Link, Clock, Refresh, Notebook, Grid, MagicStick, Collection, Search, Files, Guide, Fold, Expand, ArrowUp, ArrowDown, Menu } from '@element-plus/icons-vue'
+import { ArrowLeft, DataBoard, TrendCharts, Flag, Document, DataAnalysis, User, Plus, UploadFilled, FolderOpened, Link, Clock, Refresh, Notebook, Grid, MagicStick, Collection, Search, Files, Guide, Fold, Expand, ArrowUp, ArrowDown, Menu, Tickets } from '@element-plus/icons-vue'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
 import ProjectOverviewBar from '@/components/admin/ProjectOverviewBar.vue'   // v2.12.0(#1259)
@@ -1314,6 +1314,8 @@ const pdNavItems = computed(() => [
   { name: 'reqdocs', label: $t('delivery.pd_reqdocs'), icon: Document, count: reqDocCount.value ?? '' },
   { name: 'board', label: $t('projectDetail.task_board_2'), icon: Grid, count: `${taskDone.value}/${activeTasks.value.length}` },
   { name: 'delivery', label: $t('delivery.pd_tab'), icon: DataAnalysis },
+  // 0.7.0 P2-b 项目总结: 独立页(可分享链接 / 选月份), 点了跳过去, 不占栏目
+  { name: 'summary', label: $t('projectSummary.entry'), icon: Tickets, to: `/admin/projects/${route.params.id}/summary` },
   { name: 'progress', label: $t('projectDetail.progress_stats'), icon: TrendCharts },
   { name: 'repositories', label: $t('projectDetail.code_repositories_2'), icon: FolderOpened, count: project.value?.repositories?.length || 0 },
   { name: 'knowledge', label: $t('common.knowledge_base'), icon: Collection, count: kb.list.length },

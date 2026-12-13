@@ -62,6 +62,9 @@ const routes = [
         meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 项目模板库已下线, 旧入口跳项目列表
       { path: 'project-templates', redirect: '/admin/projects' },
+      // 0.7.0 P2-b 项目总结(交付了什么 / 没交付什么 / 卡在哪 + 一句话结论); 入口在项目详情左栏「项目总结」
+      { path: 'projects/:id(\\d+)/summary', name: 'AdminProjectSummary', component: () => import('@/views/admin/projects/ProjectSummary.vue'),
+        meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       { path: 'projects/:id', name: 'AdminProjectDetail', component: () => import('@/views/admin/AdminProjectDetail.vue'),
         meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 0.7.0 P1-b1 需求文档(取代里程碑的交付节点): 列表 / 新建(列表页弹窗, /new 直达即弹) / 详情。

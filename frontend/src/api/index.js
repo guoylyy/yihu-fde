@@ -111,6 +111,9 @@ export const fde = {
       return request('/api/fde/projects' + (q ? '?' + q : ''))
     },
     detail: (id) => request(`/api/fde/projects/${id}`),
+    // 0.7.0 P2-b 项目总结: 自动汇总 + 一句话结论(同一项目同一月一条, 覆盖保存)
+    summary: (id, period) => request(`/api/fde/projects/${id}/summary` + (period ? `?period=${encodeURIComponent(period)}` : '')),
+    saveSummary: (id, data) => request(`/api/fde/projects/${id}/summary`, { method: 'PUT', body: JSON.stringify(data) }),
     update: (id, data) => request(`/api/fde/projects/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     stats: (params = {}) => { const q = new URLSearchParams(params).toString(); return request('/api/fde/projects/_meta/stats' + (q ? '?' + q : '')) },   // v2.5.5(#914) 可按小组过滤
     create: (data) => request('/api/fde/projects', { method: 'POST', body: JSON.stringify(data) }),

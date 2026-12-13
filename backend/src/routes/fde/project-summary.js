@@ -60,13 +60,13 @@ export async function computeSummary(project, period, now = new Date()) {
       const at = lastDone.get(String(t.id))?.occurredAt
       if (!at || at < period.end) continue
       notDelivered.push(itemOut(t, {
-        plan: planText(t), reasonCode: 'LATE', reason: `${cstMmdd(at)} 才完成，晚于本期`, note: null, overdue: !!due,
+        plan: planText(t), planBucket: t.planBucket || null, reasonCode: 'LATE', reason: `${cstMmdd(at)} 才完成，晚于本期`, note: null, overdue: !!due, completedAt: at,
         delayDays: due && at > due ? Math.ceil((at - due) / DAY) : 0
       }))
       continue
     }
     const r = unfinishedReason(t, blockNotes.get(String(t.id))?.note, now)
-    notDelivered.push(itemOut(t, { plan: planText(t), ...r, delayDays: due && due <= now ? Math.ceil((now - due) / DAY) : 0 }))
+    notDelivered.push(itemOut(t, { plan: planText(t), planBucket: t.planBucket || null, ...r, delayDays: due && due <= now ? Math.ceil((now - due) / DAY) : 0 }))
   }
   notDelivered.sort((a, b) => (b.delayDays - a.delayDays) || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
 
