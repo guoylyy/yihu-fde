@@ -124,6 +124,11 @@ test('功能清单: 列头显示完成数 / 总数与完成率; 有手柄(可拖
   assert.ok(html.includes('12-20'))
   assert.ok(html.includes(t('reqdoc.plan.none')))
   for (const b of [...PLAN_BUCKETS, 'DATE', 'CLEAR']) assert.match(html, new RegExp(`data-test="rdd-plan-${b}"`))
+  // 负责人并到状态列下面一行(右栏放不下 8 列); 计划列紧跟名称, 手机上不横滑也能看到
+  assert.equal((html.match(/data-test="rdd-fn-owner"/g) || []).length, 3)
+  const src = read('views/admin/reqdocs/RequirementDocDetail.vue')
+  const cols = [...src.matchAll(/<el-table-column[^>]*:label="\$t\('reqdoc\.(f_[a-z]+)'\)/g)].map(m => m[1])
+  assert.deepEqual(cols, ['f_no', 'f_name', 'f_plan', 'f_status', 'f_priority', 'f_ac'])
 })
 
 test('功能清单只读(评审中 / LEGACY / 没权限): 没有手柄 / ↑↓ / 计划下拉, 计划只显示', async () => {

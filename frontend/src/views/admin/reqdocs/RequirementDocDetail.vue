@@ -123,10 +123,10 @@
                     <span class="rdd-sr" :data-row-id="row.id"></span>
                   </template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_no')" width="56">
+                <el-table-column :label="$t('reqdoc.f_no')" width="50">
                   <template #default="{ row }"><span class="rd-mono">{{ row.itemNo || '—' }}</span></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_name')" min-width="96">
+                <el-table-column :label="$t('reqdoc.f_name')" min-width="88">
                   <template #default="{ row }">
                     <span class="rdd-fn-name">{{ row.name }}</span>
                     <el-button
@@ -135,10 +135,7 @@
                     ><el-icon><ChatDotRound /></el-icon></el-button>
                   </template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_ac')" min-width="110">
-                  <template #default="{ row }"><span class="rdd-ac">{{ row.acceptanceCriteria || '—' }}</span></template>
-                </el-table-column>
-                <el-table-column v-if="!drafts" :label="$t('reqdoc.f_plan')" width="70">
+                <el-table-column v-if="!drafts" :label="$t('reqdoc.f_plan')" width="66">
                   <template #default="{ row }">
                     <el-dropdown v-if="arranging" trigger="click" @command="c => onPlanCommand(row, c)">
                       <button
@@ -158,19 +155,25 @@
                     <span v-else class="rdd-plan-ro" :class="{ empty: !hasPlan(row) }">{{ planText(row) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_priority')" width="60">
-                  <template #default="{ row }"><el-tag size="small" :type="PRIORITY_TAG[row.priority] || undefined" effect="plain">{{ priorityLabel(row.priority) }}</el-tag></template>
-                </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_status')" width="72">
+                <!-- P2-a: 负责人并到状态下面一行, 给「计划」腾位置(右栏 ≤520px 放不下 8 列) -->
+                <el-table-column :label="$t('reqdoc.f_status')" width="76">
                   <template #default="{ row }">
                     <el-tag v-if="drafts" size="small" type="info" effect="plain">{{ $t('reqdoc.draft_tag') }}</el-tag>
-                    <span v-else :class="{ 'rdd-done': row.done }">{{ taskStatusLabel(row.status) }}</span>
+                    <template v-else>
+                      <div :class="{ 'rdd-done': row.done }">{{ taskStatusLabel(row.status) }}</div>
+                      <div class="rdd-fn-owner" :title="$t('reqdoc.f_assignee')" data-test="rdd-fn-owner">{{ assigneeName(row.assigneeId) }}</div>
+                    </template>
                   </template>
                 </el-table-column>
-                <el-table-column :label="drafts ? '' : $t('reqdoc.f_assignee')" width="68">
-                  <template #default="{ row, $index }">
-                    <el-button v-if="drafts" link type="danger" size="small" :title="$t('reqdoc.f_remove')" @click="drafts.splice($index, 1)"><el-icon><Delete /></el-icon></el-button>
-                    <span v-else class="rdd-muted">{{ assigneeName(row.assigneeId) }}</span>
+                <el-table-column :label="$t('reqdoc.f_priority')" width="50">
+                  <template #default="{ row }"><el-tag size="small" :type="PRIORITY_TAG[row.priority] || undefined" effect="plain">{{ priorityLabel(row.priority) }}</el-tag></template>
+                </el-table-column>
+                <el-table-column :label="$t('reqdoc.f_ac')" min-width="100">
+                  <template #default="{ row }"><span class="rdd-ac">{{ row.acceptanceCriteria || '—' }}</span></template>
+                </el-table-column>
+                <el-table-column v-if="drafts" label="" width="36">
+                  <template #default="{ $index }">
+                    <el-button link type="danger" size="small" :title="$t('reqdoc.f_remove')" @click="drafts.splice($index, 1)"><el-icon><Delete /></el-icon></el-button>
                   </template>
                 </el-table-column>
               </el-table>
@@ -239,10 +242,11 @@
       <el-dialog v-model="planDialog.open" :title="$t('reqdoc.plan.date_title')" width="min(360px, 92vw)" append-to-body data-test="rdd-plan-dialog">
         <div class="rdd-plan-dlg-label">{{ planDialog.row?.itemNo ? `${planDialog.row.itemNo} ` : '' }}{{ planDialog.row?.name }}</div>
         <div class="rdd-plan-dlg-label rdd-muted">{{ $t('reqdoc.plan.date_label') }}</div>
-        <el-date-picker
-          v-model="planDialog.date" type="date" value-format="YYYY-MM-DD" :placeholder="$t('reqdoc.plan.date_ph')"
-          style="width: 100%" data-test="rdd-plan-date"
-        />
+        <div data-test="rdd-plan-date">
+          <el-date-picker
+            v-model="planDialog.date" type="date" value-format="YYYY-MM-DD" :placeholder="$t('reqdoc.plan.date_ph')" style="width: 100%"
+          />
+        </div>
         <template #footer>
           <el-button @click="planDialog.open = false">{{ $t('common.cancel') }}</el-button>
           <el-button type="primary" :disabled="!planDialog.date" :loading="busy === `plan-${planDialog.row?.id}`" data-test="rdd-plan-date-ok" @click="confirmPlanDate">{{ $t('common.confirm') }}</el-button>
@@ -956,6 +960,7 @@ onBeforeUnmount(() => {
 .rdd-plan:hover { border-color: #d2521e; }
 .rdd-plan.busy { opacity: .5; }
 .rdd-plan-ro { font-size: 12px; color: #5c574f; white-space: nowrap; }
+.rdd-fn-owner { margin-top: 2px; font-size: 12px; color: #8a847a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rdd-plan-ro.empty { color: #a29d94; }
 .rdd-plan-dlg-label { font-size: 13px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .rdd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
