@@ -4,7 +4,7 @@
 // 当前用户对该项目可见 —— 专家看到的 = 会议发起人能看到的。
 import prisma from './prisma.js'
 
-const STATUS_CN = { TODO: '收件箱', QUEUED: '等候生产', IN_PROGRESS: '生产中', DONE: '生产完成', VERIFIED: '已验收' }
+const STATUS_CN = { TODO: '待开始', QUEUED: '等候生产', IN_PROGRESS: '生产中', DONE: '生产完成', VERIFIED: '已验收' }
 const MS_STATUS_CN = { PENDING: '未开始', IN_PROGRESS: '进行中', COMPLETED: '已完成', DELAYED: '已延期' }
 
 /** 单板块裁剪: 超出配额的行丢弃并标注省略条数 */

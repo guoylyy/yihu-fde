@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {
   docActions, validateFile, validateCreateForm, titleFromFilename, fileExt, filterDocs, paginate,
   toListQuery, fromListQuery, tocFromHeadings, filenameFromDisposition, exportFilename, functionCountText,
-  statusKey, statusTag, MAX_FILE_BYTES
+  statusKey, statusTag, MAX_FILE_BYTES, titleFromMarkdown, defaultDocTitle
 } from '../../src/views/admin/reqdocs/reqDocUtils.js'
 import { DOC_TEMPLATE } from '../../src/views/admin/reqdocs/reqDocTemplate.js'
 import { buildNav, activeMenuPath } from '../../src/views/admin/navMenu.js'
@@ -51,9 +51,18 @@ test('待评审: 项目负责人 / ADMIN 能批准驳回, 但提交人自己不�
   assert.equal(noPerm.approve, false, '负责人但没有 milestone.manage(后端会 403)也不显示')
 })
 
-test('已批准: 只剩下载 / 导出 / 拆解; 原件有地址才给下载; LEGACY 不拆解', () => {
+test('已批准: 只读 —— 只剩下载 / 导出, 没有重新解析 / 确认入库; 原件有地址才给下载; LEGACY 不拆解', () => {
   const a = docActions(doc({ status: 'APPROVED', submittedBy: '10', originalUrl: '/uploads/x.pdf' }), ctx({ userId: '20', role: 'MANAGER' }))
-  assert.deepEqual(Object.entries(a).filter(([, v]) => v).map(([k]) => k).sort(), ['download', 'export', 'extract'])
+  assert.deepEqual(Object.entries(a).filter(([, v]) => v).map(([k]) => k).sort(), ['download', 'export'])
+  // 创建人 / ADMIN 仍看到「编辑」, 但走 editLocked(点了提示走新版本), 不是真编辑
+  const creator = docActions(doc({ status: 'APPROVED', submittedBy: '10' }), ctx())
+  assert.equal(creator.edit, false)
+  assert.equal(creator.editLocked, true)
+  assert.equal(creator.extract, false)
+  assert.equal(docActions(doc({ status: 'APPROVED' }), ctx({ userId: '11' })).editLocked, false, '别人没有编辑资格, 也不给锁定按钮')
+  // 重新解析 / 确认入库只在 DRAFT / REJECTED
+  for (const st of ['DRAFT', 'REJECTED']) assert.equal(docActions(doc({ status: st }), ctx()).extract, true, st)
+  for (const st of ['PENDING_REVIEW', 'APPROVED', 'LEGACY']) assert.equal(docActions(doc({ status: st }), ctx()).extract, false, st)
   assert.equal(docActions(doc({ status: 'APPROVED' }), ctx()).download, false)
   assert.equal(docActions(doc({ status: 'LEGACY' }), ctx()).extract, false)
   assert.deepEqual(docActions(null, ctx()), {})
@@ -73,6 +82,18 @@ test('上传: 只收 md/markdown/docx/pdf, ≤20MB, 非空; 标题默认取文�
   assert.equal(validateFile(null), 'empty')
   assert.equal(fileExt('a.b.PDF'), 'pdf')
   assert.equal(titleFromFilename('客户门户 一期需求.docx'), '客户门户 一期需求')
+})
+
+test('P1-b2 标题优先取正文第一个「# 标题」, 取不到才用文件名', () => {
+  assert.equal(titleFromMarkdown('# 装箱系统 需求文档 v1\n\n## 一、背景'), '装箱系统 需求文档 v1')
+  assert.equal(titleFromMarkdown('\uFEFF前言\n\n#  客户门户 ##  \n正文'), '客户门户', 'BOM / 收尾 # / 多空格')
+  assert.equal(titleFromMarkdown('```\n# 代码注释\n```\n# 真标题'), '真标题', '代码块里的 # 不算')
+  assert.equal(titleFromMarkdown('## 只有二级\n#没空格不算'), '')
+  assert.equal(titleFromMarkdown(''), '')
+  assert.equal(defaultDocTitle({ contentMd: '# 文档标题', filename: 'rd.md' }), '文档标题')
+  assert.equal(defaultDocTitle({ contentMd: '没有标题', filename: 'rd.md' }), 'rd')
+  // 在线写: 标题空但正文有一级标题 → 通过(后端同口径取 H1)
+  assert.deepEqual(validateCreateForm({ mode: 'write', projectId: '3', title: '', contentMd: '# 标题\n正文' }), {})
 })
 
 test('新建表单: 未选项目 / 标题空 / 文件不支持 → 对应字段的错误 key', () => {

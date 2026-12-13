@@ -93,6 +93,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { fde } from '@/api/index.js'
@@ -109,8 +110,7 @@ const engineerId = computed(() => String(route.params.engineerId))
 const today = ymd()
 const canOkr = can('okr.view.all')
 
-const STATUS_LABELS = { TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), REWORK: $t('tasks.rework') }
-const statusLabel = (s) => STATUS_LABELS[s] || s
+const statusLabel = taskStatusLabel   // 0.7.0 P1-b2 全站功能状态文案走 utils/labels.js
 
 const state = () => reactive({ loading: true, error: '' })
 async function guarded(s, fn) {

@@ -1,13 +1,15 @@
 // v2.8.0(#1144) 路径图: 共用常量与 dagre 自动布局
 import dagre from '@dagrejs/dagre'
 import { $t } from '../../../i18n/index.js'
+import { taskStatusLabel } from '../../../utils/labels.js'
 
 export const NODE_W = 220
 export const NODE_H = 78
 export const MILESTONE_W = 150
 export const MILESTONE_H = 56
 
-export const STATUS_LABELS = { TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), REWORK: $t('common.rework') }
+// 0.7.0 P1-b2: 功能状态文案统一由 utils/labels.js 给(TODO = 待开始)
+export const STATUS_LABELS = Object.fromEntries(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK'].map(s => [s, taskStatusLabel(s)]))
 export const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
 export const PRIORITY_LABELS = { LOW: $t('common.low'), MEDIUM: $t('common.medium'), HIGH: $t('common.high'), URGENT: $t('common.urgent') }
 export const PRIORITY_TYPES = { LOW: 'info', MEDIUM: 'primary', HIGH: 'warning', URGENT: 'danger' }

@@ -26,10 +26,10 @@
             <el-option v-for="p in projects" :key="p.id" :label="`${p.code} ${p.name}`" :value="String(p.id)" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="$t('reqdoc.title_label')" :error="errText('title')" class="rd-title" :required="mode === 'write'">
+        <el-form-item :label="$t('reqdoc.title_label')" :error="errText('title')" class="rd-title" :required="isEdit">
           <el-input
             v-model="form.title" maxlength="200" data-test="rd-form-title"
-            :placeholder="mode === 'upload' ? $t('reqdoc.title_ph') : $t('reqdoc.title_ph_write')"
+            :placeholder="titlePlaceholder"
             @input="onTitleInput"
           />
         </el-form-item>
@@ -105,7 +105,7 @@ import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
-import { ACCEPT_ATTR, validateFile, validateCreateForm, titleFromFilename } from './reqDocUtils.js'
+import { ACCEPT_ATTR, validateFile, validateCreateForm, titleFromFilename, titleFromMarkdown, fileExt } from './reqDocUtils.js'
 import { DOC_TEMPLATE } from './reqDocTemplate.js'
 
 const props = defineProps({
@@ -128,11 +128,24 @@ const textareaRef = ref(null)
 const dragOver = ref(false)
 const errors = reactive({})
 const saving = ref(false)
-// 用户手改过标题就不再被文件名覆盖
+// 用户手改过标题就不再被自动标题覆盖
 let titleTouched = false
+// 0.7.0 P1-b2 标题优先取正文第一个「# 标题」, 取不到才用文件名:
+//   .md 在前端直接读出一级标题填进来; .docx / .pdf 前端读不了正文, 标题框留空(占位提示),
+//   提交时不带 title, 由后端按「转换后正文的一级标题 → 文件名」定
 
 const dialogWidth = computed(() => (mode.value === 'write' ? 'min(1180px, 94vw)' : 'min(600px, 94vw)'))
 const previewHtml = computed(() => renderSafeMarkdown(form.contentMd))
+const titlePlaceholder = computed(() => {
+  if (mode.value === 'write') return $t('reqdoc.title_ph_write_h1')
+  return file.value ? $t('reqdoc.title_ph_auto', { name: titleFromFilename(file.value.name) }) : $t('reqdoc.title_ph')
+})
+// 在线写: 没手改过标题时跟随正文第一个「# 标题」
+watch(() => form.contentMd, (md) => {
+  if (isEdit.value || mode.value !== 'write' || titleTouched) return
+  const h = titleFromMarkdown(md)
+  if (h) { form.title = h; delete errors.title }
+})
 
 function reset() {
   Object.keys(errors).forEach(k => delete errors[k])
@@ -159,7 +172,7 @@ const clearErr = k => { delete errors[k] }
 function onTitleInput() { titleTouched = true; clearErr('title') }
 const sizeText = n => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-function takeFile(f) {
+async function takeFile(f) {
   if (!f) return
   const bad = validateFile(f)
   if (bad) {
@@ -168,11 +181,26 @@ function takeFile(f) {
   }
   delete errors.file
   file.value = f
-  if (!titleTouched || !form.title.trim()) {
-    form.title = titleFromFilename(f.name)
-    titleTouched = false
-    delete errors.title
+  if (titleTouched && form.title.trim()) return
+  titleTouched = false
+  delete errors.title
+  let h = ''
+  if (['md', 'markdown'].includes(fileExt(f.name))) {
+    try { h = titleFromMarkdown(await readText(f)) } catch { /* 读不出来就用文件名 */ }
+    if (file.value !== f || titleTouched) return   // 读的时候换了文件 / 用户开始手填
+    form.title = h || titleFromFilename(f.name)
+  } else {
+    form.title = ''
   }
+}
+function readText(f) {
+  if (typeof f.text === 'function') return f.text()
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result || ''))
+    r.onerror = () => reject(r.error)
+    r.readAsText(f)
+  })
 }
 function onPick(e) {
   takeFile(e.target.files?.[0])

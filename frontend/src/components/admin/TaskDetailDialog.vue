@@ -164,6 +164,7 @@
 <script setup>
 import { withBase } from '@/utils/base.js'
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
@@ -185,14 +186,13 @@ const tab = ref('info')
 const loading = ref(false)
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
-const STATUS_LABELS = { TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), REWORK: $t('taskDetailDialog.rework_legacy') }
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success' }
 const PRIORITY_LABELS = { LOW: $t('common.low'), MEDIUM: $t('common.medium'), HIGH: $t('common.high'), URGENT: $t('common.urgent') }
 const PRIORITY_TYPES = { LOW: 'info', MEDIUM: 'primary', HIGH: 'warning', URGENT: 'danger' }
 // v2.1.13(#563) 任务来源标注
 const SOURCE_LABELS = { CUSTOMER: $t('common.customer_request'), REVIEW: $t('common.review'), PATROL: $t('common.patrol'), SELF: $t('common.self_initiated') }
 const SOURCE_TYPES = { CUSTOMER: 'danger', REVIEW: 'warning', PATROL: 'info', SELF: 'success' }
-function statusLabel(s) { return STATUS_LABELS[s] || s }
+const statusLabel = taskStatusLabel   // 0.7.0 P1-b2 全站功能状态文案走 utils/labels.js
 function statusType(s) { return STATUS_TYPES[s] || 'info' }
 function priorityLabel(p) { return PRIORITY_LABELS[p] || p }
 function priorityType(p) { return PRIORITY_TYPES[p] || 'info' }

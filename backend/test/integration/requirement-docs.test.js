@@ -458,6 +458,43 @@ describe('需求文档 P1-a', () => {
     assert.equal((await e.post(`${R}/${d.id}/comments`, { body: '工程师看过了' })).status, 200)
   })
 
+  test('P1-b2 标题: 不带 title 时取正文第一个「# 标题」(跳过代码块、去收尾 #), 没有一级标题才用文件名', async () => {
+    const fenced = '```\n# 代码里的井号不算\n```\n\n# 真正的标题 ##\n\n正文'
+    const a = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from(fenced), name: 'rd.md' })
+    assert.equal(a.status, 200, a.message)
+    assert.equal(a.data.title, '真正的标题')
+    const b = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('## 只有二级标题\n正文'), name: 'rd.md' })
+    assert.equal(b.data.title, 'rd', '没有一级标题 → 文件名')
+    const c = await api(PM.token).post(R, { projectId: String(P.id), title: '  ', contentMd: '# 在线写的标题\n\n正文' })
+    assert.equal(c.status, 200, c.message)
+    assert.equal(c.data.title, '在线写的标题')
+  })
+
+  test('P1-b2 批准后只读: 重新解析 / 确认入库只在 DRAFT / REJECTED; 评审中、已批准 → 409 DOC_NOT_EDITABLE, 功能不变', async () => {
+    const d = await mkMd()
+    const { data: { items } } = await api(PM.token).post(`${R}/${d.id}/extract`)
+    await api(PM.token).post(`${R}/${d.id}/functions/confirm`, { items })
+    await api(PM.token).post(`${R}/${d.id}/submit`)
+    const blocked = async (label) => {
+      const e = await api(PM.token).post(`${R}/${d.id}/extract`)
+      assert.equal(e.status, 409, `${label} extract`)
+      assert.equal(e.raw.error, 'DOC_NOT_EDITABLE')
+      const c = await api(PM.token).post(`${R}/${d.id}/functions/confirm`, { items: [{ itemNo: 'F-09', name: '偷偷加一条' }] })
+      assert.equal(c.status, 409, `${label} confirm`)
+      assert.equal(c.raw.error, 'DOC_NOT_EDITABLE')
+      return c
+    }
+    await blocked('PENDING_REVIEW')
+    // 驳回后可以重新解析 / 确认
+    await api(BOSS.token).post(`${R}/${d.id}/reject`, { comment: '补一条' })
+    assert.equal((await api(PM.token).post(`${R}/${d.id}/extract`)).status, 200)
+    await api(PM.token).post(`${R}/${d.id}/submit`)
+    await api(BOSS.token).post(`${R}/${d.id}/approve`)
+    const c = await blocked('APPROVED')
+    assert.match(c.message, /新版本/)
+    assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(d.id), deletedAt: null } }), 3, '功能清单没被改')
+  })
+
   test('导出 Markdown: 正文 + 功能清单表格 + 审批轨迹一行 + 评论摘要', async () => {
     const d = await mkMd()
     const { data: { items } } = await api(PM.token).post(`${R}/${d.id}/extract`)

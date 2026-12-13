@@ -134,9 +134,21 @@ async function pdfText(buffer) {
   } finally { await parser.destroy?.().catch(() => {}) }
 }
 
+/** 正文第一个一级标题「# 标题」(跳过代码块, 去掉收尾 #); 与前端 reqDocUtils.titleFromMarkdown 同口径 */
 function firstHeading(md) {
-  const m = /^#\s+(.+)$/m.exec(md || '')
-  return m ? m[1].trim() : null
+  let fence = null
+  for (const raw of String(md || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)
+    if (f) {
+      if (!fence) fence = f[1][0]
+      else if (f[1][0] === fence) fence = null
+      continue
+    }
+    if (fence) continue
+    const m = /^\s{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(raw)
+    if (m && m[1].trim()) return m[1].trim()
+  }
+  return null
 }
 
 /** 上传件 → { docType, contentMd, originalFile, originalName }; 原件一律留存 */
@@ -409,9 +421,23 @@ router.post('/:id/revoke', requirePermission('task.create'), wrap('revoke', asyn
 
 // ---------------- 功能拆解 ----------------
 
-/** POST /:id/extract 解析「## 四、功能清单」表格 → 功能草稿(不落库) */
+/**
+ * 0.7.0 P1-b2 批准后只读: 解析 / 确认入库只在 DRAFT / REJECTED; 评审中、已批准 → 409(已批准提示走新版本), LEGACY → 400(走迁移)
+ */
+function assertFunctionsEditable(doc) {
+  if (doc.status === 'LEGACY') throw new DocError('STATE_INVALID', '历史需求文档(LEGACY)的功能走迁移, 不从表格确认', { status: doc.status })
+  if (!EDITABLE_STATUSES.includes(doc.status)) {
+    const hint = doc.status === 'APPROVED'
+      ? '已批准的文档只读, 不能重新解析 / 确认入库; 要改需走新版本(版本 +1 后重新评审, 即将上线)'
+      : `当前状态 ${doc.status} 不能重新解析 / 确认入库(仅草稿 / 已驳回可以)`
+    throw new DocError('DOC_NOT_EDITABLE', hint, { status: doc.status })
+  }
+}
+
+/** POST /:id/extract 解析「## 四、功能清单」表格 → 功能草稿(不落库); 仅 DRAFT / REJECTED */
 router.post('/:id/extract', requirePermission('task.create'), wrap('extract', async (req, res) => {
   const doc = await loadDoc(req)
+  assertFunctionsEditable(doc)
   const items = extractFunctions(doc.contentMd)
   res.json({ code: 0, data: { docId: doc.id, version: doc.version, total: items.length, items } })
 }))
@@ -439,7 +465,7 @@ function cleanItem(raw, i) {
  */
 router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('confirm', async (req, res) => {
   const doc = await loadDoc(req)
-  if (doc.status === 'LEGACY') throw new DocError('STATE_INVALID', '历史需求文档(LEGACY)的功能走迁移, 不从表格确认', { status: doc.status })
+  assertFunctionsEditable(doc)
   const raw = req.body?.items
   if (!Array.isArray(raw) || !raw.length) throw new DocError('VALIDATION', 'items 必须是非空数组')
   if (raw.length > MAX_ITEMS) throw new DocError('VALIDATION', `一次最多确认 ${MAX_ITEMS} 条`)

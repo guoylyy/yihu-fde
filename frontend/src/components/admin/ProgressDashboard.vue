@@ -150,6 +150,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
@@ -159,11 +160,11 @@ import { fde } from '@/api/index.js'
 const props = defineProps({ projectId: { type: [String, Number], required: true } })
 
 const STATES = [
-  { key: 'TODO', label: $t('common.inbox'), color: '#909399' },
-  { key: 'QUEUED', label: $t('common.queued'), color: '#b3771e' },
-  { key: 'IN_PROGRESS', label: $t('common.in_progress_2'), color: '#1c1917' },
-  { key: 'DONE', label: $t('common.built'), color: '#2e7d4f' },
-  { key: 'VERIFIED', label: $t('common.accepted'), color: '#85ce61' }
+  { key: 'TODO', label: taskStatusLabel('TODO'), color: '#909399' },
+  { key: 'QUEUED', label: taskStatusLabel('QUEUED'), color: '#b3771e' },
+  { key: 'IN_PROGRESS', label: taskStatusLabel('IN_PROGRESS'), color: '#1c1917' },
+  { key: 'DONE', label: taskStatusLabel('DONE'), color: '#2e7d4f' },
+  { key: 'VERIFIED', label: taskStatusLabel('VERIFIED'), color: '#85ce61' }
 ]
 
 const loading = ref(false)

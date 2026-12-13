@@ -131,6 +131,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { MagicStick } from '@element-plus/icons-vue'
 import { fde } from '@/api/index.js'
@@ -161,9 +162,8 @@ const todayText = (() => {
   return $t('workbench.p2_p0_p1', { p0: now.getMonth() + 1, p1: now.getDate(), p2: week })
 })()
 
-const STATUS_LABELS = { TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), REWORK: $t('tasks.rework') }
 const PRIORITY_LABELS = { LOW: $t('common.low'), MEDIUM: $t('common.medium'), HIGH: $t('common.high'), URGENT: $t('common.urgent') }
-const statusLabel = (s) => STATUS_LABELS[s] || s
+const statusLabel = taskStatusLabel   // 0.7.0 P1-b2 全站功能状态文案走 utils/labels.js
 const priorityLabel = (p) => PRIORITY_LABELS[p] || p
 function dueText(t) {
   const st = dueState(t, today)

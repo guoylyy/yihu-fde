@@ -358,7 +358,7 @@ export const TOOLS = [
   // ============ 任务 ============
   {
     name: 'list_my_tasks',
-    description: '查询分配给我的任务。默认只看我的（mine=true）。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）的任务, TODO 是收件箱、未经 PM 排队不要自动开发; 人工挑任务时才列 TODO。',
+    description: '查询分配给我的任务。默认只看我的（mine=true）。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）的任务, TODO 是待开始(原「收件箱」)、未经 PM 排队不要自动开发; 人工挑任务时才列 TODO。',
     schema: {
       status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK']).optional(),
       priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
@@ -371,7 +371,7 @@ export const TOOLS = [
   },
   {
     name: 'list_project_tasks',
-    description: '查一个项目下的**全部**任务（经理视角, 不只是自己的）。可按负责人/里程碑/状态/优先级过滤。想只看自己的用 list_my_tasks。assigneeId 是工程师档案 id（get_project_detail 的 members[].engineer.id）, 不是 userId。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）, TODO 收件箱任务仅在用户显式指定时处理, 无 QUEUED 任务不要拉 TODO 兜底。',
+    description: '查一个项目下的**全部**任务（经理视角, 不只是自己的）。可按负责人/里程碑/状态/优先级过滤。想只看自己的用 list_my_tasks。assigneeId 是工程师档案 id（get_project_detail 的 members[].engineer.id）, 不是 userId。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）, TODO 待开始任务仅在用户显式指定时处理, 无 QUEUED 任务不要拉 TODO 兜底。',
     schema: {
       projectId: id(),
       status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK']).optional(),
@@ -459,7 +459,7 @@ export const TOOLS = [
   },
   {
     name: 'update_task_status',
-    description: 'v1.9.7 五态流: TODO=收件箱→QUEUED=等候生产→IN_PROGRESS=生产中→DONE=生产完成。验收(VERIFIED)用 verify_task, 那是经理的动作。流转时间自动留痕。v2.0.1(#391): 转 QUEUED 计划起止改为可选。',
+    description: 'v1.9.7 五态流: TODO=待开始→QUEUED=等候生产→IN_PROGRESS=生产中→DONE=生产完成。验收(VERIFIED)用 verify_task, 那是经理的动作。流转时间自动留痕。v2.0.1(#391): 转 QUEUED 计划起止改为可选。',
     schema: { taskId: id(), status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE']), plannedStartAt: date('计划开始(可选)').optional(), plannedEndAt: date('计划结束(可选)').optional() },
     build: ({ taskId, ...body }) => ({ method: 'POST', path: `/api/fde/tasks/${taskId}/status`, body })
   },

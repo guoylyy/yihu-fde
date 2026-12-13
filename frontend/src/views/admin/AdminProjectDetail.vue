@@ -1069,7 +1069,7 @@
         <el-form-item v-if="taskDialog.form.id" :label="$t('common.status')">
           <el-select v-model="taskDialog.form.status" style="width: 100%;">
             <!-- v1.9.7(#353): 五态 -->
-            <el-option v-for="s in ['TODO','QUEUED','IN_PROGRESS','DONE','VERIFIED']" :key="s" :label="taskStatusLabel(s)" :value="s" />
+            <el-option v-for="s in TASK_STATUSES" :key="s" :label="taskStatusLabel(s)" :value="s" />
           </el-select>
         </el-form-item>
         <el-form-item :label="$t('common.due_date')"><el-date-picker v-model="taskDialog.form.dueDate" type="date" value-format="YYYY-MM-DD" style="width: 100%;" /></el-form-item>
@@ -1319,6 +1319,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
+import { taskStatusLabel, TASK_STATUSES } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -1447,7 +1448,6 @@ function milestoneColor(s) { return ({ COMPLETED: 'success', IN_PROGRESS: 'prima
 function milestoneStatusLabel(s) { return ({ PENDING: $t('common.not_started'), IN_PROGRESS: $t('common.in_progress'), COMPLETED: $t('common.done_3'), DELAYED: $t('common.delayed') }[s] || s) }
 
 // v1.9.7(#353): 任务状态五态化
-function taskStatusLabel(s) { return ({ TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), BLOCKED: $t('common.blocked'), CANCELLED: $t('common.cancel') }[s] || s) }
 function priorityType(p) { return ({ LOW: 'info', MEDIUM: 'primary', HIGH: 'warning', URGENT: 'danger' }[p] || 'info') }
 function priorityLabel(p) { return ({ LOW: $t('common.low'), MEDIUM: $t('common.medium'), HIGH: $t('common.high'), URGENT: $t('common.urgent') }[p] || p) }
 
@@ -2272,11 +2272,11 @@ function openTask() {
 // 2026-07-31: 任务看板(自进展 tab 拆出) —— 数据走任务管理同款列表接口(带 assignee/milestone/子项进度, 默认排除归档)
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const boardColumns = [
-  { status: 'TODO', label: $t('common.inbox'), color: '#909399' },
-  { status: 'QUEUED', label: $t('common.queued'), color: '#b3771e' },
-  { status: 'IN_PROGRESS', label: $t('common.in_progress_2'), color: '#1c1917' },
-  { status: 'DONE', label: $t('common.built'), color: '#2e7d4f' },
-  { status: 'VERIFIED', label: $t('common.accepted'), color: '#85ce61' }
+  { status: 'TODO', label: taskStatusLabel('TODO'), color: '#909399' },
+  { status: 'QUEUED', label: taskStatusLabel('QUEUED'), color: '#b3771e' },
+  { status: 'IN_PROGRESS', label: taskStatusLabel('IN_PROGRESS'), color: '#1c1917' },
+  { status: 'DONE', label: taskStatusLabel('DONE'), color: '#2e7d4f' },
+  { status: 'VERIFIED', label: taskStatusLabel('VERIFIED'), color: '#85ce61' }
 ]
 const boardTasks = ref([])
 const boardLoading = ref(false)

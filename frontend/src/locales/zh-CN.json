@@ -41,7 +41,6 @@
     "no_milestones": "暂无里程碑",
     "done": "{p0}/{p1} 完成",
     "p0": "{p0}",
-    "inbox": "收件箱",
     "queued": "等候生产",
     "in_progress_2": "生产中",
     "built": "生产完成",
@@ -464,7 +463,6 @@
     "tip_type_pick_teammate": "提示：输入 {'@'} 弹出同事列表",
     "attachments_2": "📎 附件",
     "log_work": "提交报工",
-    "rework_legacy": "返工(存量)",
     "within_1_min": "1 分钟内",
     "min": "{p0} 分钟",
     "h": "{p0} 小时",
@@ -3046,7 +3044,7 @@
     "mode_upload": "上传文件",
     "mode_write": "在线编写",
     "title_label": "标题",
-    "title_ph": "默认取文件名",
+    "title_ph": "默认取正文第一个「# 标题」，没有则用文件名",
     "title_ph_write": "例如：客户门户 · 一期需求",
     "drop_here": "把文件拖到这里，或",
     "pick_file": "点击选择",
@@ -3128,6 +3126,38 @@
     "no_approvals": "还没有提交或审批记录",
     "approval_line": "{name} · 第 {v} 版 · {action}",
     "exported": "已导出",
-    "load_failed": "加载失败：{msg}"
+    "load_failed": "加载失败：{msg}",
+    "title_ph_auto": "留空：取正文第一个「# 标题」，没有则用「{name}」",
+    "title_ph_write_h1": "留空则取正文第一个「# 标题」",
+    "approved_readonly": "已批准 · 只读。功能清单不再从正文重新解析；要改内容请走新版本。",
+    "new_version_title": "已批准的文档不能直接修改",
+    "new_version_hint": "已批准的需求文档是只读的。要改内容需要走「新版本」：版本 +1 后重新提交评审，批准前旧版本继续生效。新版本流程即将上线，现在如需调整请联系项目负责人。",
+    "got_it": "知道了"
+  },
+  "term": {
+    "feature": "功能",
+    "features": "功能",
+    "Feature": "功能",
+    "Features": "功能",
+    "impl_detail": "实现细节",
+    "impl_details": "实现细节",
+    "Impl_detail": "实现细节",
+    "Impl_details": "实现细节",
+    "reqdoc": "需求文档",
+    "reqdocs": "需求文档",
+    "Reqdoc": "需求文档",
+    "Reqdocs": "需求文档"
+  },
+  "labels": {
+    "task_status": {
+      "TODO": "待开始",
+      "QUEUED": "等候生产",
+      "IN_PROGRESS": "生产中",
+      "DONE": "生产完成",
+      "VERIFIED": "已验收",
+      "REWORK": "返工",
+      "BLOCKED": "阻塞",
+      "CANCELLED": "已取消"
+    }
   }
 }

@@ -306,6 +306,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -316,7 +317,6 @@ import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
-const STATUS_LABELS = { TODO: $t('common.inbox'), QUEUED: $t('common.queued'), IN_PROGRESS: $t('common.in_progress_2'), DONE: $t('common.built'), VERIFIED: $t('common.accepted'), REWORK: $t('tasks.rework') }   // v2.1.8(#512)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
 const PRIORITY_LABELS = { LOW: $t('common.low'), MEDIUM: $t('common.medium'), HIGH: $t('common.high'), URGENT: $t('common.urgent') }
 const PRIORITY_TYPES = { LOW: 'info', MEDIUM: 'primary', HIGH: 'warning', URGENT: 'danger' }
@@ -324,13 +324,13 @@ const PRIORITY_TYPES = { LOW: 'info', MEDIUM: 'primary', HIGH: 'warning', URGENT
 const SOURCE_LABELS = { CUSTOMER: $t('common.customer_request'), REVIEW: $t('common.review'), PATROL: $t('common.patrol'), SELF: $t('common.self_initiated') }
 const SOURCE_TYPES = { CUSTOMER: 'danger', REVIEW: 'warning', PATROL: 'info', SELF: 'success' }
 const COLUMNS_DEF = [
-  { status: 'TODO', label: $t('common.inbox'), color: '#909399' },
-  { status: 'QUEUED', label: $t('common.queued'), color: '#b3771e' },
-  { status: 'IN_PROGRESS', label: $t('common.in_progress_2'), color: '#1c1917' },
-  { status: 'DONE', label: $t('common.built'), color: '#2e7d4f' },
-  { status: 'VERIFIED', label: $t('common.accepted'), color: '#85ce61' }
+  { status: 'TODO', label: taskStatusLabel('TODO'), color: '#909399' },
+  { status: 'QUEUED', label: taskStatusLabel('QUEUED'), color: '#b3771e' },
+  { status: 'IN_PROGRESS', label: taskStatusLabel('IN_PROGRESS'), color: '#1c1917' },
+  { status: 'DONE', label: taskStatusLabel('DONE'), color: '#2e7d4f' },
+  { status: 'VERIFIED', label: taskStatusLabel('VERIFIED'), color: '#85ce61' }
 ]
-function statusLabel(s) { return STATUS_LABELS[s] || s }
+const statusLabel = taskStatusLabel   // 0.7.0 P1-b2 全站功能状态文案走 utils/labels.js
 function statusType(s) { return STATUS_TYPES[s] || 'info' }
 function priorityLabel(p) { return PRIORITY_LABELS[p] || p }
 function priorityType(p) { return PRIORITY_TYPES[p] || 'info' }

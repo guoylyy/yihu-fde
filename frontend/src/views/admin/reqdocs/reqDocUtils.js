@@ -32,9 +32,34 @@ export function validateFile(file) {
   return null
 }
 
-/** 默认标题取文件名(去扩展名) */
+/** 文件名去扩展名(取不到正文一级标题时的兜底) */
 export function titleFromFilename(name) {
   return String(name || '').replace(/\.[^.]+$/, '').trim()
+}
+
+/**
+ * 0.7.0 P1-b2 正文第一个一级标题「# 标题」; 跳过 ``` / ~~~ 代码块里的 #; 去掉收尾的 #。取不到返回 ''。
+ * 与后端 firstHeading 同口径(后端在不带 title 时用它, 再兜底文件名)
+ */
+export function titleFromMarkdown(md) {
+  let fence = null
+  for (const raw of String(md || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)
+    if (f) {
+      if (!fence) fence = f[1][0]
+      else if (f[1][0] === fence) fence = null
+      continue
+    }
+    if (fence) continue
+    const m = /^\s{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(raw)
+    if (m && m[1].trim()) return m[1].trim().slice(0, 200)
+  }
+  return ''
+}
+
+/** 新建时的默认标题: 正文一级标题优先, 取不到才用文件名 */
+export function defaultDocTitle({ contentMd = '', filename = '' } = {}) {
+  return titleFromMarkdown(contentMd) || titleFromFilename(filename)
 }
 
 /** 新建表单就地校验: 返回 { field: i18nKey } , 空对象 = 通过 */
@@ -46,7 +71,8 @@ export function validateCreateForm({ mode, projectId, title, file, contentMd }) 
     if (f) errs.file = `reqdoc.err_file_${f}`
     if (!String(title || '').trim() && !file) errs.title = 'reqdoc.err_title'
   } else {
-    if (!String(title || '').trim()) errs.title = 'reqdoc.err_title'
+    // 在线写: 标题空时取正文一级标题(后端同口径), 两样都没有才报错
+    if (!String(title || '').trim() && !titleFromMarkdown(contentMd)) errs.title = 'reqdoc.err_title'
     if (!String(contentMd || '').trim()) errs.contentMd = 'reqdoc.err_content'
   }
   return errs
@@ -61,7 +87,8 @@ const same = (a, b) => a != null && b != null && String(a) === String(b)
  *   提交   = DRAFT/REJECTED 且创建人
  *   批准/驳回 = PENDING_REVIEW 且(项目负责人或 ADMIN)且有 milestone.manage 且不是提交人
  *   撤回   = PENDING_REVIEW 且提交人
- *   拆解/确认入库 = 有 task.create 且不是 LEGACY
+ *   拆解/确认入库(重新解析 / 确认入库) = 有 task.create 且 DRAFT/REJECTED(0.7.0 P1-b2: 批准后只读, 评审中也不动功能清单)
+ *   editLocked = APPROVED 且本来有编辑资格: 仍给「编辑」按钮, 点了提示走新版本(新版本流程未上线)
  * @param {object} doc  详情(status/createdBy/submittedBy/originalUrl)
  * @param {object} ctx  { userId, role, managerId, can }
  */
@@ -82,7 +109,8 @@ export function docActions(doc, { userId, role, managerId, can = () => false } =
     revoke: pending && isSubmitter,
     download: !!doc.originalUrl,
     export: true,
-    extract: doc.status !== 'LEGACY' && can('task.create'),
+    extract: editable && can('task.create'),
+    editLocked: doc.status === 'APPROVED' && (isCreator || isAdmin) && can('task.edit'),
     // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白
     waitingReview: pending && isSubmitter
   }

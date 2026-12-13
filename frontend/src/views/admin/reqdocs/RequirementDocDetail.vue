@@ -30,9 +30,11 @@
           </div>
           <div v-if="acts.waitingReview" class="rdd-wait">{{ $t('reqdoc.waiting_review') }}</div>
           <div v-if="doc.status === 'REJECTED' && lastDecision?.comment" class="rdd-reject-note">「{{ lastDecision.comment }}」</div>
+          <div v-if="doc.status === 'APPROVED'" class="rdd-readonly" data-test="rdd-readonly">{{ $t('reqdoc.approved_readonly') }}</div>
         </div>
         <div class="rdd-actions" data-test="rdd-actions">
           <el-button v-if="acts.edit" :icon="Edit" data-test="rdd-edit" @click="editOpen = true">{{ $t('reqdoc.btn_edit') }}</el-button>
+          <el-button v-else-if="acts.editLocked" :icon="Edit" data-test="rdd-edit-locked" @click="explainNewVersion">{{ $t('reqdoc.btn_edit') }}</el-button>
           <el-button v-if="acts.submit" type="primary" data-test="rdd-submit" :loading="busy === 'submit'" @click="doSubmit">{{ $t('reqdoc.btn_submit') }}</el-button>
           <el-button v-if="acts.approve" type="success" data-test="rdd-approve" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve') }}</el-button>
           <el-button v-if="acts.reject" type="danger" plain data-test="rdd-reject" :loading="busy === 'reject'" @click="doReject">{{ $t('reqdoc.btn_reject') }}</el-button>
@@ -173,6 +175,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Edit, Download, Share, Delete } from '@element-plus/icons-vue'
 import { $t } from '@/i18n'
+import { taskStatusLabel } from '@/utils/labels.js'
 import { fde } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
@@ -213,8 +216,6 @@ const fnRows = computed(() => (drafts.value
   ? drafts.value.map((d, i) => ({ ...d, _key: `d${i}-${d.line}` }))
   : (doc.value?.functions || []).map(f => ({ ...f, _key: `f${f.id}` }))))
 
-const TASK_STATUS_KEYS = { TODO: 'common.inbox', QUEUED: 'common.queued', IN_PROGRESS: 'common.in_progress_2', DONE: 'common.built', VERIFIED: 'common.accepted', REWORK: 'tasks.rework' }
-const taskStatusLabel = s => (TASK_STATUS_KEYS[s] ? $t(TASK_STATUS_KEYS[s]) : s)
 const PRIORITY_KEYS = { URGENT: 'common.urgent', HIGH: 'common.high', MEDIUM: 'common.medium', LOW: 'common.low' }
 const priorityLabel = p => (PRIORITY_KEYS[p] ? $t(PRIORITY_KEYS[p]) : p || '—')
 
@@ -397,6 +398,10 @@ async function doExport() {
   }
 }
 async function onSaved() { await reload() }
+// 0.7.0 P1-b2 已批准只读: 改内容要走新版本(版本 +1 重新评审), 本轮只提示
+function explainNewVersion() {
+  ElMessageBox.alert($t('reqdoc.new_version_hint'), $t('reqdoc.new_version_title'), { type: 'info', confirmButtonText: $t('reqdoc.got_it') }).catch(() => {})
+}
 
 watch(() => route.params.id, (id, old) => { if (id && id !== old) { drafts.value = null; load() } })
 onMounted(load)
@@ -418,6 +423,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .rdd-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rdd-people { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 6px; font-size: 12px; color: #8a847a; }
 .rdd-wait { margin-top: 8px; font-size: 12px; color: #b3771e; }
+.rdd-readonly { margin-top: 8px; font-size: 12px; color: #2e7d4f; }
 .rdd-reject-note { margin-top: 8px; font-size: 13px; color: #c0392b; overflow-wrap: anywhere; }
 .rdd-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 50%; }
 .rdd-actions .el-button + .el-button { margin-left: 0; }

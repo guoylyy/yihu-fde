@@ -13,7 +13,7 @@ const OPEN = ['TODO', 'QUEUED', 'IN_PROGRESS']
 const DAY = 86400_000
 const limitOf = (q, d = 8) => Math.min(Math.max(Number(q.limit) || d, 1), 20)
 const ymd = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null)
-const STATUS_TEXT = { TODO: '收件箱', QUEUED: '等候生产', IN_PROGRESS: '生产中', DONE: '生产完成', VERIFIED: '已验收' }
+const STATUS_TEXT = { TODO: '待开始', QUEUED: '等候生产', IN_PROGRESS: '生产中', DONE: '生产完成', VERIFIED: '已验收' }
 
 async function myEngineerId(req) {
   if (req.user.engineerId) return BigInt(req.user.engineerId)

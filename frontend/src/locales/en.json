@@ -41,7 +41,6 @@
     "no_milestones": "No milestones",
     "done": "{p0}/{p1} done",
     "p0": "{p0}",
-    "inbox": "Inbox",
     "queued": "Queued",
     "in_progress_2": "In progress",
     "built": "Built",
@@ -464,7 +463,6 @@
     "tip_type_pick_teammate": "Tip: type {'@'} to pick a teammate",
     "attachments_2": "📎 Attachments",
     "log_work": "Log work",
-    "rework_legacy": "Rework (legacy)",
     "within_1_min": "Within 1 min",
     "min": "{p0} min",
     "h": "{p0}h",
@@ -3046,7 +3044,7 @@
     "mode_upload": "Upload a file",
     "mode_write": "Write online",
     "title_label": "Title",
-    "title_ph": "Defaults to the file name",
+    "title_ph": "Defaults to the first \"# heading\" in the doc, else the file name",
     "title_ph_write": "e.g. Customer portal · phase 1",
     "drop_here": "Drop a file here, or",
     "pick_file": "browse",
@@ -3128,6 +3126,38 @@
     "no_approvals": "No submissions or reviews yet",
     "approval_line": "{name} · v{v} · {action}",
     "exported": "Exported",
-    "load_failed": "Failed to load: {msg}"
+    "load_failed": "Failed to load: {msg}",
+    "title_ph_auto": "Leave empty: first \"# heading\" in the doc, else \"{name}\"",
+    "title_ph_write_h1": "Leave empty to use the first \"# heading\"",
+    "approved_readonly": "Approved · read-only. The feature list is no longer re-parsed from the text; changes go through a new version.",
+    "new_version_title": "Approved docs can't be edited directly",
+    "new_version_hint": "An approved requirement doc is read-only. To change it, start a new version: the version goes up by 1 and is reviewed again, and the old version stays in effect until then. The new-version flow is coming soon; for now, contact the project owner.",
+    "got_it": "Got it"
+  },
+  "term": {
+    "feature": "feature",
+    "features": "features",
+    "Feature": "Feature",
+    "Features": "Features",
+    "impl_detail": "implementation detail",
+    "impl_details": "implementation details",
+    "Impl_detail": "Implementation detail",
+    "Impl_details": "Implementation details",
+    "reqdoc": "requirement doc",
+    "reqdocs": "requirement docs",
+    "Reqdoc": "Requirement doc",
+    "Reqdocs": "Requirement docs"
+  },
+  "labels": {
+    "task_status": {
+      "TODO": "To do",
+      "QUEUED": "Queued",
+      "IN_PROGRESS": "In progress",
+      "DONE": "Built",
+      "VERIFIED": "Accepted",
+      "REWORK": "Rework",
+      "BLOCKED": "Blocked",
+      "CANCELLED": "Cancelled"
+    }
   }
 }
