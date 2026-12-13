@@ -553,7 +553,14 @@ export const fde = {
     addAttachment: (id, data) => request(`/api/fde/tasks/${id}/attachments`, { method: 'POST', body: JSON.stringify(data) }),
     removeAttachment: (attId) => request(`/api/fde/tasks/attachments/${attId}`, { method: 'DELETE' }),
     // v2.12.0(#1261) 运行事件流（派工+巡检）
-    runTimeline: (id) => request(`/api/fde/tasks/${id}/run-timeline`)
+    runTimeline: (id) => request(`/api/fde/tasks/${id}/run-timeline`),
+    // 0.7.9 快速指派候选人: 项目成员 + 本部门工程师(projectIds 可多个, 批量跨项目时取并集)
+    assignable: (projectIds = [], q = '') => {
+      const qs = new URLSearchParams({ projectId: [].concat(projectIds).filter(Boolean).join(','), ...(q ? { q } : {}) }).toString()
+      return request('/api/fde/tasks/assignable?' + qs)
+    },
+    // 0.7.9 批量: set = {assigneeUserId | assigneeId(null 取消), dueDate, status, priority}; 一次事务
+    bulk: (ids, set) => request('/api/fde/tasks/bulk', { method: 'PATCH', body: JSON.stringify({ ids: ids.map(String), set }) })
   },
   notifications: {
     list: (params = {}) => {
@@ -728,6 +735,8 @@ export const fde = {
     confirmFunctions: (id, items) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items }) }),
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
     // 0.7.0 P2-a 功能清单排序(ids = 本文档全部功能按新顺序, 不多不少) / 粗排计划({planBucket} 或 {dueDate} 二选一, 都 null = 清空)
+    // 0.7.9 历史功能回填(ADMIN, 只填空): {matched, filled, skipped, changes, unmatchedItems, unmatchedTasks}
+    backfillFunctions: (id) => request(`/api/fde/requirement-docs/${id}/backfill-functions`, { method: 'POST', body: '{}' }),
     reorderFunctions: (id, ids) => request(`/api/fde/requirement-docs/${id}/functions/reorder`, { method: 'PATCH', body: JSON.stringify({ ids: ids.map(String) }) }),
     setFunctionPlan: (id, taskId, body) => request(`/api/fde/requirement-docs/${id}/functions/${taskId}/plan`, { method: 'PATCH', body: JSON.stringify(body) }),
     comments: (id) => request(`/api/fde/requirement-docs/${id}/comments`),

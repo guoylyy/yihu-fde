@@ -27,11 +27,11 @@
             </div>
             <div class="rmg-card-title">{{ n.title }}</div>
             <div class="rmg-card-foot">
-              <span v-if="n.assignee" class="rmg-who">{{ n.assignee.name }}</span>
-              <span v-else class="muted">{{ $t('common.unassigned') }}</span>
+              <!-- 0.7.9 点头像选人 / 点日期改时间, 不打开弹窗 -->
+              <span class="rmg-who"><QuickAssignee :task="n" :project-id="quick?.projectId.value" @changed="quick?.changed()" /></span>
               <span v-if="n.blocked" class="bad">{{ $t('taskNode.blocked', { p0: n.blockedBy.length }) }}</span>
               <span v-else-if="n.ready" class="ok">{{ $t('common.ready') }}</span>
-              <span v-if="n.dueDate" class="rmg-due">{{ String(n.dueDate).slice(5, 10) }}</span>
+              <QuickDate :task="n" short class="rmg-due" @changed="quick?.changed()" />
             </div>
           </div>
         </div>
@@ -43,9 +43,12 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
 import { STATUS_LABELS, STATUS_TYPES, nodeTone } from './roadmapUtils.js'
 import { docBadge } from '@/utils/taskDocSource.js'
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
+const quick = inject('rmQuick', null)
 import '@/assets/doc-filter-popper.css'
 
 const props = defineProps({
@@ -95,7 +98,7 @@ function groupName(g) {
 .rmg-tag { height: 18px; line-height: 16px; padding: 0 5px; font-size: 10px; margin-left: auto; }
 .rmg-card-title { font-weight: 600; font-size: 13px; line-height: 1.35; color: #1c1917; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .rmg-card-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: #78716c; font-size: 11px; }
-.rmg-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rmg-who { overflow: hidden; min-width: 0; display: inline-flex; }
 .rmg-due { margin-left: auto; }
 .rmg-empty { display: flex; align-items: center; justify-content: center; min-height: 220px; color: #a8a29e; font-size: 13px; text-align: center; padding: 0 20px; }
 .muted { color: #c0c4cc; } .ok { color: #2e7d4f; font-weight: 600; } .bad { color: #b91c1c; font-weight: 600; }

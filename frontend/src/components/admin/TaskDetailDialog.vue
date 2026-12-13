@@ -53,10 +53,11 @@
           </div>
           <el-row :gutter="16">
             <el-col :span="8"><div class="info-label">{{ $t('common.project') }}</div><div class="info-value"><code>{{ task.project?.code }}</code> {{ task.project?.name }}</div></el-col>
-            <el-col :span="8"><div class="info-label">{{ $t('common.assignee') }}</div><div class="info-value">{{ task.assignee?.name || '—' }}</div></el-col>
+            <!-- 0.7.9 负责人 / 完成时间 / 优先级 直接点了改, 不用进编辑页 -->
+            <el-col :span="8"><div class="info-label">{{ $t('common.assignee') }}</div><div class="info-value" data-test="detail-assignee"><QuickAssignee :task="task" @changed="onQuickChanged" /></div></el-col>
             <el-col :span="8"><div class="info-label">{{ $t('common.status') }}</div><div class="info-value"><el-tag :type="statusType(task.status)" effect="light">{{ statusLabel(task.status) }}</el-tag></div></el-col>
-            <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.priority') }}</div><div class="info-value"><el-tag :type="priorityType(task.priority)" effect="dark">{{ priorityLabel(task.priority) }}</el-tag></div></el-col>
-            <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.due') }}</div><div class="info-value" :class="{ overdue: isOverdue }">{{ formatDate(task.dueDate) || '—' }}</div></el-col>
+            <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.priority') }}</div><div class="info-value" data-test="detail-priority"><QuickPriority :task="task" @changed="onQuickChanged" /></div></el-col>
+            <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('quick.col_due') }}</div><div class="info-value" data-test="detail-due"><QuickDate :task="task" placement="bottom-start" @changed="onQuickChanged" /></div></el-col>
             <el-col :span="8" style="margin-top: 12px;"><div class="info-label">{{ $t('common.created') }}</div><div class="info-value">{{ formatDateTime(task.createdAt) }}</div></el-col>
             <!-- 0.7.6 里程碑从界面退场: 来源一律看顶部「来源文档」行 -->
             <!-- v2.1.13(#563) 任务来源标注 -->
@@ -221,6 +222,9 @@ import { fde } from '@/api/index.js'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 资产下线: 不再推「可能用得上的资产」
 import { can } from '@/api/permissions.js'
 import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12.0(#1255)
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9 弹窗里直接改负责人 / 完成时间 / 优先级
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
+import QuickPriority from '@/components/admin/quick/QuickPriority.vue'
 import { docLinkOf, excerptText, voidedSource } from '@/utils/taskDocSource.js'   // 0.7.4
 
 const props = defineProps({
@@ -228,6 +232,8 @@ const props = defineProps({
   taskId: { type: [String, Number], default: null }
 })
 const emit = defineEmits(['update:modelValue', 'changed', 'edit'])
+// 0.7.9 弹窗里快速改了字段: 本地已更新, 通知宿主列表后台刷新
+function onQuickChanged() { emit('changed') }
 // 0.7.6 父组件挂了 @edit 才显示「编辑」按钮(文档详情 / 工作台没有编辑表单, 之前点了没反应)
 const hasEditForm = !!getCurrentInstance()?.vnode?.props?.onEdit
 const isMobile = useIsMobile()

@@ -25,9 +25,11 @@
       <div class="rm-side-name">{{ t.title }}</div>
       <div v-if="t.external" class="rm-note">{{ $t('roadmapSidebar.prerequisite_from_another_doc_read_only', { p0: docNameOf(t) }) }}</div>
       <div v-if="t.docItemNo || docNameOf(t)" class="rm-kv" data-test="rm-side-doc"><span>{{ $t('tasks.source_doc') }}</span><b class="rm-side-doc">{{ t.docItemNo ? `${t.docItemNo} · ` : '' }}{{ docNameOf(t) }}</b></div>
-      <div class="rm-kv"><span>{{ $t('common.owner') }}</span><b>{{ $t('common.p0', { p0: t.assignee?.name || $t('common.unassigned') }) }}</b></div>
+      <!-- 0.7.9 负责人 / 完成时间点了直接改(跨文档前置只读) -->
+      <div class="rm-kv" data-test="rm-side-owner"><span>{{ $t('common.owner') }}</span><QuickAssignee v-if="quick && !t.external" :task="t" :project-id="quick.projectId.value" @changed="quick.changed" /><b v-else>{{ $t('common.p0', { p0: t.assignee?.name || $t('common.unassigned') }) }}</b></div>
       <div class="rm-kv"><span>{{ $t('common.priority') }}</span><el-tag size="small" :type="PRIORITY_TYPES[t.priority]" effect="dark">{{ PRIORITY_LABELS[t.priority] || t.priority }}</el-tag></div>
-      <div class="rm-kv" v-if="t.dueDate"><span>{{ $t('common.due') }}</span><b>{{ String(t.dueDate).slice(0, 10) }}</b></div>
+      <div v-if="quick && !t.external" class="rm-kv" data-test="rm-side-due"><span>{{ $t('quick.col_due') }}</span><QuickDate :task="t" @changed="quick.changed" /></div>
+      <div class="rm-kv" v-else-if="t.dueDate"><span>{{ $t('common.due') }}</span><b>{{ String(t.dueDate).slice(0, 10) }}</b></div>
       <div class="rm-kv" v-if="t.subtaskStats?.total"><span>{{ $t('common.subtasks') }}</span><b>{{ t.subtaskStats.done }}/{{ t.subtaskStats.total }}</b></div>
       <!-- v2.9.0(#1163) 机器人运行: 状态/进度/事件流/结果 -->
       <div v-if="run" class="rm-run-box" :class="`run-${run.status.toLowerCase()}`">
@@ -118,10 +120,13 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, inject } from 'vue'
 import { STATUS_LABELS, STATUS_TYPES, PRIORITY_LABELS, PRIORITY_TYPES, DEP_TYPE_LABELS, RUN_STATUS_LABELS, RUN_STATUS_TYPES, isDone } from './roadmapUtils.js'
 import { fde } from '@/api/index.js'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'   // 0.7.0 P2-b 派工下线: 不再「重新派工」
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
+const quick = inject('rmQuick', null)
 
 const props = defineProps({
   selection: { type: Object, default: null },   // { kind: 'task'|'edge', data }

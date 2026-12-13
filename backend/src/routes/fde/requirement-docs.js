@@ -20,7 +20,8 @@ import {
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
   PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody,
   selfApproveBasis, selfApproveSummary,
-  listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch
+  listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch,
+  matchFunctions, planBackfill, parseWarnings
 } from '../../services/requirementDocs.js'
 import { logStatusChange } from '../../services/deliveryLog.js'
 
@@ -866,7 +867,49 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
     details: { version: doc.version, created: result.created.map(String), updated: result.updated.map(String) }
   })
   const functions = await listFunctions(doc.id)
-  res.json({ code: 0, data: { created: result.created.length, updated: result.updated.length, createdIds: result.created, updatedIds: result.updated, functions } })
+  // 0.7.9 不阻断的提示: 一条验收都没有 → 建议补验收列
+  const warnings = parseWarnings(items.map(it => ({ acceptanceCriteria: it.acceptanceCriteria })))
+  res.json({ code: 0, data: { created: result.created.length, updated: result.updated.length, createdIds: result.created, updatedIds: result.updated, functions, warnings } })
+}))
+
+/**
+ * 0.7.9 POST /:id/backfill-functions 历史功能回填(仅 ADMIN, 幂等):
+ * 用当前正文重新解析 → 按编号优先、其次标题完全相同配对已有功能 → 只填空字段(说明 / 验收 / 编号 / 排序 / 优先级, 规则见 planBackfill),
+ * 手工改过的(非空)一律不动; 已作废 409 DOC_VOIDED; 正文解析不出功能 422 NO_FUNCTION_TABLE。
+ * 返回 {matched, filled, skipped, unmatchedItems, unmatchedTasks, changes:[{taskId, itemNo, title, fields}], warnings}
+ *   matched = 配上的功能数; filled = 其中至少补了一个字段的; skipped = 配上但没东西可补的(再跑一次全是 skipped)
+ */
+router.post('/:id/backfill-functions', requirePermission('project.view'), wrap('backfill', async (req, res) => {
+  if (!isAdmin(req)) throw new DocError('FORBIDDEN', '只有管理员(ADMIN)可以回填历史功能')
+  const doc = await loadDoc(req)
+  assertNotVoided(doc, '回填功能')
+  const parsed = parseFunctions(doc.contentMd)
+  const result = await prisma.$transaction(async tx => {
+    const tasks = await tx.task.findMany({
+      where: { requirementDocId: doc.id, deletedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      select: { id: true, title: true, description: true, acceptanceCriteria: true, docItemNo: true, sortOrder: true, priority: true }
+    })
+    const { pairs, unmatchedItems, unmatchedTasks } = matchFunctions(parsed.items, tasks)
+    const plan = planBackfill(pairs, tasks)
+    const changes = []
+    for (const p of plan) {
+      if (!p.fields.length) continue
+      await tx.task.update({ where: { id: p.taskId }, data: p.patch })
+      const t = tasks.find(x => x.id === p.taskId)
+      changes.push({ taskId: String(p.taskId), itemNo: p.patch.docItemNo ?? t.docItemNo ?? null, title: t.title, fields: p.fields })
+    }
+    return {
+      matched: pairs.length, filled: changes.length, skipped: pairs.length - changes.length,
+      unmatchedItems: unmatchedItems.map(i => ({ itemNo: i.itemNo, name: i.name })),
+      unmatchedTasks: unmatchedTasks.map(t => ({ id: String(t.id), title: t.title })),
+      changes
+    }
+  })
+  await logInternalAction(req, 'REQDOC_FUNCTIONS_BACKFILL', {
+    resourceType: 'requirement_doc', resourceId: doc.id,
+    details: { version: doc.version, matched: result.matched, filled: result.filled, skipped: result.skipped, changes: result.changes }
+  })
+  res.json({ code: 0, data: { docId: doc.id, ...result, warnings: parsed.warnings } })
 }))
 
 /** GET /:id/functions 本文档功能清单(含状态、完成率) */

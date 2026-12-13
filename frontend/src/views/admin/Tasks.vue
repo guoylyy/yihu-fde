@@ -13,9 +13,9 @@
         <el-button v-if="can('task.delete') && verifiedCount > 0 && !viewArchived" type="warning" plain @click="archiveVerified">
           {{ $t('common.archive_accepted', { p0: verifiedCount }) }}
         </el-button>
-        <!-- v2.12.1(#1275) 批量验收: 勾选生产完成的任务一键 VERIFIED -->
-        <el-button v-if="can('task.changeStatus') && !viewArchived" type="success" plain :disabled="!selectedRows.length" @click="batchVerifySelected">
-          {{ $t('tasks.accept_selected', { p0: selectedRows.length }) }}
+        <!-- v2.12.1(#1275) 批量验收: 勾选生产完成的任务一键 VERIFIED(0.7.9 数的是勾选里生产完成的) -->
+        <el-button v-if="can('task.changeStatus') && !viewArchived" type="success" plain :disabled="!doneSelected.length" @click="batchVerifySelected">
+          {{ $t('tasks.accept_selected', { p0: doneSelected.length }) }}
         </el-button>
         <el-button v-if="can('task.create')" type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>{{ $t('common.new_task') }}
@@ -170,15 +170,12 @@
             <span v-else-if="!boardCompact" class="task-doc muted" :title="$t('tasks.manual_created_hint')" data-test="card-manual">{{ $t('tasks.manual_created') }}</span>
             <!-- v2.0.1(#396): 精简模式只留编号+标题 -->
             <div v-if="!boardCompact && t.description" class="task-desc">{{ t.description }}</div>
-            <div v-if="!boardCompact" class="task-foot">
+            <!-- 0.7.9 卡片右下角: 点头像选人、点日期改完成时间(精简模式也在), 不打开卡片 -->
+            <div class="task-foot" :class="{ compact: boardCompact }" data-test="card-quick">
               <div class="task-assignee">
-                <el-avatar v-if="t.assignee" :size="20" style="background: #d2521e;">{{ t.assignee.name?.slice(0,1) }}</el-avatar>
-                <span v-if="t.assignee" class="aname">{{ t.assignee.name }}</span>
-                <span v-else class="aname muted">{{ $t('common.unassigned') }}</span>
+                <QuickAssignee :task="t" :variant="boardCompact ? 'avatar' : 'full'" />
               </div>
-              <span v-if="t.dueDate" class="task-due" :class="dueClass(t.dueDate)">
-                {{ formatDate(t.dueDate) }}
-              </span>
+              <QuickDate :task="t" short />
             </div>
             <!-- v1.9.7(#353): 等候生产卡片显示计划起止 -->
             <div v-if="!boardCompact && t.status === 'QUEUED' && (t.plannedStartAt || t.plannedEndAt)" class="task-planned">📅 {{ plannedRange(t) }}</div>
@@ -213,16 +210,20 @@
           </el-radio-group>
         </div>
       </template>
-      <el-table v-if="viewMode === 'list'" :data="list" stripe @row-click="openDetail" @selection-change="rows => selectedRows = rows" style="cursor: pointer;">
-        <!-- v2.12.1(#1275) 批量验收勾选(仅可验收者见) -->
-        <el-table-column v-if="can('task.changeStatus')" type="selection" width="40" :selectable="row => row.status === 'DONE'" />
+      <!-- 0.7.9 多选 → 批量指派 / 完成时间 / 状态 / 优先级(影响 N 条二次确认, 一次事务) -->
+      <BulkBar v-if="viewMode === 'list'" :rows="selectedRows" @done="onBulkDone" @clear="clearSelection" />
+      <el-table v-if="viewMode === 'list'" ref="listTableRef" :data="list" stripe row-key="id" @row-click="openDetail" @selection-change="rows => selectedRows = rows" style="cursor: pointer;" data-test="task-list-table">
+        <!-- v2.12.1(#1275) 批量验收勾选 → 0.7.9 任何行都可勾(批量指派 / 排期), 批量验收仍只对生产完成的生效 -->
+        <el-table-column v-if="can('task.edit') || can('task.changeStatus')" type="selection" width="40" reserve-selection />
         <!-- v1.9.13(#366): 列表也带编号 -->
         <el-table-column :label="$t('common.code')" width="80">
           <template #default="{ row }"><span class="task-no">#{{ row.id }}</span></template>
         </el-table-column>
         <el-table-column :label="$t('common.task')" min-width="240">
           <template #default="{ row }">
-            <div class="table-title-cell">{{ row.title }}</div>
+            <!-- 0.7.9 文档编号(F1…) + 标题; 下面一行灰字 = 说明首句 -->
+            <div class="table-title-cell"><span v-if="row.docItemNo" class="fn-no" data-test="row-item-no">{{ row.docItemNo }}</span>{{ titleWithoutNo(row.title, row.docItemNo) }}</div>
+            <div v-if="row.description" class="fn-desc" data-test="row-desc">{{ firstSentence(row.description) }}</div>
             <ActiveWorkBadge :active-work="row.activeWork" :task-id="row.id" :task-title="row.title" />
           </template>
         </el-table-column>
@@ -242,18 +243,15 @@
         <el-table-column :label="$t('common.project')" width="220">
           <template #default="{ row }">{{ row.project?.code }} · {{ row.project?.name }}</template>
         </el-table-column>
-        <el-table-column :label="$t('common.assignee')" width="120">
-          <template #default="{ row }">{{ row.assignee?.name || '—' }}</template>
+        <!-- 0.7.9 负责人 / 状态 / 优先级 / 完成时间: 点单元格直接改, 即时保存, 失败回滚 -->
+        <el-table-column :label="$t('common.assignee')" width="130" class-name="col-quick">
+          <template #default="{ row }"><QuickAssignee :task="row" /></template>
         </el-table-column>
-        <el-table-column :label="$t('common.status')" width="100">
-          <template #default="{ row }">
-            <el-tag :type="statusType(row.status)" size="small" effect="light">{{ statusLabel(row.status) }}</el-tag>
-          </template>
+        <el-table-column :label="$t('common.status')" width="112" class-name="col-quick">
+          <template #default="{ row }"><QuickStatus :task="row" /></template>
         </el-table-column>
-        <el-table-column :label="$t('common.priority')" width="80">
-          <template #default="{ row }">
-            <el-tag :type="priorityType(row.priority)" size="small" effect="dark">{{ priorityLabel(row.priority) }}</el-tag>
-          </template>
+        <el-table-column :label="$t('common.priority')" width="84" class-name="col-quick">
+          <template #default="{ row }"><QuickPriority :task="row" /></template>
         </el-table-column>
         <!-- v2.1.13(#563) 来源列 -->
         <el-table-column :label="$t('common.source')" width="90">
@@ -262,10 +260,8 @@
             <span v-else style="color:#bbb;">—</span>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('common.due')" width="100">
-          <template #default="{ row }">
-            <span :class="dueClass(row.dueDate)">{{ formatDate(row.dueDate) }}</span>
-          </template>
+        <el-table-column :label="$t('quick.col_due')" width="124" class-name="col-quick">
+          <template #default="{ row }"><QuickDate :task="row" /></template>
         </el-table-column>
         <!-- 0.5.0: 实际工时(任务上人填); 没填但有旧工时记录的, 灰字显示已审批工时之和 -->
         <el-table-column v-if="showHours" :label="$t('tasks.actual_hours')" width="96" align="right">
@@ -365,6 +361,13 @@ import { parseDocQuery, docQueryValue, docLabel, docFilterOptions, docLinkOf, ac
 import '@/assets/doc-filter-popper.css'   // 0.7.5 需求文档下拉样式(与规划页共用)
 import DocFilterSelect from '@/components/admin/DocFilterSelect.vue'   // 0.7.6 与项目看板共用
 import { useDocFilters } from '@/composables/useDocFilters.js'      // 0.7.6 唯一数据源
+// 0.7.9 快速管理: 行内 / 卡片改负责人、完成时间、状态、优先级; 多选批量
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
+import QuickStatus from '@/components/admin/quick/QuickStatus.vue'
+import QuickPriority from '@/components/admin/quick/QuickPriority.vue'
+import BulkBar from '@/components/admin/quick/BulkBar.vue'
+import { firstSentence, titleWithoutNo } from '@/utils/quickEdit.js'
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
@@ -393,8 +396,18 @@ const total = ref(0)
 const loading = ref(false)
 // H5(#1250): 手机上筛选区默认折叠
 const filterCollapsed = ref(true)
-// v2.12.1(#1275) 批量验收勾选
+// v2.12.1(#1275) 批量验收勾选; 0.7.9 勾选也用于批量指派 / 排期
 const selectedRows = ref([])
+const doneSelected = computed(() => selectedRows.value.filter(r => r.status === 'DONE'))
+const listTableRef = ref(null)
+function clearSelection() {
+  listTableRef.value?.clearSelection?.()
+  selectedRows.value = []
+}
+function onBulkDone() {
+  clearSelection()
+  loadList(true)
+}
 const myCount = computed(() => list.value.filter(t => t.assigneeId && String(t.assigneeId) === String(currentUserId.value)).length)
 const currentUserId = ref(null)
 const groups = computed(() => {
@@ -489,7 +502,7 @@ async function archiveVerified() {
 
 // v2.12.1(#1275) 批量验收勾选任务
 async function batchVerifySelected() {
-  const rows = selectedRows.value.filter(r => r.status === 'DONE')
+  const rows = doneSelected.value
   if (!rows.length) { ElMessage.warning($t('tasks.select_tasks_with_status_built_first')); return }
   try {
     await ElMessageBox.confirm($t('tasks.accept_selected_built_tasks', { p0: rows.length }), $t('tasks.accept_selected_2'), { type: 'warning' })
@@ -498,7 +511,7 @@ async function batchVerifySelected() {
     const r = await fde.tasks.batchVerify(rows.map(x => x.id))
     if (r.verified) ElMessage.success($t('tasks.accepted_tasks', { p0: r.verified }))
     if (r.failed?.length) ElMessage.warning($t('tasks.not_allowed', { p0: r.failed.length, p1: r.failed.map(f => `#${f.id} ${f.reason}`).join($t('common.list_sep_semi')).slice(0, 150) }))
-    selectedRows.value = []
+    clearSelection()
     loadList()
   } catch (e) { ElMessage.error(e.message) }
 }
@@ -901,8 +914,14 @@ onUnmounted(() => {
 .task-title-row .task-title { margin-bottom: 0; min-width: 0; }
 .task-title-row { margin-top: 0; }
 .task-desc { font-size: 12px; color: #868580; line-height: 1.5; max-height: 36px; overflow: hidden; margin-bottom: 8px; }
-.task-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-.task-assignee { display: flex; align-items: center; gap: 6px; }
+.task-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; min-height: 24px; }
+/* 0.7.9 精简卡片: 头像 + 日期靠右下角一行 */
+.task-foot.compact { justify-content: flex-end; margin-top: 4px; }
+.task-assignee { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 0.7.9 列表: 文档编号徽标 + 说明首句 */
+.fn-no { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 4px; padding: 0 5px; margin-right: 6px; line-height: 18px; vertical-align: 1px; }
+.fn-desc { font-size: 12px; color: #868580; line-height: 1.5; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
+:deep(.col-quick .cell) { overflow: visible; }
 .aname { font-size: 12px; }
 .aname.muted { color: #c0c4cc; }
 .task-due { font-size: 11px; color: #606266; }

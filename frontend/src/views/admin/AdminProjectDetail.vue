@@ -368,13 +368,12 @@
                     </el-tooltip>
                     <!-- v2.0.1(#396): 精简模式只留编号+标题, 一屏看更多任务; 细节点卡片进详情 -->
                     <div v-if="!boardCompact && t.description" class="task-desc">{{ t.description }}</div>
-                    <div v-if="!boardCompact" class="task-foot">
+                    <!-- 0.7.9 卡片右下角: 点头像选人、点日期改完成时间(精简模式也在), 不打开卡片 -->
+                    <div class="task-foot" :class="{ compact: boardCompact }" data-test="pd-card-quick">
                       <div class="task-assignee">
-                        <el-avatar v-if="t.assignee" :size="20" style="background: #d2521e;">{{ t.assignee.name?.slice(0, 1) }}</el-avatar>
-                        <span v-if="t.assignee" class="aname">{{ t.assignee.name }}</span>
-                        <span v-else class="aname muted">{{ $t('common.unassigned') }}</span>
+                        <QuickAssignee :task="t" :project-id="pid()" :variant="boardCompact ? 'avatar' : 'full'" />
                       </div>
-                      <span v-if="t.dueDate" class="task-due" :class="boardDueClass(t)">{{ formatDate(t.dueDate) }}</span>
+                      <QuickDate :task="t" short />
                     </div>
                     <!-- v1.9.7(#353): 等候生产卡片显示计划起止 -->
                     <div v-if="!boardCompact && t.status === 'QUEUED' && (t.plannedStartAt || t.plannedEndAt)" class="task-planned">📅 {{ plannedRange(t) }}</div>
@@ -1263,6 +1262,8 @@ import { renderSafeMarkdown } from '@/utils/safeMarkdown.js'
 import { fde, formatDate } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
 import TaskDetailDialog from '@/components/admin/TaskDetailDialog.vue'
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9 卡片点头像选人
+import QuickDate from '@/components/admin/quick/QuickDate.vue'           // 0.7.9 卡片点日期改完成时间
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'
 // 非首屏 Tab 的组件按需加载(进展含图表库), 打开对应 Tab 时才下载
 const ProgressDashboard = defineAsyncComponent(() => import('@/components/admin/ProgressDashboard.vue'))   // v2.0.5(#406-409)
@@ -2900,8 +2901,9 @@ watch(() => route.params.id, (id, old) => {
 .task-title-row .task-title { margin-bottom: 0; }
 .table-title-cell { margin-bottom: 4px; }
 .task-desc { font-size: 12px; color: #868580; line-height: 1.5; max-height: 36px; overflow: hidden; margin-bottom: 8px; }
-.task-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-.task-assignee { display: flex; align-items: center; gap: 6px; }
+.task-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; min-height: 24px; }
+.task-foot.compact { justify-content: flex-end; margin-top: 4px; }   /* 0.7.9 精简卡片: 头像 + 日期靠右下角 */
+.task-assignee { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .aname { font-size: 12px; }
 .aname.muted { color: #c0c4cc; }
 .task-due { font-size: 11px; color: #606266; }

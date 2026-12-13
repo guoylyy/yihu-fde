@@ -13,6 +13,8 @@ import { isArchivedStatus } from '../../services/projectArchive.js'
 import { parseActualHours, hoursOut, taskOut, INVALID, ACTUAL_HOURS_MSG } from '../../lib/taskHours.js'
 import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
 import { locateFunction } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位
+import { logInternalAction } from '../../lib/audit.js'
+import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
 
 /**
  * 0.7.4 requirementDocId 查询参数: 逗号分隔多值; 'none' = 手工创建(没挂文档)的功能。
@@ -135,6 +137,83 @@ function normalizeAcceptance(raw, res) {
   return clean
 }
 
+
+
+// ---------------- 0.7.9 快速管理: 行内 / 批量改负责人、完成时间、状态、优先级 ----------------
+// 「完成时间」= dueDate(截止日期, 看板 / 列表 / 规划页显示的那个日期)
+export const QUICK_FIELDS = ['assigneeId', 'dueDate', 'status', 'priority']
+const dayStr = d => (d ? new Date(d).toISOString().slice(0, 10) : null)
+const idStr = v => (v == null ? null : String(v))
+/** 审计里的字段值: 日期给日历日, id 给字符串 */
+export function quickSnapshot(t) {
+  return { assigneeId: idStr(t.assigneeId), dueDate: dayStr(t.dueDate), status: t.status, priority: t.priority }
+}
+/** 两个快照之间变了的字段 → {before, after, fields}; 没变 fields=[] */
+export function quickDiff(before, after) {
+  const fields = QUICK_FIELDS.filter(k => before[k] !== after[k])
+  const pick = o => Object.fromEntries(fields.map(k => [k, o[k]]))
+  return { fields, before: pick(before), after: pick(after) }
+}
+const BULK_MAX = 200
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+/**
+ * PATCH /tasks/bulk 的请求体: {ids:[...], set:{assigneeUserId? | assigneeId?(null=取消负责人), dueDate?('YYYY-MM-DD'|null), status?, priority?}}
+ * 返回 {ids:[BigInt], set} 或 {error}
+ */
+export function parseBulkBody(body) {
+  const raw = body?.ids
+  if (!Array.isArray(raw) || !raw.length) return { error: 'ids 必须是非空数组' }
+  if (raw.length > BULK_MAX) return { error: `一次最多改 ${BULK_MAX} 条` }
+  const ids = []
+  for (const v of raw) {
+    if (!/^\d{1,19}$/.test(String(v))) return { error: `非法 id: ${v}` }
+    if (!ids.some(x => x === BigInt(v))) ids.push(BigInt(v))
+  }
+  const src = body?.set && typeof body.set === 'object' ? body.set : {}
+  const set = {}
+  if (src.assigneeUserId != null && src.assigneeUserId !== '') {
+    if (!/^\d{1,19}$/.test(String(src.assigneeUserId))) return { error: 'assigneeUserId 非法' }
+    set.assigneeUserId = BigInt(src.assigneeUserId)
+  } else if (Object.prototype.hasOwnProperty.call(src, 'assigneeId')) {
+    if (src.assigneeId == null || src.assigneeId === '') set.assigneeId = null
+    else if (/^\d{1,19}$/.test(String(src.assigneeId))) set.assigneeId = BigInt(src.assigneeId)
+    else return { error: 'assigneeId 非法' }
+  }
+  if (Object.prototype.hasOwnProperty.call(src, 'dueDate')) {
+    if (src.dueDate == null || src.dueDate === '') set.dueDate = null
+    else if (DATE_RE.test(String(src.dueDate)) && !Number.isNaN(Date.parse(src.dueDate))) set.dueDate = String(src.dueDate)
+    else return { error: 'dueDate 必须是 YYYY-MM-DD' }
+  }
+  if (src.status != null) {
+    if (!TASK_STATUS.includes(src.status)) return { error: `status 只能是 ${TASK_STATUS.join('/')}` }
+    set.status = src.status
+  }
+  if (src.priority != null) {
+    if (!TASK_PRIORITY.includes(src.priority)) return { error: `priority 只能是 ${TASK_PRIORITY.join('/')}` }
+    set.priority = src.priority
+  }
+  if (!Object.keys(set).length) return { error: '没有要改的字段(assigneeUserId / assigneeId / dueDate / status / priority)' }
+  return { ids, set }
+}
+/** 状态切换的连带字段(与 PUT 一致): 完成时间 / 开工时间 / 排队时间 */
+function statusSideEffects(existing, status, now = new Date()) {
+  const data = { status }
+  if (status === 'DONE' && !existing.completedAt) data.completedAt = now
+  if (status !== 'DONE' && status !== 'VERIFIED') data.completedAt = null
+  if (status === 'QUEUED' && existing.status !== 'QUEUED') data.queuedAt = now
+  if (status === 'IN_PROGRESS' && existing.status !== 'IN_PROGRESS') data.startedAt = now
+  return data
+}
+/** 候选人能不能被指派: 在职、未删、角色有功能查看权限 */
+async function assignableUser(userId) {
+  const u = await prisma.user.findFirst({ where: { id: userId, deletedAt: null, status: 1, platformDisabled: false }, select: { id: true, name: true, role: true } })
+  return u && hasPermission({ role: u.role }, 'task.view') ? u : null
+}
+async function engineerName(engineerId) {
+  if (!engineerId) return null
+  const e = await prisma.engineer.findUnique({ where: { id: BigInt(engineerId) }, select: { user: { select: { name: true } } } })
+  return e?.user?.name || null
+}
 
 // v2.8.5(#1161) 验收体系下线: 自动验收(AC 回填/验收统计/回归库/问题类型统计/验收记录)接口统一 410 桩,
 // 数据表 acceptance_records / acceptance_samples / regression_cases / regression_runs 保留不删。清单: docs/06-专项档案/验收体系下线清单-任务1161.md
@@ -519,6 +598,114 @@ router.get('/_meta/source-stats', requirePermission('task.view'), async (req, re
   }
 })
 
+
+/**
+ * 0.7.9 GET /tasks/assignable?projectId=1[,2]&q= 快速指派候选人: 项目成员(source=member) + 本部门工程师(source=dept),
+ * 按姓名 / 工号搜; 停用 / 无功能查看权限的不列; 项目须在当前用户数据范围内(范围外的 projectId 忽略)
+ */
+router.get('/assignable', requirePermission('task.view'), async (req, res) => {
+  try {
+    const raw = String(req.query.projectId || req.query.projectIds || '').split(',').map(s => s.trim()).filter(s => /^\d{1,19}$/.test(s))
+    const scope = await buildScopeWhere(req.user, 'project')
+    const visible = raw.length
+      ? await prisma.project.findMany({ where: { id: { in: raw.map(BigInt) }, deletedAt: null, ...scope }, select: { id: true } })
+      : []
+    const list = await assignableUsers({ projectIds: visible.map(p => p.id), viewer: req.user, q: req.query.q || '' })
+    res.json({ code: 0, data: { list, total: list.length } })
+  } catch (e) {
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+/**
+ * 0.7.9 PATCH /tasks/bulk {ids, set} 批量指派 / 改完成时间 / 改状态 / 改优先级 —— 一次事务, 全部成功或全部不改。
+ * 校验: 全部存在且在数据范围内(否则 404 带 missing); 改状态还要 task.changeStatus; 置已验收逐条走 verifyBlocked(任一不行 → 403 带明细);
+ * 指派的人须在职且有功能查看权限(否则 400)。每条实际变了的功能写一条审计 TASK_BULK_UPDATE(before/after), 换负责人通知新负责人。
+ * 返回 {updated, unchanged, total, assigneeName, list}
+ */
+router.patch('/bulk', requirePermission('task.edit'), async (req, res) => {
+  try {
+    const parsed = parseBulkBody(req.body)
+    if (parsed.error) return res.status(400).json({ code: 9002, message: parsed.error })
+    const { ids, set } = parsed
+    if (set.status && !hasPermission(req.user, 'task.changeStatus')) return res.status(403).json({ code: 9003, message: '没有修改状态的权限' })
+    const projectScope = await buildScopeWhere(req.user, 'project')
+    const tasks = await prisma.task.findMany({
+      where: { id: { in: ids }, deletedAt: null, ...(Object.keys(projectScope).length ? { project: { deletedAt: null, ...projectScope } } : {}) }
+    })
+    if (tasks.length !== ids.length) {
+      const have = new Set(tasks.map(t => String(t.id)))
+      const missing = ids.map(String).filter(x => !have.has(x))
+      return res.status(404).json({ code: 9004, message: `${missing.length} 条功能不存在或无权访问`, data: { missing } })
+    }
+    if (set.status === 'VERIFIED') {
+      const blocked = tasks.filter(t => t.status !== 'VERIFIED').map(t => ({ id: String(t.id), reason: verifyBlocked(req.user, t) })).filter(x => x.reason)
+      if (blocked.length) return res.status(403).json({ code: 9003, message: `${blocked.length} 条不能置为已验收`, data: { blocked } })
+    }
+    let assigneeName = null
+    if (set.assigneeUserId) {
+      const u = await assignableUser(set.assigneeUserId)
+      if (!u) return res.status(400).json({ code: 9002, message: '这个人不能被指派(已停用或没有查看功能的权限)' })
+      assigneeName = u.name
+    } else if (set.assigneeId) {
+      const e = await prisma.engineer.findFirst({ where: { id: set.assigneeId, deletedAt: null }, select: { userId: true } })
+      const u = e ? await assignableUser(e.userId) : null
+      if (!u) return res.status(400).json({ code: 9002, message: '这个人不能被指派(已停用或没有查看功能的权限)' })
+      assigneeName = u.name
+    }
+    const operatorId = req.user.userId ?? req.user.id
+    const now = new Date()
+    const changed = await prisma.$transaction(async tx => {
+      let engineerId = set.assigneeId
+      if (set.assigneeUserId) {
+        let eng = await tx.engineer.findUnique({ where: { userId: set.assigneeUserId } })
+        if (!eng) eng = await tx.engineer.create({ data: { userId: set.assigneeUserId } })
+        engineerId = eng.id
+      }
+      const out = []
+      for (const t of tasks) {
+        const data = {}
+        if (engineerId !== undefined) data.assigneeId = engineerId
+        if (set.dueDate !== undefined) data.dueDate = set.dueDate ? new Date(set.dueDate) : null
+        if (set.priority) data.priority = set.priority
+        if (set.status && set.status !== t.status) Object.assign(data, statusSideEffects(t, set.status, now))
+        const before = quickSnapshot(t)
+        const after = quickSnapshot({ ...t, ...data })
+        const diff = quickDiff(before, after)
+        if (!diff.fields.length) continue
+        const fresh = await tx.task.update({ where: { id: t.id }, data })
+        if (diff.fields.includes('status')) await logStatusChange(tx, { taskId: t.id, from: t.status, to: fresh.status, operatorId, at: now })
+        out.push({ task: fresh, prev: t, diff })
+      }
+      return out
+    })
+    // 审计 / 活动 / 通知: 事务成功后逐条写(审计要 await, 测试与追溯都依赖它)
+    await Promise.all(changed.map(c => logInternalAction(req, 'TASK_BULK_UPDATE', {
+      resourceType: 'task', resourceId: c.task.id,
+      details: { title: c.task.title, fields: c.diff.fields, before: c.diff.before, after: c.diff.after, batchSize: ids.length }
+    })))
+    for (const c of changed) {
+      if (c.diff.fields.includes('assigneeId')) {
+        if (c.task.assigneeId) await notifyAssigned({ taskId: c.task.id, projectId: c.task.projectId, title: c.task.title, assigneeId: c.task.assigneeId, actorId: req.user.id })
+        await recordActivity({
+          actorId: req.user.id, entity: 'task', entityId: c.task.id, action: 'assigned',
+          summary: c.task.assigneeId ? `任务 "${c.task.title}" 指派给 ${assigneeName || '工程师'}（批量）` : `任务 "${c.task.title}" 取消了负责人（批量）`
+        })
+      }
+      if (c.diff.fields.includes('status')) {
+        await recordActivity({
+          actorId: req.user.id, entity: 'task', entityId: c.task.id, action: 'status_changed',
+          summary: `任务 "${c.task.title}" 状态：${c.prev.status} → ${c.task.status}（批量）`
+        })
+      }
+    }
+    res.json({ code: 0, data: { updated: changed.length, unchanged: tasks.length - changed.length, total: tasks.length, assigneeName, list: changed.map(c => taskOut(c.task)) } })
+  } catch (e) {
+    console.error('[tasks bulk]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
 router.get('/:id', requirePermission('task.view'), async (req, res) => {
   try {
     const id = BigInt(req.params.id)
@@ -786,9 +973,22 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
       data.source = req.body.source || null
     }
 
+    // 0.7.9 指派给的人须在职且有功能查看权限(行内快速指派与编辑表单同一口径)
+    if (data.assigneeId && String(data.assigneeId) !== String(existing.assigneeId ?? '')) {
+      const e = await prisma.engineer.findUnique({ where: { id: data.assigneeId }, select: { userId: true } })
+      if (!e || !(await assignableUser(e.userId))) return res.status(400).json({ code: 9002, message: '这个人不能被指派(已停用或没有查看功能的权限)' })
+    }
     const task = await prisma.task.update({ where: { id }, data })
     if (data.status !== undefined) {
       await logStatusChange(prisma, { taskId: id, from: existing.status, to: task.status, operatorId: req.user.userId ?? req.user.id, note: statusNote(req.body) })
+    }
+    // 0.7.9 负责人 / 完成时间 / 状态 / 优先级 改动写审计(行内编辑、弹窗、编辑表单都走这里; 改回去也留一条)
+    const quick = quickDiff(quickSnapshot(existing), quickSnapshot(task))
+    if (quick.fields.length) {
+      await logInternalAction(req, 'TASK_UPDATE', {
+        resourceType: 'task', resourceId: id,
+        details: { title: task.title, fields: quick.fields, before: quick.before, after: quick.after, via: req.body?.via === 'quick' ? 'quick' : 'form' }
+      })
     }
 
     // v2.8.0(#1143) 路径图: 跨项目移动后旧项目里的依赖边全部失效(边只能在同项目内), 评论留痕
@@ -840,7 +1040,7 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
       }
     }
 
-    res.json({ code: 0, data: taskOut(task) })
+    res.json({ code: 0, data: { ...taskOut(task), assigneeName: await engineerName(task.assigneeId) } })
   } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }

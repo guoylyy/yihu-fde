@@ -15,6 +15,7 @@ import { applyProjectVisibility, isArchivedStatus, buildCloseData, buildReopenDa
 import { loadProjectRoadmap } from '../../services/roadmap.js'   // v2.8.0(#1143) 里程碑路径图
 import { runsForProject, cancelOpenWork } from '../../services/devDispatch.js'   // v2.9.0(#1162) 派工运行态
 import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../services/activeWork.js'   // v2.12.0(#1254)
+import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
 
 const router = express.Router()
 router.use(internalAuth)
@@ -606,6 +607,24 @@ router.put('/:id/pin', async (req, res) => {
     res.json({ code: 0, message: 'ok', data: { pinned: true } })
   } catch (e) {
     console.error('[fde/projects PUT /:id/pin]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+/**
+ * 0.7.9 GET /api/fde/projects/:id/members?q=&dept=1
+ * 快速指派的人员来源: 本项目在职成员(source=member); dept=1(默认)再并上本部门工程师(source=dept); 按姓名 / 工号搜; 停用 / 无功能查看权限的不列
+ */
+router.get('/:id/members', requirePermission('task.view'), async (req, res) => {
+  try {
+    if (!/^\d{1,19}$/.test(String(req.params.id))) return res.status(404).json({ code: 2004, message: '项目不存在' })
+    const scope = await buildScopeWhere(req.user, 'project')
+    const project = await prisma.project.findFirst({ where: buildScopedWhere({ id: BigInt(req.params.id), deletedAt: null }, scope), select: { id: true } })
+    if (!project) return res.status(404).json({ code: 2004, message: '项目不存在' })
+    let list = await assignableUsers({ projectIds: [project.id], viewer: req.user, q: req.query.q || '' })
+    if (req.query.dept === '0') list = list.filter(p => p.source === 'member')
+    res.json({ code: 0, data: { list, total: list.length } })
+  } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }
 })

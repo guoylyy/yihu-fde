@@ -12,15 +12,20 @@
     <div class="rm-title">{{ data.title }}</div>
     <div v-if="data.ghost" class="rm-foot"><span class="muted">{{ $t('taskNode.ai_draft_saved_when_applied') }}</span></div>
     <div v-else class="rm-foot">
+      <!-- 0.7.9 点头像选人(nodrag: 不触发拖动 / 选中); 跨文档前置只读 -->
       <span class="rm-assignee">
-        <el-avatar v-if="data.assignee" :size="16" :src="data.assignee.avatarUrl || undefined" style="background: #d2521e; font-size: 10px;">{{ data.assignee.name?.slice(0, 1) }}</el-avatar>
-        <span v-if="data.assignee">{{ data.assignee.name }}</span>
-        <span v-else class="muted">{{ $t('common.unassigned') }}</span>
+        <QuickAssignee v-if="quick && !data.external" :task="data" :project-id="quick.projectId.value" @changed="quick.changed" />
+        <template v-else>
+          <el-avatar v-if="data.assignee" :size="16" :src="data.assignee.avatarUrl || undefined" style="background: #d2521e; font-size: 10px;">{{ data.assignee.name?.slice(0, 1) }}</el-avatar>
+          <span v-if="data.assignee">{{ data.assignee.name }}</span>
+          <span v-else class="muted">{{ $t('common.unassigned') }}</span>
+        </template>
       </span>
       <span v-if="data.subtaskStats?.total" class="rm-sub">✓ {{ data.subtaskStats.done }}/{{ data.subtaskStats.total }}</span>
       <span v-if="data.blocked" class="rm-blocked" :title="$t('taskNode.blocked_by') + data.blockedBy.map(x => '#' + x).join($t('common.list_sep')) + $t('taskNode.blocking')">{{ $t('taskNode.blocked', { p0: data.blockedBy.length }) }}</span>
       <span v-else-if="data.ready" class="rm-ready">{{ $t('common.ready') }}</span>
-      <span v-if="data.dueDate" class="rm-due" :class="{ overdue: overdue }">{{ String(data.dueDate).slice(5, 10) }}</span>
+      <QuickDate v-if="quick && !data.external" :task="data" short class="rm-due-quick" @changed="quick.changed" />
+      <span v-else-if="data.dueDate" class="rm-due" :class="{ overdue: overdue }">{{ String(data.dueDate).slice(5, 10) }}</span>
     </div>
     <!-- v2.9.0(#1163) 机器人运行态: 排队/开发中(进度条+阶段)/完成/失败/失联 -->
     <div v-if="data.run && !data.external" class="rm-run" :class="[`run-${data.run.status.toLowerCase()}`, { stale: data.run.stale, patrol: data.run.patrol }]" :title="runTitle">
@@ -36,11 +41,14 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { STATUS_LABELS, STATUS_TYPES, isDone } from './roadmapUtils.js'
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
 
 const props = defineProps({ data: { type: Object, required: true }, selected: { type: Boolean, default: false } })
+const quick = inject('rmQuick', null)   // 0.7.9 RoadmapView 提供 {projectId, changed}
 const statusLabel = computed(() => STATUS_LABELS[props.data.status] || props.data.status)
 const statusType = computed(() => STATUS_TYPES[props.data.status] || 'info')
 const overdue = computed(() => props.data.dueDate && !isDone(props.data.status) && new Date(props.data.dueDate) < new Date())
@@ -70,7 +78,8 @@ const runTitle = computed(() => { const r = props.data.run; return r ? `${runTex
 .rm-prio.high { background: #fef3c7; color: #92400e; }
 .rm-title { font-weight: 600; font-size: 13px; line-height: 1.35; max-height: 36px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rm-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: #78716c; font-size: 11px; }
-.rm-assignee { display: inline-flex; align-items: center; gap: 4px; }
+.rm-assignee { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 120px; }
+.rm-due-quick { margin-left: auto; }
 .muted { color: #c0c4cc; }
 .rm-blocked { color: #b91c1c; font-weight: 600; margin-left: auto; }
 .rm-ready { color: #2e7d4f; font-weight: 600; margin-left: auto; }

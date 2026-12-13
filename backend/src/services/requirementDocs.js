@@ -364,18 +364,44 @@ function inExcluded(headings, line, under) {
   return pathOf(headings, line).some(h => (!under || h.level >= under.level) && EXCLUDE_RE.test(h.text))
 }
 
+// 0.7.9 名称里带编号(「F1 工作中心与标准周期」/「F-02、装箱节点」)且没有编号列 → 拆出编号, 名称去掉前缀
+const NAME_NO_RE = /^([A-Za-z]{1,6}[-_]?\d+(?:[.-]\d+)*)(?:[\s.、:：)）]+|(?=[一-龥]))(.+)$/
+export function splitNameNo(name) {
+  const m = NAME_NO_RE.exec(String(name || '').trim())
+  if (!m || !m[2].trim()) return null
+  return { itemNo: m[1], name: m[2].trim() }
+}
+
+/**
+ * 表格数据行 → 功能草稿。
+ * 0.7.9: 没有编号列时从名称前缀拆编号; 没有说明列时, 认不出的列(如「落在哪里」「现有基础」)按「列名：值」收进 _extras, 稍后并进说明
+ */
 function tableItems(t, keys) {
+  const noCol = keys.includes('itemNo')
+  const descCol = keys.includes('description')
+  const extraHeads = descCol ? [] : keys.map((k, i) => (k ? null : stripInline(cellText(t.header[i] ?? '')) || null))
   return t.rows.map(({ cells, line }) => {
     const row = {}
     keys.forEach((key, k) => { if (key && row[key] === undefined) row[key] = cellText(cells[k] ?? '') })
+    let itemNo = row.itemNo || null
+    let name = row.name || ''
+    if (!noCol) {
+      const sp = splitNameNo(name)
+      if (sp) { itemNo = sp.itemNo; name = sp.name }
+    }
+    const extras = extraHeads.map((h, i) => {
+      const v = h ? cellText(cells[i] ?? '') : ''
+      return v ? `${h}：${v}` : null
+    }).filter(Boolean)
     return {
-      itemNo: row.itemNo || null,
-      name: row.name || '',
+      itemNo,
+      name,
       description: row.description || null,
       acceptanceCriteria: row.acceptanceCriteria || null,
       priority: normalizePriority(row.priority),
       priorityRaw: row.priority || null,
-      line: line + 1
+      line: line + 1,
+      ...(extras.length ? { _extras: extras } : {})
     }
   })
 }
@@ -433,11 +459,101 @@ function listItems(list, allowBareOrdered) {
   return items.length && items.every(Boolean) ? items : null
 }
 
+// ---- 0.7.9 每条功能的「详细小节」: 正文里另有「### F1 工作中心与标准周期」这样的小节时, 小节正文 = 说明, 其中的「验收标准」块 = 验收 ----
+export const NO_ACCEPTANCE_HINT = '本文档没有验收标准列，建议补充'
+const DESC_MAX = 20000
+const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const squash = s => String(s || '').replace(/\s+/g, '').toLowerCase()
+/** 标题去掉自带的章节编号(「4.1 」「四、」「第三章」「（一）」), 留下正文 */
+export function headingCore(text) {
+  return stripInline(String(text || ''))
+    .replace(/^第[一二三四五六七八九十两\d]{1,3}[章节部分]\s*/, '')
+    .replace(/^[一二三四五六七八九十两]{1,3}\s*[、.．:：)）]\s*/, '')
+    .replace(/^[（(][一二三四五六七八九十\d]{1,3}[）)]\s*/, '')
+    .replace(/^\d{1,3}(?:\.\d{1,3})*(?:[、.．:：)）]\s*|\s+)/, '')
+    .trim()
+}
+/**
+ * 找这条功能自己的小节, 先认编号再认名称: ① 标题以字母编号开头(F1 / REQ-3; 纯数字编号不认, 免得和章节号撞) 或 = 编号+名称;
+ * ② 标题 = 名称(「### 装箱节点」这种同名的业务规则小节排在「### F2 装箱节点」之后才会用到)。表格所在的祖先章节不算
+ */
+function findDetailHeading(headings, item, { docTitle, used }) {
+  const row = (item.line || 0) - 1
+  const no = item.itemNo ? String(item.itemNo).trim() : ''
+  const nm = squash(item.name)
+  const noRe = no && /[A-Za-z]/.test(no) ? new RegExp(`^${escapeRe(no)}(?:[\\s.、:：)）]|$)`, 'i') : null
+  const cands = headings.filter(h => h !== docTitle && !used.has(h) && !(h.line < row && row < h.end) && !EXCLUDE_RE.test(h.text))
+    .map(h => ({ h, core: headingCore(h.text) }))
+  const byNo = cands.find(({ core }) => (noRe && noRe.test(core)) || (no && nm && squash(core) === squash(no) + nm))
+  if (byNo) return byNo.h
+  return nm ? (cands.find(({ core }) => squash(core) === nm)?.h || null) : null
+}
+const LABEL_RE = /^\s*(?:\*\*|__)\s*([^*_]{1,20}?)\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*$|^\s*([^\s|#*\-][^|#]{0,11}?)[:：]\s*$/
+const INLINE_AC_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:验收标准|验收条件|验收)(?:\*\*|__)?\s*[:：]\s*(.+)$/
+const AC_LINE_CLEAN = l => l.replace(/^\s*(?:[-*+]|\d{1,3}[.)、])\s+/, '').replace(/^[☐☑✅□■◻]\s*/, '').trim()
+/** 小节正文 → {description, acceptance}; 「**验收标准**」/「验收标准：」/ 含「验收」的子标题 下面那一块算验收, 到下一个标签 / 同级标题为止 */
+function sectionDetail(lines, h) {
+  const desc = []
+  const ac = []
+  let mode = 'desc'
+  let acLevel = 0
+  let fence = false
+  for (const l of lines.slice(h.line + 1, h.end)) {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence
+    if (!fence) {
+      const hd = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l)
+      if (hd) {
+        if (/验收/.test(hd[2])) { mode = 'ac'; acLevel = hd[1].length; continue }
+        if (mode === 'ac' && hd[1].length <= acLevel) mode = 'desc'
+      } else {
+        const lb = LABEL_RE.exec(l)
+        if (lb) {
+          if (/验收/.test(lb[1] || lb[2])) { mode = 'ac'; acLevel = 7; continue }
+          if (mode === 'ac') mode = 'desc'
+        } else {
+          const inl = INLINE_AC_RE.exec(l)
+          if (inl) { ac.push(inl[1]); continue }
+        }
+      }
+    }
+    ;(mode === 'ac' ? ac : desc).push(l)
+  }
+  const description = desc.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  const acceptance = ac.map(AC_LINE_CLEAN).filter(Boolean).join('\n')
+  return { description: description || null, acceptance: acceptance || null }
+}
+/**
+ * 草稿补全: 行内说明 + 小节正文 + 认不出的列(「- 列名：值」) 依次拼成说明; 行内没有验收的用小节里的验收块。
+ * 找到小节的带 detailTitle(小节标题原文), 没找到不带该字段
+ */
+function enrichItems(items, { lines, headings, docTitle }) {
+  const used = new Set()
+  return items.map(it => {
+    const { _extras, ...base } = it
+    const h = findDetailHeading(headings, base, { docTitle, used })
+    let detail = null
+    if (h) { used.add(h); detail = sectionDetail(lines, h) }
+    const parts = [base.description, detail?.description, _extras ? _extras.map(x => `- ${x}`).join('\n') : null].filter(Boolean)
+    if (!h && !_extras) return base
+    const out = { ...base, description: parts.length ? parts.join('\n\n').slice(0, DESC_MAX) : null }
+    if (!out.acceptanceCriteria && detail?.acceptance) out.acceptanceCriteria = detail.acceptance
+    if (h) out.detailTitle = h.text
+    return out
+  })
+}
+/** 0.7.9 生成结果的提示(不报错): 一条验收都没有 → 建议补验收列 */
+export function parseWarnings(items) {
+  return items.length && !items.some(i => i.acceptanceCriteria) ? [{ code: 'NO_ACCEPTANCE', message: NO_ACCEPTANCE_HINT }] : []
+}
+
 /**
  * 解析正文 → 功能草稿(不落库) + 用的哪条策略。
- * 返回 {strategy, sectionTitle, tableHeader, items, skippedHeadings}
- *   items: [{itemNo, name, description, acceptanceCriteria, priority, priorityRaw, line}], line 为原文 1 起行号;
+ * 返回 {strategy, sectionTitle, tableHeader, items, skippedHeadings, warnings}
+ *   items: [{itemNo, name, description, acceptanceCriteria, priority, priorityRaw, line, detailTitle?}], line 为原文 1 起行号;
  *     表格: 一行一条(表头、分隔行、全空行不算); 列表: 一项一条
+ *     0.7.9: 名称自带编号(F1 xxx)且无编号列 → 拆出 itemNo; 正文里有这条功能自己的小节(### F1 xxx)时, 小节正文并进说明、
+ *     小节里的验收块补验收, detailTitle = 小节标题; 无说明列时认不出的列以「- 列名：值」并进说明
+ *   warnings: [{code, message}] 不阻断的提示(NO_ACCEPTANCE = 一条验收都没有)
  *   sectionTitle: 命中的章节标题原样(如「## 三、功能需求」), S3 为表格所在章节(没有为 null)
  *   tableHeader: 用到的表格的表头(列表为 [])
  *   skippedHeadings: [{title, line, reason}] 跳过的章节, reason = EXCLUDED(含非功能/背景等) | NO_TABLE(标题像功能章节但下面没有能用的表 / 列表)
@@ -453,9 +569,10 @@ export function parseFunctions(md) {
   const skipped = () => headings.filter(h => reasons.has(h)).map(h => ({ title: h.title, line: h.line + 1, reason: reasons.get(h) }))
   const usable = (t, under) => !inExcluded(headings, t.line, under) && mapHeader(t.header)
   const inSection = (x, h) => x.line > h.line && x.line < h.end
-  const hit = (strategy, h, t, items) => ({
-    strategy, sectionTitle: h ? h.title : null, tableHeader: t ? t.header : [], items, skippedHeadings: skipped()
-  })
+  const hit = (strategy, h, t, raw) => {
+    const items = enrichItems(raw, { lines, headings, docTitle })
+    return { strategy, sectionTitle: h ? h.title : null, tableHeader: t ? t.header : [], items, skippedHeadings: skipped(), warnings: parseWarnings(items) }
+  }
 
   // S1 / S2: 关键词章节下第一张能用的表
   const s1 = headings.filter(h => S1_RE.test(h.text) && !EXCLUDE_RE.test(h.text))
@@ -556,10 +673,13 @@ export function locateFunction(md, { itemNo, title } = {}) {
   if (!md) return null
   let parsed
   try { parsed = parseFunctions(md) } catch { return null }
-  const no = itemNo == null ? '' : String(itemNo).trim()
+  // 0.7.9: 老数据没存编号、标题自带「F1 xxx」时, 从标题拆出编号再找
+  const split = splitNameNo(String(title || '').trim()) || {}
+  const no = itemNo == null || !String(itemNo).trim() ? (split.itemNo || '') : String(itemNo).trim()
   const name = String(title || '').trim()
   let idx = no ? parsed.items.findIndex(it => it.itemNo && String(it.itemNo).trim() === no) : -1
   if (idx < 0 && name) idx = parsed.items.findIndex(it => String(it.name || '').trim() === name)
+  if (idx < 0 && split.itemNo && split.name) idx = parsed.items.findIndex(it => String(it.name || '').trim() === split.name)
   if (idx < 0) return null
   const item = parsed.items[idx]
   const lines = String(md).replace(/\r\n?/g, '\n').split('\n')
@@ -746,4 +866,55 @@ export function parseAnnotationBody(body) {
   if (e - s !== quote.length) throw new DocError('VALIDATION', 'endOffset - startOffset 必须等于 quote 的长度')
   const anchorRef = b.anchorRef == null || b.anchorRef === '' ? null : String(b.anchorRef).trim().slice(0, 255) || null
   return { quote, startOffset: s, endOffset: e, anchorRef }
+}
+
+// ---------------- 0.7.9 历史功能回填: 重新解析文档, 把空着的说明 / 验收 / 编号 / 排序 / 优先级补上(只填空, 不覆盖) ----------------
+export const BACKFILL_FIELDS = ['description', 'acceptanceCriteria', 'docItemNo', 'sortOrder', 'priority']
+const blank = v => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length)
+const titleKey = s => String(s || '').replace(/\s+/g, '').toLowerCase()
+
+/**
+ * 解析出的草稿 items 与该文档已有功能 tasks 配对: 先按编号(task.docItemNo = item.itemNo), 再按标题完全相同
+ * (标题 = 名称, 或 = 编号+名称, 如老数据「F1 工作中心与标准周期」); 一条功能只配一次。
+ * 返回 [{task, item, index}](index = item 在文档里的顺序, 0 起), 以及没配上的 items / tasks
+ */
+export function matchFunctions(items, tasks) {
+  const pairs = []
+  const usedT = new Set()
+  const usedI = new Set()
+  items.forEach((it, i) => {
+    if (!it.itemNo) return
+    const t = tasks.find(x => !usedT.has(x) && x.docItemNo && String(x.docItemNo).trim() === String(it.itemNo).trim())
+    if (t) { pairs.push({ task: t, item: it, index: i, by: 'itemNo' }); usedT.add(t); usedI.add(i) }
+  })
+  items.forEach((it, i) => {
+    if (usedI.has(i)) return
+    const keys = new Set([titleKey(it.name), it.itemNo ? titleKey(`${it.itemNo}${it.name}`) : null].filter(Boolean))
+    const t = tasks.find(x => !usedT.has(x) && keys.has(titleKey(x.title)) && (!x.docItemNo || !it.itemNo || x.docItemNo === it.itemNo))
+    if (t) { pairs.push({ task: t, item: it, index: i, by: 'title' }); usedT.add(t); usedI.add(i) }
+  })
+  pairs.sort((a, b) => a.index - b.index)
+  return { pairs, unmatchedItems: items.filter((_, i) => !usedI.has(i)), unmatchedTasks: tasks.filter(t => !usedT.has(t)) }
+}
+
+/**
+ * 每对算出要补的字段(只填空): description / acceptanceCriteria(Json) / docItemNo(同文档里别的功能已占用该编号则跳过)
+ * sortOrder: 只在该文档功能从没排过序(全部 sort_order 相同)时按文档顺序写; priority: 只在功能还是默认「中」且文档明确写了别的优先级时写。
+ * 返回 [{taskId, patch, fields}](fields 为空 = 没东西可补)
+ */
+export function planBackfill(pairs, tasks) {
+  const takenNos = new Set(tasks.map(t => t.docItemNo).filter(Boolean).map(String))
+  const neverSorted = new Set(tasks.map(t => t.sortOrder ?? 0)).size <= 1
+  return pairs.map(({ task: t, item: it, index }) => {
+    const patch = {}
+    if (blank(t.description) && it.description) patch.description = it.description
+    if (blank(t.acceptanceCriteria) && it.acceptanceCriteria) {
+      const ac = acceptanceToJson(it.acceptanceCriteria)
+      if (ac) patch.acceptanceCriteria = ac
+    }
+    if (blank(t.docItemNo) && it.itemNo && !takenNos.has(String(it.itemNo))) { patch.docItemNo = String(it.itemNo).slice(0, 50); takenNos.add(String(it.itemNo)) }
+    if (neverSorted && tasks.length > 1 && (t.sortOrder ?? 0) !== index) patch.sortOrder = index
+    if (t.priority === 'MEDIUM' && it.priorityRaw && it.priority !== 'MEDIUM') patch.priority = it.priority
+    return { taskId: t.id, patch, fields: Object.keys(patch) }
+  })
 }

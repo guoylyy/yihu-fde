@@ -132,6 +132,16 @@
                   <el-button v-if="drafts" size="small" type="primary" :disabled="!drafts.length" :loading="busy === 'confirm'" data-test="rdd-confirm" @click="doConfirm">{{ $t('reqdoc.confirm_import') }}</el-button>
                 </template>
               </div>
+              <!-- 0.7.9 历史功能回填(ADMIN): 重新解析正文, 只给空着的 描述 / 验收 / 编号 / 排序 / 优先级 补值 -->
+              <div v-if="canBackfill" class="rdd-backfill" data-test="rdd-backfill-bar">
+                <el-button size="small" type="warning" plain :loading="busy === 'backfill'" data-test="rdd-backfill" @click="doBackfill">{{ $t('reqdoc.backfill_btn') }}</el-button>
+                <span v-if="backfillResult" class="rdd-backfill-res" data-test="rdd-backfill-result">{{ $t('reqdoc.backfill_done', backfillResult) }}</span>
+              </div>
+              <!-- 0.7.9 不阻断的提示: 没有验收标准列 -->
+              <el-alert
+                v-for="w in draftWarnings" :key="w.code" type="warning" :closable="false" show-icon class="rdd-draft-alert"
+                :title="$t(`reqdoc.warn_${w.code}`)" data-test="rdd-extract-warning"
+              />
               <!-- 0.7.2 解析来源: 从哪个章节、按表格还是列表; 跳过了哪些章节 -->
               <div v-if="drafts && (extractSrcLine || drafts.length)" data-test="rdd-extract-src">
                 <el-alert type="info" :closable="false" show-icon class="rdd-draft-alert" :title="extractSrcLine || $t('reqdoc.extract_draft_tip')">
@@ -203,6 +213,8 @@
                       data-test="rdd-fn-title" @click="openFunction(row)"
                     >{{ row.name }}</button>
                     <span v-else class="rdd-fn-name">{{ row.name }}</span>
+                    <!-- 0.7.9 草稿里预览说明首句(说明来自表格说明列 / 「### F1 xxx」小节) -->
+                    <div v-if="drafts && row.description" class="rdd-fn-desc" :title="row.detailTitle ? $t('reqdoc.draft_detail_from', { title: row.detailTitle }) : ''" data-test="rdd-draft-desc">{{ firstSentence(row.description, 40) }}</div>
                     <el-button
                       v-if="!drafts && !doc.voided" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
                       @click="openFunctionComposer(row, $event)"
@@ -405,6 +417,7 @@ import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location } from
 import { $t } from '@/i18n'
 import { taskStatusLabel } from '@/utils/labels.js'
 import { fde } from '@/api/index.js'
+import { firstSentence } from '@/utils/quickEdit.js'   // 0.7.9 草稿说明首句
 import { can } from '@/api/permissions.js'
 import { renderSafeMarkdown, renderMentionText } from '@/utils/safeMarkdown.js'
 import { useResponsive } from '@/composables/useResponsive.js'
@@ -673,6 +686,32 @@ const skippedLine = computed(() => {
   const list = (extractResult.value?.skippedHeadings || []).map(h => h.title)
   return list.length ? $t('reqdoc.extract_skipped', { list: list.join('、') }) : ''
 })
+// 0.7.9 解析结果里的不阻断提示(没有验收标准列); 草稿取消 / 入库后消失
+const draftWarnings = computed(() => (drafts.value && drafts.value.length ? (extractResult.value?.warnings || []) : []))
+
+// 0.7.9 历史功能回填: 只有 ADMIN 见按钮; 二次确认写清「只填空」
+const canBackfill = computed(() => me?.role === 'ADMIN' && !!doc.value && !doc.value.voided && !doc.value.deleted && !drafts.value && (doc.value.functionCount || 0) > 0)
+const backfillResult = ref(null)
+async function doBackfill() {
+  try {
+    await ElMessageBox.confirm($t('reqdoc.backfill_confirm'), $t('reqdoc.backfill_title'), { type: 'warning', confirmButtonText: $t('reqdoc.backfill_ok'), cancelButtonText: $t('common.cancel') })
+  } catch { return }
+  busy.value = 'backfill'
+  try {
+    const r = await fde.requirementDocs.backfillFunctions(doc.value.id)
+    backfillResult.value = { matched: r.matched, filled: r.filled, skipped: r.skipped }
+    ElMessage.success($t('reqdoc.backfill_done', backfillResult.value))
+    if (r.unmatchedItems?.length) {
+      ElMessage.warning({ message: $t('reqdoc.backfill_unmatched', { n: r.unmatchedItems.length, list: r.unmatchedItems.map(i => [i.itemNo, i.name].filter(Boolean).join(' ')).join('、') }), duration: 5000 })
+    }
+    await reload()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function doExtract() {
   busy.value = 'extract'
   try {
@@ -710,6 +749,7 @@ async function doConfirm() {
     const items = drafts.value.map(({ itemNo, name, description, acceptanceCriteria, priority }) => ({ itemNo, name, description, acceptanceCriteria, priority }))
     const r = await fde.requirementDocs.confirmFunctions(doc.value.id, items)
     ElMessage.success($t('reqdoc.imported', { c: r.created, u: r.updated }))
+    for (const w of r.warnings || []) ElMessage.warning({ message: $t(`reqdoc.warn_${w.code}`), duration: 4000 })
     drafts.value = null
     await reload()
   } catch (e) {
@@ -1260,6 +1300,10 @@ onBeforeUnmount(() => {
 .rdd-fn-table { width: 100%; }
 .rdd-fn-table :deep(.cell) { padding: 0 6px; }
 .rdd-fn-name { font-weight: 500; }
+/* 0.7.9 草稿说明首句 / 回填条 */
+.rdd-fn-desc { font-size: 11px; color: #868580; line-height: 1.4; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.rdd-backfill { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.rdd-backfill-res { font-size: 12px; color: #57534e; }
 /* 0.7.4 功能清单 → 功能详情 */
 .rdd-fn-open { display: inline-block; margin-left: 4px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: 12px; color: #9a5b13; text-decoration: none; white-space: nowrap; }
 .rdd-fn-name-btn { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: #1c1917; text-align: left; overflow-wrap: anywhere; }

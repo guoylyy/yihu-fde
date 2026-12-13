@@ -71,11 +71,12 @@
           <el-table-column label="#" width="64"><template #default="{ row }">#{{ row.id }}</template></el-table-column>
           <el-table-column prop="title" :label="$t('common.task')" min-width="220" show-overflow-tooltip />
           <el-table-column :label="$t('common.status')" width="96"><template #default="{ row }"><el-tag size="small" :type="STATUS_TYPES[row.status]" effect="plain">{{ STATUS_LABELS[row.status] || row.status }}</el-tag></template></el-table-column>
-          <el-table-column :label="$t('common.owner')" width="90"><template #default="{ row }">{{ row.assignee?.name || '—' }}</template></el-table-column>
+          <!-- 0.7.9 负责人 / 完成时间: 点了直接改 -->
+          <el-table-column :label="$t('common.owner')" width="112" class-name="rm-quick-col"><template #default="{ row }"><QuickAssignee :task="row" :project-id="projectId" @changed="onQuickChanged" /></template></el-table-column>
           <el-table-column :label="$t('roadmapView.prerequisite')" min-width="120"><template #default="{ row }"><span v-if="row.predecessors.length">{{ row.predecessors.map(x => '#' + x).join(' ') }}</span><span v-else class="muted">—</span></template></el-table-column>
           <el-table-column :label="$t('roadmapView.next')" min-width="120"><template #default="{ row }"><span v-if="row.successors.length">{{ row.successors.map(x => '#' + x).join(' ') }}</span><span v-else class="muted">—</span></template></el-table-column>
           <el-table-column :label="$t('roadmapView.path_status')" width="96"><template #default="{ row }"><span v-if="row.blocked" class="bad">{{ $t('roadmapView.blocked') }}</span><span v-else-if="row.ready" class="ok">{{ $t('common.ready') }}</span><span v-else-if="isDone(row.status)" class="muted">{{ $t('common.done_2') }}</span><span v-else class="muted">—</span></template></el-table-column>
-          <el-table-column :label="$t('common.due')" width="96"><template #default="{ row }">{{ row.dueDate ? String(row.dueDate).slice(0, 10) : '—' }}</template></el-table-column>
+          <el-table-column :label="$t('quick.col_due')" width="118" class-name="rm-quick-col"><template #default="{ row }"><QuickDate :task="row" @changed="onQuickChanged" /></template></el-table-column>
           <el-table-column label="" width="70"><template #default="{ row }"><el-button link type="primary" size="small" @click.stop="$emit('open-task', row.id)">{{ $t('common.details') }}</el-button></template></el-table-column>
         </el-table>
         <div v-else class="rm-board-hint">
@@ -108,7 +109,7 @@
 
 <script setup>
 import { $t } from '@/i18n'
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
@@ -120,6 +121,8 @@ import RoadmapSidebar from './RoadmapSidebar.vue'
 import RoadmapAiPanel from './RoadmapAiPanel.vue'
 import DispatchDialog from './DispatchDialog.vue'
 import RobotsDrawer from './RobotsDrawer.vue'
+import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9 规划页点头像选人 / 点日期改时间
+import QuickDate from '@/components/admin/quick/QuickDate.vue'
 import { HIDDEN_ENTRIES } from '@/views/admin/retired/retiredModules.js'
 import { STATUS_LABELS, STATUS_TYPES, isDone } from './roadmapUtils.js'
 import { docLabel, docLinkOf, docBadge } from '@/utils/taskDocSource.js'
@@ -231,6 +234,9 @@ async function load({ silent = false } = {}) {
   } finally { if (!silent) loading.value = false }
 }
 function reload() { loadDocs(); return load() }
+// 0.7.9 节点卡 / 侧栏 / 列表里快速改了负责人或日期: 本地已更新, 后台静默刷新(关键路径、就绪状态跟着算); 节点组件经 inject 拿到
+function onQuickChanged() { load({ silent: true }) }
+provide('rmQuick', { projectId: computed(() => props.projectId), changed: onQuickChanged })
 watch(docId, v => { selection.value = null; emit('doc-change', v || ''); load() })
 
 async function onDocCreated(doc) {
