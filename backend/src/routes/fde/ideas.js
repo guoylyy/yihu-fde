@@ -426,7 +426,8 @@ async function notifyMentions(req, idea, content, exclude = new Set()) {
     for (const u of users) {
       if (exclude.has(String(u.id))) continue
       exclude.add(String(u.id))
-      pushNotification({
+      // await: 响应返回前通知已落库(以前不等, 集成测试「@ 到的人收到通知」时有时无)
+      await pushNotification({
         userId: u.id, actorId: req.user.id, type: 'MENTIONED',
         title: '💬 有人在创意中心提到了你',
         body: `「${idea.title}」：${String(content).slice(0, 100)}`,
@@ -472,7 +473,7 @@ router.post('/:id/comments', requirePermission('idea.create'), async (req, res) 
     for (const uid of [parent?.authorId, idea.authorId]) {
       if (!uid || notified.has(String(uid))) continue
       notified.add(String(uid))
-      pushNotification({
+      await pushNotification({
         userId: uid, actorId: req.user.id, type: 'IDEA_COMMENTED',
         title: '💡 你参与的想法有新讨论',
         body: `「${idea.title}」：${content.slice(0, 100)}`,

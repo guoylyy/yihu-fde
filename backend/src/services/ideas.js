@@ -171,7 +171,7 @@ export async function convertIdeaToMilestone({ ideaId, projectId, milestoneId, n
     summary: `想法「${idea.title}」${result.created ? '转为' : '并入'}里程碑 "${result.milestone.name}"`,
     data: { ideaId: String(idea.id), projectId: String(project.id) }
   })
-  pushNotification({
+  await pushNotification({
     userId: idea.authorId, actorId: userId, type: 'IDEA_ADOPTED',
     title: '💡 你的想法被采纳了',
     body: `「${idea.title}」已${result.created ? '转为' : '并入'}项目「${project.name}」的里程碑「${result.milestone.name}」`,

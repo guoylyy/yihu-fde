@@ -261,6 +261,8 @@ export async function createChange({ week, ownerId, requestedBy, reason, objecti
   // 先预演: 批准时会失败的(删有进展的 O、权重不对 ...)现在就拦下, 原样返回原错误码
   const preview = await previewOf(cycle, draft)
 
+  // READ COMMITTED: 拿到确认行锁之后的读看最新已提交数据。REPEATABLE READ 下 PENDING 检查用的是 upsert 时的旧快照,
+  // 两条并发申请都看不到对方而各建一条(okr-confirm 7b 偶发失败)。不用 FOR UPDATE 锁定读: 查不到行时会加间隙锁, 与并发插入死锁
   const created = await prisma.$transaction(async (tx) => {
     const row = await lockConfirmRow(tx, cycle.id, owner)
     if (lockStatusOf(row) !== 'CONFIRMED') throw bad('这周计划还没锁定(二级确认), 直接修改即可, 不需要变更申请', 8205)
@@ -272,7 +274,7 @@ export async function createChange({ week, ownerId, requestedBy, reason, objecti
       afterText: `待审批，涉及 ${preview.length} 处改动`, reason: why, source: 'CHANGE_APPLY', now
     })
     return c
-  })
+  }, { isolationLevel: 'ReadCommitted' })
 
   const name = await ownerName(ownerId)
   const key = weekKey(cycle)

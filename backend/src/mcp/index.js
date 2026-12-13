@@ -81,15 +81,16 @@ async function postMultipart(user, path, { fileBase64, fileUrl, fileName }) {
 
 /**
  * v1.6.0 Agent 活动审计: 注册 Agent(专属 Key)的成功调用逐条留痕
- * 一张表通吃, 异步写不阻塞; 目录页活跃度/流水的数据源
+ * 一张表通吃; 目录页活跃度/流水的数据源
  */
-function logAgentActivity(user, action, built, data) {
+async function logAgentActivity(user, action, built, data) {
   if (!user.agentProfileId) return
   if (data.httpStatus >= 400 || (data.code !== undefined && data.code !== 0)) return
   const entityType = /^\/api\/fde\/([a-z-]+)/.exec(built?.path || '')?.[1] || null
   const rawId = data?.data?.id
   const entityId = rawId != null && /^\d+$/.test(String(rawId)) ? BigInt(rawId) : null
-  prisma.agentActivityLog.create({
+  // 0.7.0 P1-c: 调用方 await(工具结果返回前流水已落库; 写失败照旧吞掉, 不影响工具结果)
+  await prisma.agentActivityLog.create({
     data: { agentProfileId: BigInt(user.agentProfileId), action, entityType, entityId }
   }).catch(() => {})
 }
@@ -133,7 +134,7 @@ function buildServer(user) {
         try {
           const built = def.build(args || {})
           const data = await callApi(user, built)
-          logAgentActivity(user, def.name, built, data)
+          await logAgentActivity(user, def.name, built, data)
           return toToolResult(data, { card: def.card })
         } catch (e) {
           return { content: [{ type: 'text', text: `工具执行失败: ${e.message}` }], isError: true }
@@ -171,7 +172,7 @@ function buildServer(user) {
     async (args) => {
       try {
         const data = await postMultipart(user, '/api/fde/uploads', args || {})
-        logAgentActivity(user, 'upload_file', { path: '/api/fde/uploads' }, data)
+        await logAgentActivity(user, 'upload_file', { path: '/api/fde/uploads' }, data)
         return toToolResult(data)
       } catch (e) {
         return { content: [{ type: 'text', text: `上传失败: ${e.message}` }], isError: true }
