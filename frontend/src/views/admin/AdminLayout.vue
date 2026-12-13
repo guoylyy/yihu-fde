@@ -92,6 +92,10 @@
               </div>
             </div>
           </el-popover>
+          <!-- 0.7.8 顶栏常显版本号(读 edition 接口): 一眼看出是不是旧页面; 页面自带版本与服务端不一致时标橙, 点一下重新加载 -->
+          <el-tooltip v-if="appVersion" :content="staleUi ? $t('layout.version_stale', { p0: BUILD_VERSION, p1: appVersion }) : $t('layout.version_tip')" placement="bottom">
+            <span class="app-ver" :class="{ 'is-stale': staleUi }" data-test="app-version" @click="onVersionClick">v{{ appVersion }}</span>
+          </el-tooltip>
           <LangSwitch compact />
           <span v-if="user" class="role-tag">{{ roleLabel }}</span>
           <el-dropdown @command="onCommand">
@@ -191,9 +195,23 @@ import { fde } from '@/api/index.js'
 import LangSwitch from '@/components/common/LangSwitch.vue'
 import { can as permCan, refreshMyPermissions, clearMyPermissions } from '@/api/permissions.js'
 // v2.7.0 多实例: 顶栏与页面标题跟随实例品牌
-import { getBrand, getVersion, releaseNotesUrl, moduleEnabled } from '@/api/edition.js'
+import { getBrand, getVersion, releaseNotesUrl, moduleEnabled, BUILD_VERSION, isStaleUi, refreshEdition } from '@/api/edition.js'
 const brand = getBrand()
-const appVersion = getVersion()
+// 0.7.8 顶栏版本号 = 服务端版本(edition 接口)。标签页一直开着时页面不会自己换新, 所以切回来(最多一分钟一次)再问一次服务端:
+// 页面自带版本(构建时写入)与服务端不一致 = 在跑旧页面 → 标橙, 点一下重新加载(壳已 no-store, 一次 reload 就是新页面)
+const appVersion = ref(getVersion())
+const staleUi = computed(() => isStaleUi(appVersion.value))
+let lastEditionCheck = Date.now()
+async function recheckVersion() {
+  if (document.visibilityState !== 'visible' || Date.now() - lastEditionCheck < 60000) return
+  lastEditionCheck = Date.now()
+  const e = await refreshEdition()
+  if (e?.version) appVersion.value = e.version
+}
+function onVersionClick() {
+  if (staleUi.value) window.location.reload()
+  else window.open(releaseNotesUrl(appVersion.value), '_blank', 'noopener')
+}
 import BrandMark from '@/components/common/BrandMark.vue'
 import AssistantDrawer from '@/components/assistant/AssistantDrawer.vue'
 import { useAssistant } from '@/composables/useAssistant.js'
@@ -387,8 +405,9 @@ onMounted(() => {
   // v1.3.2: 刷新角色清单缓存 (角色名/下拉/矩阵列动态化)
   refreshRoles()
   timer = setInterval(() => { loadPending(); loadUnread() }, 60000)
+  document.addEventListener('visibilitychange', recheckVersion)
 })
-onUnmounted(() => { if (timer) clearInterval(timer); window.removeEventListener('yh-user-updated', onUserUpdated) })
+onUnmounted(() => { if (timer) clearInterval(timer); window.removeEventListener('yh-user-updated', onUserUpdated); document.removeEventListener('visibilitychange', recheckVersion) })
 
 function onCommand(cmd) {
   if (cmd === 'logout') {
@@ -397,7 +416,7 @@ function onCommand(cmd) {
     clearMyPermissions()
     router.push({ path: '/admin/login', query: { signed_out: '1' } })
   } else if (cmd === 'version') {
-    window.open(releaseNotesUrl(appVersion), '_blank', 'noopener')
+    window.open(releaseNotesUrl(appVersion.value), '_blank', 'noopener')
   } else if (cmd === 'docs') {
     window.open(router.resolve('/docs').href, '_blank', 'noopener')
   } else if (cmd === 'profile') {
@@ -614,6 +633,10 @@ function onCommand(cmd) {
   .role-tag { display: none; }
   .user-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .header-right { gap: 8px; }
+  /* 0.7.8 顶栏多了版本号: 标题一行省略, 不再被挤成一字一行 */
+  .header-left { flex: 1; min-width: 0; }
+  .breadcrumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-name .el-avatar { flex-shrink: 0; }
 }
 /* 手机: AI 入口只留图标, 点击区 44×44 */
 @media (max-width: 640px) {
@@ -629,5 +652,19 @@ function onCommand(cmd) {
 .mobile-menu .menu { flex: 1; overflow-y: auto; padding: 6px 10px; background: transparent; border-right: none; }
 :deep(.mobile-menu-drawer) { background: #faf9f7; }
 :deep(.mobile-menu-drawer .el-drawer__body) { padding: 0; }
+/* 0.7.8 顶栏版本号: 小号等宽灰字, 手机也显示; 旧页面标橙 */
+.app-ver {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #a8a29e;
+  border: 1px solid #eae7e2;
+  border-radius: 9px;
+  padding: 1px 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.app-ver.is-stale { color: #c2410c; border-color: #fdba74; background: #fff7ed; }
+@media (max-width: 767px) { .app-ver { padding: 1px 5px; font-size: 10px; } }
 :deep(.version-item) { font-size: 12px; color: var(--el-text-color-secondary); }
 </style>

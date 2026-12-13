@@ -224,7 +224,7 @@ describe('⑥ 文案', () => {
   test('中英齐全', () => {
     const zh = load('zh-CN.json'), en = load('en.json')
     const keys = {
-      roadmapDocRail: ['title', 'new', 'search_ph', 'all', 'n_functions', 'grouped', 'approved_on', 'empty', 'no_match'],
+      roadmapDocRail: ['title', 'new', 'search_ph', 'all', 'n_functions', 'grouped', 'approved_on', 'empty_title', 'no_match'], // 0.7.8 empty → empty_title(空态拆成标题 + 上传 + 其他项目计数),
       roadmapDocGroups: ['summary', 'collapse_all', 'expand_all', 'done', 'only_this', 'orphan', 'empty'],
       roadmapView: ['pick_doc_hint', 'open_doc', 'doc_no_functions', 'doc_no_functions_hint', 'doc_no_functions_draft', 'doc_no_functions_pending', 'go_decompose', 'doc_not_found'],
       roadmapCanvas: ['nothing_to_show'], roadmapSidebar: ['prerequisite_from_another_doc_read_only'], taskNode: ['cross_doc_prerequisite', 'cross_doc_short'],

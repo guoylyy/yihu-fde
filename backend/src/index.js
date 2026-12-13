@@ -166,7 +166,8 @@ const STATIC_DIR = process.env.STATIC_DIR && path.resolve(process.env.STATIC_DIR
 if (STATIC_DIR && fs.existsSync(path.join(STATIC_DIR, 'index.html'))) {
   const indexHtml = fs.readFileSync(path.join(STATIC_DIR, 'index.html'), 'utf8')
   const page = (req, res) => {
-    res.setHeader('Cache-Control', 'no-cache')
+    // 0.7.8 壳页面一律不缓存: 旧壳会引用旧 chunk(老板看到的还是旧版 rail); 带 hash 的静态资源照常缓存
+    res.setHeader('Cache-Control', 'no-store')
     res.type('html').send(indexHtml.replace('<base href="/">', `<base href="${basePathOf(req)}/">`))
   }
   app.get(['/', '/index.html'], page)

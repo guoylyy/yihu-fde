@@ -29,6 +29,12 @@ export function railTotal(docs, manualCount = 0) {
   return (docs || []).reduce((s, d) => s + (Number(d.count) || 0), 0) + (Number(manualCount) || 0)
 }
 
+/** 0.7.8 ?debug=1 时 rail 底部那一行: GET /tasks/filters 的 debug 字段原样摊平 */
+export function railDebugLine(d) {
+  if (!d) return ''
+  return `debug · role=${d.userRole} · scope=${d.scope} · projects=${d.visibleProjects} · docsInScope=${d.docsInScope} · docsByOwnership=${d.docsByOwnership}`
+}
+
 /** 文档清单编号的自然序: F-2 < F-10, 4.1 < 4.10; 有编号的排在无编号的前面 */
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
 export function compareDocItem(a, b) {

@@ -876,7 +876,9 @@
     "profile": "Profile",
     "team_activity": "Team activity",
     "console": "{p0} Console",
-    "version": "Version {p0} · what's new"
+    "version": "Version {p0} · what's new",
+    "version_tip": "Current version, click for what's new",
+    "version_stale": "This page is outdated v{p0} (server v{p1}), click to reload"
   },
   "login": {
     "enter_your_password": "Enter your password",
@@ -1933,7 +1935,8 @@
     "doc_empty_guide": "“{name}” has no features yet. Open the doc → Features → Generate from doc",
     "doc_empty_guide_pending": "“{name}” has no features yet and is still under review. After approval, open the doc → Features → Generate from doc",
     "doc_empty_guide_go": "Open this doc",
-    "voided_source": "Source doc voided"
+    "voided_source": "Source doc voided",
+    "filter_reqdoc_mine": "mine"
   },
   "teams": {
     "team_company_or_business_unit_sub": "Team = company or business unit; sub-groups are managed under \"Sub-groups\" · people can belong to several teams · instant notifications go to each member's team group; members without a team can't be reached precisely",
@@ -3447,13 +3450,17 @@
     "title": "@:{'term.Reqdocs'}",
     "new": "+ New @:{'term.reqdoc'}",
     "search_ph": "Search by title",
-    "all": "All @:{'term.reqdocs'}",
+    "all": "All @:{'term.features'}",
     "n_functions": "{n} @:{'term.features'}",
     "grouped": "grouped by doc",
     "approved_on": "approved {d}",
-    "empty": "No @:{'term.reqdoc'} in this project yet. Click \"+ New @:{'term.reqdoc'}\" to upload one; once it is broken down into @:{'term.features'}, they show up here.",
     "no_match": "No doc matches \"{k}\"",
-    "show_voided": "Show voided"
+    "show_voided": "Show voided",
+    "empty_title": "No @:{'term.reqdoc'} in this project yet",
+    "upload": "Upload @:{'term.reqdoc'}",
+    "other_docs": "{n} docs visible to you (other projects)",
+    "view_all_docs": "View all @:{'term.reqdocs'}",
+    "ui_version": "UI version v{v}"
   },
   "roadmapDocGroups": {
     "summary": "{n} @:{'term.features'} · {g} groups",

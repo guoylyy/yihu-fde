@@ -31,6 +31,15 @@ export function getVersion() {
   return getEdition()?.version || ''
 }
 
+/** 0.7.8 当前页面(前端构建)自带的版本号; 构建时由 vite define 写入, 单测 / 未构建环境为空串 */
+// eslint-disable-next-line no-undef
+export const BUILD_VERSION = typeof __FDE_BUILD_VERSION__ !== 'undefined' ? __FDE_BUILD_VERSION__ : ''
+
+/** 0.7.8 页面是不是旧版: 服务端版本与页面自带版本都有、且不一致(说明浏览器缓存了旧页面) */
+export function isStaleUi(server = getVersion(), build = BUILD_VERSION) {
+  return !!(server && build && server !== build)
+}
+
 /** 这个版本的更新说明 */
 export const releaseNotesUrl = (v) => `https://github.com/guoylyy/yihu-fde/releases/tag/v${v}`
 

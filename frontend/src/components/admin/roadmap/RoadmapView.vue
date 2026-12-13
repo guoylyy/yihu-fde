@@ -41,6 +41,7 @@
         <RoadmapDocRail
           v-model="docId" :docs="docs" :manual-count="manualCount" :loaded="docsLoaded" v-model:show-voided="showVoided"
           :project-id="projectId" :project="data?.project || null" :can-create="canCreateDoc" @created="onDocCreated"
+          :other-project-docs="otherProjectDocs" :debug="docDebug" :show-debug="showDebug"
         />
       </div>
       <div class="rm-main">
@@ -109,6 +110,7 @@
 import { $t } from '@/i18n'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import { fde } from '@/api/index.js'
 import RoadmapDocRail from './RoadmapDocRail.vue'
@@ -141,7 +143,10 @@ watch(view, v => localStorage.setItem(VIEW_KEY, v))
 
 // ---- 左侧: 需求文档(与看板同一接口) ----
 const docId = ref(parsePlanDoc(props.initialDocId))
-const { docs, manualCount, loaded: docsLoaded, load: loadDocFilters } = useDocFilters()
+const { docs, manualCount, otherProjectDocs, debug: docDebug, loaded: docsLoaded, load: loadDocFilters } = useDocFilters()
+// 0.7.8 地址带 ?debug=1 时左侧底部显示 scope 诊断行
+const route = useRoute()
+const showDebug = computed(() => String(route?.query?.debug ?? '') === '1')
 // 0.7.7 已作废的文档默认不在左侧; 打开「显示已作废」才列出(关掉时若正选着已作废的, 回到全部)
 const showVoided = ref(false)
 const loadDocs = () => loadDocFilters({ projectId: props.projectId, includeVoided: showVoided.value })

@@ -2,7 +2,7 @@
 // 项目下的子任务，分配给工程师，4 状态 + 优先级 + 截止日期
 import express from 'express'
 import prisma from '../../lib/prisma.js'
-import { internalAuth, requireRole, requirePermission, buildScopeWhere, canAccessRecord, hasPermission } from '../../lib/auth.js'
+import { internalAuth, requireRole, requirePermission, buildScopeWhere, canAccessRecord, hasPermission, getDataScope } from '../../lib/auth.js'
 import { pushNotification } from '../../lib/notify.js'
 import { recordActivity } from '../../lib/activity.js'
 import { suggestAssets, taskContextText } from '../../services/assets.js'
@@ -331,59 +331,140 @@ export function summarizeFilterDocs(items) {
  *   count 口径与列表一致: 未删除、默认不含归档(archived=true 只数归档); 可带 projectId 收窄
  * approvedCount / pendingCount / emptyCount (+ draftCount / legacyCount): 上面列表的汇总
  * manualCount: 同口径下没挂文档(手工创建)的功能数
+ * 0.7.8: 自己创建 / 提交的文档(createdBy / submittedBy = 当前用户)即使项目在 scope 外也并进来(byOwnership=true, 带 projectName);
+ *   otherProjectDocs: 带 projectId 时, 同一可见口径下其他项目的文档份数(空态「你名下可见的文档 N 份」); 不带时为 null
+ *   debug: { userRole, scope: ALL|OWN_PROJECTS|OWN_RECORDS, visibleProjects, docsInScope, docsByOwnership } —— 排查「为什么看不到」
  */
 router.get('/filters', requirePermission('task.view'), async (req, res) => {
   try {
     // 0.7.7 已作废的文档默认不列(规划页「显示已作废」开关 → includeVoided=1)
     const includeVoided = ['1', 'true'].includes(String(req.query.includeVoided ?? ''))
-    const where = { deletedAt: null, archivedAt: req.query.archived === 'true' ? { not: null } : null }
+    const archived = req.query.archived === 'true'
+    const where = { deletedAt: null, archivedAt: archived ? { not: null } : null }
     const projectScope = await buildScopeWhere(req.user, 'project')
-    if (Object.keys(projectScope).length) where.project = { deletedAt: null, ...projectScope }
+    const scoped = Object.keys(projectScope).length > 0
+    if (scoped) where.project = { deletedAt: null, ...projectScope }
     const onlyProject = req.query.projectId && /^\d+$/.test(String(req.query.projectId)) ? BigInt(req.query.projectId) : null
     if (onlyProject) where.projectId = onlyProject
-    const [grouped, doneGrouped, manualCount, projects] = await Promise.all([
+    const statuses = includeVoided ? [...FILTER_DOC_STATUSES, 'VOIDED'] : FILTER_DOC_STATUSES
+    const [grouped, doneGrouped, manualCount, scopeProjects] = await Promise.all([
       prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null } }, _count: { _all: true } }),
       // 0.7.6 每份文档已完成(DONE / VERIFIED)的功能数 —— 项目进展页的文档泳道用, 与 count 同口径
       prisma.task.groupBy({ by: ['requirementDocId'], where: { ...where, requirementDocId: { not: null }, status: { in: ['DONE', 'VERIFIED'] } }, _count: { _all: true } }),
       prisma.task.count({ where: { ...where, requirementDocId: null } }),
-      // 文档的可见范围 = 用户能看的项目(与项目列表同一 scope), 已删项目不列
-      prisma.project.findMany({ where: { deletedAt: null, ...projectScope, ...(onlyProject ? { id: onlyProject } : {}) }, select: { id: true, code: true, name: true } })
+      // 文档的可见范围 = 用户能看的项目(与项目列表同一 scope), 已删项目不列; 0.7.8 先取全部可见项目(诊断 + 「其他项目」计数要用)
+      prisma.project.findMany({ where: { deletedAt: null, ...projectScope }, select: { id: true, code: true, name: true } })
     ])
+    const inScope = new Set(scopeProjects.map(p => String(p.id)))
+    const projects = onlyProject ? scopeProjects.filter(p => p.id === onlyProject) : scopeProjects
     const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
     const doneCnt = new Map(doneGrouped.map(g => [String(g.requirementDocId), g._count._all]))
     const withTasks = grouped.map(g => g.requirementDocId)
+    const docSelect = { id: true, docNo: true, title: true, status: true, projectId: true }
     const docs = projects.length
       ? await prisma.requirementDoc.findMany({
           where: {
             projectId: { in: projects.map(p => p.id) },
             deletedAt: null,
             ...(includeVoided ? {} : { status: { not: 'VOIDED' } }),
-            OR: [{ status: { in: includeVoided ? [...FILTER_DOC_STATUSES, 'VOIDED'] : FILTER_DOC_STATUSES } }, ...(withTasks.length ? [{ id: { in: withTasks } }] : [])]
+            OR: [{ status: { in: statuses } }, ...(withTasks.length ? [{ id: { in: withTasks } }] : [])]
           },
-          select: { id: true, docNo: true, title: true, status: true, projectId: true }
+          select: docSelect
         })
       : []
-    const approvedIds = docs.filter(d => d.status === 'APPROVED').map(d => d.id)
+
+    // 0.7.8 自己提交 / 创建的文档永远可见: 项目 scope 之外(比如后来被移出项目成员)的也并进来, 带项目名。
+    // 只在非全量角色 + 查询范围里可能有 scope 外项目时才查; 功能数按文档本身数(不再受项目 scope 限制), 口径同上
+    const me = BigInt(req.user.id)
+    const pm = new Map(scopeProjects.map(p => [String(p.id), p]))
+    let ownDocs = []
+    if (scoped && !(onlyProject && inScope.has(String(onlyProject)))) {
+      const found = await prisma.requirementDoc.findMany({
+        where: {
+          deletedAt: null,
+          OR: [{ createdBy: me }, { submittedBy: me }],
+          status: { in: [...statuses, 'REJECTED'] },
+          projectId: onlyProject || { notIn: [...inScope].map(BigInt) }
+        },
+        select: docSelect
+      })
+      const extraProjects = found.length
+        ? await prisma.project.findMany({ where: { id: { in: [...new Set(found.map(d => String(d.projectId)))].map(BigInt) }, deletedAt: null }, select: { id: true, code: true, name: true } })
+        : []
+      for (const p of extraProjects) pm.set(String(p.id), p)
+      const alive = found.filter(d => pm.has(String(d.projectId)))
+      if (alive.length) {
+        const ids = alive.map(d => d.id)
+        const tw = { deletedAt: null, archivedAt: where.archivedAt, requirementDocId: { in: ids } }
+        const [g1, g2] = await Promise.all([
+          prisma.task.groupBy({ by: ['requirementDocId'], where: tw, _count: { _all: true } }),
+          prisma.task.groupBy({ by: ['requirementDocId'], where: { ...tw, status: { in: ['DONE', 'VERIFIED'] } }, _count: { _all: true } })
+        ])
+        for (const g of g1) cnt.set(String(g.requirementDocId), g._count._all)
+        for (const g of g2) doneCnt.set(String(g.requirementDocId), g._count._all)
+      }
+      // 已驳回的只在还挂着功能时列(与 scope 内同一规则)
+      ownDocs = alive.filter(d => d.status !== 'REJECTED' || cnt.get(String(d.id)))
+    }
+
+    const allDocs = [...docs.map(d => ({ d, byOwnership: false })), ...ownDocs.map(d => ({ d, byOwnership: true }))]
+    const approvedIds = allDocs.filter(x => x.d.status === 'APPROVED').map(x => x.d.id)
     const approvals = approvedIds.length
       ? await prisma.docApproval.groupBy({ by: ['docId'], where: { docId: { in: approvedIds }, action: 'APPROVE' }, _max: { decidedAt: true } })
       : []
     const approvedAtMap = new Map(approvals.map(a => [String(a.docId), a._max.decidedAt]))
-    const pm = new Map(projects.map(p => [String(p.id), p]))
-    const requirementDocs = sortFilterDocs(docs.map(d => ({
+    const requirementDocs = sortFilterDocs(allDocs.map(({ d, byOwnership }) => ({
       id: d.id, docNo: d.docNo, title: d.title, status: d.status, projectId: d.projectId,
       projectCode: pm.get(String(d.projectId))?.code || null, projectName: pm.get(String(d.projectId))?.name || null,
       count: cnt.get(String(d.id)) || 0,
       doneCount: doneCnt.get(String(d.id)) || 0,
       legacy: d.status === 'LEGACY',
       voided: d.status === 'VOIDED',
+      byOwnership,
       approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null
     })))
-    res.json({ code: 0, data: { requirementDocs, ...summarizeFilterDocs(requirementDocs), voidedCount: requirementDocs.filter(d => d.voided).length, manualCount } })
+
+    // 0.7.8 带 projectId 时: 「你名下可见的文档 N 份(其他项目)」—— 同一可见口径(scope + 自己提交的), 默认状态集, 不含已作废 / 已删
+    let otherProjectDocs = null
+    if (onlyProject) {
+      const otherScopeIds = scopeProjects.filter(p => p.id !== onlyProject).map(p => p.id)
+      const [a, own] = await Promise.all([
+        otherScopeIds.length ? prisma.requirementDoc.count({ where: { projectId: { in: otherScopeIds }, deletedAt: null, status: { in: FILTER_DOC_STATUSES } } }) : 0,
+        scoped
+          ? prisma.requirementDoc.findMany({
+              where: { deletedAt: null, OR: [{ createdBy: me }, { submittedBy: me }], status: { in: FILTER_DOC_STATUSES }, projectId: { notIn: [...inScope].map(BigInt).concat(onlyProject) } },
+              select: { projectId: true }
+            })
+          : []
+      ])
+      let ownN = 0
+      if (own.length) {
+        const live = await prisma.project.findMany({ where: { id: { in: [...new Set(own.map(d => String(d.projectId)))].map(BigInt) }, deletedAt: null }, select: { id: true } })
+        const liveSet = new Set(live.map(p => String(p.id)))
+        ownN = own.filter(d => liveSet.has(String(d.projectId))).length
+      }
+      otherProjectDocs = a + ownN
+    }
+
+    const debug = {
+      userRole: req.user.role,
+      scope: filterScopeLabel(getDataScope(req.user.role)),
+      visibleProjects: scopeProjects.length,
+      docsInScope: docs.length,
+      docsByOwnership: ownDocs.length
+    }
+    res.json({ code: 0, data: { requirementDocs, ...summarizeFilterDocs(requirementDocs), voidedCount: requirementDocs.filter(d => d.voided).length, manualCount, otherProjectDocs, debug } })
   } catch (e) {
     console.error('[tasks filters]', e)
     res.status(500).json({ code: 9001, message: e.message })
   }
 })
+
+/** 0.7.8 诊断用: 角色 dataScope → ALL / OWN_PROJECTS / OWN_RECORDS(组长 TEAM 的业务数据同 OWN_RECORDS) */
+export function filterScopeLabel(dataScope) {
+  if (dataScope === 'ALL' || dataScope === 'OWN_PROJECTS') return dataScope
+  return 'OWN_RECORDS'
+}
 
 // v2.1.13(#563) GET /_meta/source-stats — 任务来源统计(能力评价数据底座: 商机意识/主动性)
 // bySource: 各来源计数(含未标注); incrementalDemand: 「识别增量需求」= source=CUSTOMER 且创建人=负责人本人

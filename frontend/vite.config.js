@@ -4,10 +4,15 @@ import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
+
+// 0.7.8 页面自带的版本号(构建时写死): 与服务端 /api/public/edition 的 version 对不上 = 浏览器还在用旧页面
+const BUILD_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export default defineConfig({
   // 资源用相对路径: 配合 index.html 的 <base href>, 同一份构建既能独立部署在 /, 也能装在以虎 One 的 /apps/<code>/ 下
   base: './',
+  define: { __FDE_BUILD_VERSION__: JSON.stringify(BUILD_VERSION) },
   plugins: [
     vue(),
     AutoImport({

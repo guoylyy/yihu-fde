@@ -876,7 +876,9 @@
     "profile": "个人中心",
     "team_activity": "团队动态",
     "console": "{p0} 控制台",
-    "version": "版本 {p0} · 更新说明"
+    "version": "版本 {p0} · 更新说明",
+    "version_tip": "当前版本，点击查看更新说明",
+    "version_stale": "页面是旧版本 v{p0}（服务端 v{p1}），点击重新加载"
   },
   "login": {
     "enter_your_password": "请输入密码",
@@ -1933,7 +1935,8 @@
     "doc_empty_guide": "「{name}」还没有拆解功能，去文档详情 → 功能清单 → 从文档生成功能",
     "doc_empty_guide_pending": "「{name}」还没有拆解功能，文档还在审批中；批准后去文档详情 → 功能清单 → 从文档生成功能",
     "doc_empty_guide_go": "打开这份文档",
-    "voided_source": "来源文档已作废"
+    "voided_source": "来源文档已作废",
+    "filter_reqdoc_mine": "我提交的"
   },
   "teams": {
     "team_company_or_business_unit_sub": "团队 = 公司或事业部，公司下的小组在「小组管理」维护 · 一人可属多个团队 · 即时消息通知按成员所属团队定位接收群，未设团队的成员将无法精准触达",
@@ -3447,13 +3450,17 @@
     "title": "@:{'term.reqdoc'}",
     "new": "+ 新建@:{'term.reqdoc'}",
     "search_ph": "搜索文档标题",
-    "all": "全部@:{'term.reqdoc'}",
+    "all": "全部@:{'term.feature'}",
     "n_functions": "{n} 个@:{'term.feature'}",
     "grouped": "按文档分组",
     "approved_on": "{d} 批准",
-    "empty": "本项目还没有@:{'term.reqdoc'}。点上方「+ 新建@:{'term.reqdoc'}」上传一份，拆解出@:{'term.feature'}后就会出现在这里。",
     "no_match": "没有匹配「{k}」的文档",
-    "show_voided": "显示已作废"
+    "show_voided": "显示已作废",
+    "empty_title": "本项目还没有@:{'term.reqdoc'}",
+    "upload": "上传@:{'term.reqdoc'}",
+    "other_docs": "你名下可见的文档 {n} 份（其他项目）",
+    "view_all_docs": "查看全部@:{'term.reqdoc'}",
+    "ui_version": "界面版本 v{v}"
   },
   "roadmapDocGroups": {
     "summary": "共 {n} 个@:{'term.feature'} · {g} 组",

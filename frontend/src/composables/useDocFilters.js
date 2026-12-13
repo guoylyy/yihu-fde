@@ -8,6 +8,8 @@ export function useDocFilters() {
   const docs = ref([])
   const manualCount = ref(0)
   const counts = ref({ approvedCount: 0, pendingCount: 0, emptyCount: 0, draftCount: 0, legacyCount: 0 })
+  const otherProjectDocs = ref(null)   // 0.7.8 带 projectId 时: 同一可见口径下其他项目的文档份数(空态「你名下可见的文档 N 份」)
+  const debug = ref(null)              // 0.7.8 { userRole, scope, visibleProjects, docsInScope, docsByOwnership }(?debug=1 时显示)
   const loaded = ref(false)
   const loading = ref(false)
   let seq = 0
@@ -24,6 +26,8 @@ export function useDocFilters() {
       if (my !== seq) return   // 切项目时旧请求晚回来, 丢掉
       docs.value = r.requirementDocs || []
       manualCount.value = r.manualCount || 0
+      otherProjectDocs.value = r.otherProjectDocs ?? null
+      debug.value = r.debug || null
       counts.value = {
         approvedCount: r.approvedCount || 0, pendingCount: r.pendingCount || 0, emptyCount: r.emptyCount || 0,
         draftCount: r.draftCount || 0, legacyCount: r.legacyCount || 0
@@ -37,5 +41,5 @@ export function useDocFilters() {
     total: docs.value.length, approved: counts.value.approvedCount, pending: counts.value.pendingCount, empty: counts.value.emptyCount
   }))
 
-  return { docs, manualCount, counts, summary, loaded, loading, load }
+  return { docs, manualCount, otherProjectDocs, debug, counts, summary, loaded, loading, load }
 }
