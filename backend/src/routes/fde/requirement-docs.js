@@ -166,7 +166,7 @@ async function ingestFile(file) {
 
 // ---------------- 列表 / 新建 ----------------
 
-/** GET /?projectId= 列表: 标题/版本/状态/功能数/最近审批结论/更新时间 */
+/** GET /?projectId= 列表: 标题/版本/状态/功能数(含完成数 doneCount)/最近审批结论/更新时间 */
 router.get('/', requirePermission('project.view'), wrap('list', async (req, res) => {
   if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
   const project = await scopedProject(req.user, req.query.projectId)
@@ -176,11 +176,14 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
   })
   const ids = docs.map(d => d.id)
-  const [counts, decisions] = await Promise.all([
+  const [counts, doneCounts, decisions] = await Promise.all([
     ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null }, _count: { _all: true } }) : [],
+    // P1-b1 列表要显示「完成数/功能数」
+    ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null, status: { in: DONE_STATUSES } }, _count: { _all: true } }) : [],
     ids.length ? prisma.docApproval.findMany({ where: { docId: { in: ids }, action: { in: ['APPROVE', 'REJECT'] } }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }] }) : []
   ])
   const countMap = new Map(counts.map(c => [String(c.requirementDocId), c._count._all]))
+  const doneMap = new Map(doneCounts.map(c => [String(c.requirementDocId), c._count._all]))
   const lastDecision = new Map()
   for (const a of decisions) if (!lastDecision.has(String(a.docId))) lastDecision.set(String(a.docId), a)
   const names = await userNames(docs.flatMap(d => [d.createdBy, d.submittedBy]))
@@ -192,6 +195,7 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
         return {
           ...docView(d, names),
           functionCount: countMap.get(String(d.id)) || 0,
+          doneCount: doneMap.get(String(d.id)) || 0,
           lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion } : null
         }
       }),

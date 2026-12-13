@@ -425,6 +425,7 @@ describe('需求文档 P1-a', () => {
     assert.equal(list.status, 200, list.message)
     const row = list.data.list.find(x => x.id === d.id)
     assert.equal(row.functionCount, 3)
+    assert.equal(row.doneCount, 0, '刚入库的功能都是 TODO')
     assert.equal(row.status, 'REJECTED')
     assert.equal(row.lastDecision.action, 'REJECT')
     assert.equal(row.lastDecision.comment, '先补验收标准')
