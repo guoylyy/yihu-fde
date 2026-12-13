@@ -1261,7 +1261,7 @@
     "synced_new_commits": "Synced: {p0} new commits",
     "sync_failed": "Sync failed",
     "ms_merged_title": "Milestones are now part of requirement docs",
-    "ms_merged_desc": "Delivery checkpoints are managed as requirement docs: create, review and feature lists all live there. Past milestones are kept here read-only.",
+    "ms_merged_desc": "Delivery checkpoints are managed as requirement docs: create, review and feature lists all live there. After migration, features from past milestones sit in this project’s legacy requirement doc; milestones can no longer be created or edited.",
     "ms_merged_go": "Open this project’s requirement docs",
     "ms_merged_search": "Search past milestones (title/description)",
     "ms_merged_empty": "This project has no past milestones",
