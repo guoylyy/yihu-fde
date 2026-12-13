@@ -59,6 +59,14 @@
               <summary>{{ $t('reqdoc.toc') }}</summary>
               <a v-for="h in toc" :key="h.id" :href="`#${h.id}`" :class="`d${h.depth}`" @click.prevent="jump(h.id)">{{ h.text }}</a>
             </details>
+            <!-- 0.7.0 P2-b 标注: 有高亮时显示计数 / 显示已解决 / 定位不到的提示 -->
+            <div v-if="contentHtml && annotations.length" class="rdd-ann-bar" data-test="rdd-ann-bar">
+              <span class="rdd-ann-swatch"></span>
+              <span data-test="rdd-ann-count">{{ $t('reqdoc.ann_count', { n: annStats.open }) }}</span>
+              <span v-if="annStats.resolved" class="rdd-muted">· {{ $t('reqdoc.ann_resolved_count', { n: annStats.resolved }) }}</span>
+              <span v-if="annStats.unplaced" class="rdd-ann-lost" data-test="rdd-ann-lost">· {{ $t('reqdoc.ann_unplaced', { n: annStats.unplaced }) }}</span>
+              <el-checkbox v-if="annStats.resolved" v-model="showResolvedAnn" size="small" class="rdd-ann-toggle" data-test="rdd-ann-show-resolved">{{ $t('reqdoc.ann_show_resolved') }}</el-checkbox>
+            </div>
             <div v-if="contentHtml" ref="bodyRef" class="rd-md rdd-md" data-test="rdd-md" @mouseup="onBodyMouseUp" @click="onBodyClick" v-html="contentHtml"></div>
             <div v-if="contentHtml" class="rdd-sel-tip">{{ $t(isMobile ? 'reqdoc.select_tip_mobile' : 'reqdoc.select_tip') }}</div>
             <el-empty v-else :description="$t('reqdoc.no_content')" :image-size="80" />
@@ -254,10 +262,36 @@
       </el-dialog>
 
       <Teleport to="body">
-        <button
-          v-if="selBtn && !composer" type="button" class="rdd-sel-btn" :style="{ top: `${selBtn.top}px`, left: `${selBtn.left}px` }"
-          data-test="rdd-sel-comment" @mousedown.prevent @touchstart.prevent="openSelectionComposer" @click="openSelectionComposer"
-        >💬 {{ $t('reqdoc.comment_btn') }}</button>
+        <div v-if="selBtn && !composer" class="rdd-sel-bar" :style="{ top: `${selBtn.top}px`, left: `${selBtn.left}px` }">
+          <button
+            type="button" class="rdd-sel-btn"
+            data-test="rdd-sel-comment" @mousedown.prevent @touchstart.prevent="openSelectionComposer" @click="openSelectionComposer"
+          >💬 {{ $t('reqdoc.comment_btn') }}</button>
+          <!-- 0.7.0 P2-b 标注: 只标不评论, 单一高亮色 -->
+          <button
+            type="button" class="rdd-sel-btn rdd-sel-hl" :disabled="busy === 'highlight'"
+            data-test="rdd-sel-highlight" @mousedown.prevent @touchstart.prevent="addHighlight" @click="addHighlight"
+          ><span class="rdd-ann-swatch"></span>{{ $t('reqdoc.highlight_btn') }}</button>
+        </div>
+        <!-- 0.7.0 P2-b 点高亮: 谁标的、何时、标记已解决 / 重新打开 -->
+        <div
+          v-if="annPop && annPopItems.length" class="rdd-ann-pop" :class="{ sheet: isMobile }"
+          :style="isMobile ? {} : { top: `${annPop.top}px`, left: `${annPop.left}px` }" data-test="rdd-ann-pop"
+        >
+          <button type="button" class="rdd-ann-close" :aria-label="$t('common.close')" @click="annPop = null">×</button>
+          <div v-for="a in annPopItems" :key="a.id" class="rdd-ann-item" data-test="rdd-ann-item">
+            <div class="rdd-ann-who"><b>{{ a.authorName || '—' }}</b> {{ $t('reqdoc.ann_marked_at', { at: fmtTime(a.createdAt) }) }}</div>
+            <div class="rdd-ann-quote">{{ a.quote }}</div>
+            <div class="rdd-ann-foot">
+              <span v-if="a.resolved" class="rdd-ann-done" data-test="rdd-ann-done">✓ {{ $t('reqdoc.ann_resolved_by', { who: a.resolvedByName || '—', at: fmtTime(a.resolvedAt) }) }}</span>
+              <span v-else-if="a.stale" class="rdd-muted">{{ $t('reqdoc.ann_old_version', { v: a.docVersion }) }}</span>
+              <el-button
+                size="small" :type="a.resolved ? 'default' : 'primary'" plain :loading="busy === `ann-${a.id}`"
+                :data-test="a.resolved ? 'rdd-ann-reopen' : 'rdd-ann-resolve'" @click="toggleAnnotation(a)"
+              >{{ a.resolved ? $t('reqdoc.ann_reopen') : $t('reqdoc.ann_resolve') }}</el-button>
+            </div>
+          </div>
+        </div>
         <div
           v-if="composer" class="rdd-composer" :class="{ sheet: isMobile }" :style="isMobile ? {} : { top: `${composer.top}px`, left: `${composer.left}px` }"
           data-test="rdd-composer"
@@ -296,6 +330,7 @@ import { useResponsive } from '@/composables/useResponsive.js'
 import ReqDocEditorDialog from './ReqDocEditorDialog.vue'
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
+import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'
 import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
   exportFilename, filenameFromDisposition,
@@ -360,6 +395,7 @@ async function load() {
     setDoc(d)
     loadProject(d.projectId)
     loadComments()
+    loadAnnotations()
     loadTeam()
   } catch (e) {
     loadError.value = e.message
@@ -710,7 +746,7 @@ function readSelection() {
   if (!root.contains(range.commonAncestorContainer)) return null
   const quote = squash(sel.toString())
   if (!quote) return null
-  return { quote, ...sectionFor(topBlock(range.startContainer)), rect: range.getBoundingClientRect() }
+  return { quote, offsets: rangeOffsets(root, range), ...sectionFor(topBlock(range.startContainer)), rect: range.getBoundingClientRect() }
 }
 function updateSelBtn() {
   if (composer.value) return
@@ -720,7 +756,7 @@ function updateSelBtn() {
   // 放在选区下方(手机上系统菜单在上方), 页面坐标, 随页面滚
   selBtn.value = {
     top: Math.round(r.bottom + window.scrollY + 8),
-    left: Math.round(Math.min(Math.max(8, r.left + r.width / 2 - 40 + window.scrollX), window.scrollX + document.documentElement.clientWidth - 96))
+    left: Math.round(Math.min(Math.max(8, r.left + r.width / 2 - 75 + window.scrollX), window.scrollX + document.documentElement.clientWidth - 168))
   }
 }
 function onSelectionChange() {
@@ -748,6 +784,8 @@ function openSelectionComposer() {
   pendingSel = null
 }
 function onBodyClick(e) {
+  const mk = e.target?.closest?.('mark.rdd-hl')
+  if (mk && window.getSelection?.()?.isCollapsed !== false) { openAnnPop(mk); return }
   const btn = e.target?.closest?.('.rdd-h-cmt')
   if (!btn) return
   e.preventDefault()
@@ -758,6 +796,78 @@ function openFunctionComposer(row, e) {
   const anchor = anchorFromFunction(row)
   if (!anchor.anchorRef) return
   openComposer(anchor, (e?.currentTarget || e?.target)?.getBoundingClientRect?.() || { bottom: 120, left: 20 })
+}
+
+// ---- 0.7.0 P2-b 标注: 选中 → 高亮(只标不评论); 点高亮看谁标的、何时、标记已解决 ----
+const annotations = ref([])
+const showResolvedAnn = ref(false)
+const annUnplaced = ref([])
+const annPop = ref(null)          // { ids, top, left }
+const annStats = computed(() => annotationStats(annotations.value, annUnplaced.value))
+const annPopItems = computed(() => (annPop.value ? annotations.value.filter(a => annPop.value.ids.includes(String(a.id))) : []))
+async function loadAnnotations() {
+  try {
+    const r = await fde.requirementDocs.annotations(route.params.id)
+    annotations.value = r.list || []
+  } catch { annotations.value = [] }   // 标注加载失败不挡正文
+}
+function paintAnnotations() {
+  const root = bodyRef.value
+  if (!root) return
+  unwrapMarks(root)
+  const { placed, unplaced } = placeAnnotations(root.textContent, visibleAnnotations(annotations.value, showResolvedAnn.value))
+  annUnplaced.value = unplaced
+  applyMarks(root, toSegments(placed), new Set(annotations.value.filter(a => a.resolved).map(a => String(a.id))))
+}
+watch([contentHtml, annotations, showResolvedAnn], () => nextTick(paintAnnotations))
+async function addHighlight() {
+  const s = pendingSel || readSelection()
+  if (!s?.offsets || !doc.value || busy.value === 'highlight') return
+  if (!s.offsets.quote.trim()) return
+  if (s.offsets.quote.length > 1000) { ElMessage.warning($t('reqdoc.ann_too_long')); return }
+  busy.value = 'highlight'
+  try {
+    const anchor = anchorFromSelection({ md: doc.value.contentMd || '', quote: s.quote, section: s.text, onHeading: s.onHeading, fallback: doc.value.title })
+    const a = await fde.requirementDocs.annotate(doc.value.id, { quote: s.offsets.quote, startOffset: s.offsets.start, endOffset: s.offsets.end, anchorRef: anchor.anchorRef })
+    annotations.value = [...annotations.value, a]
+    window.getSelection?.()?.removeAllRanges()
+    selBtn.value = null
+    pendingSel = null
+    ElMessage.success($t('reqdoc.ann_added'))
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = ''
+  }
+}
+function openAnnPop(mark) {
+  const r = mark.getBoundingClientRect()
+  const vw = document.documentElement.clientWidth
+  annPop.value = {
+    ids: String(mark.dataset.ann || '').split(' ').filter(Boolean),
+    top: Math.round(r.bottom + window.scrollY + 6),
+    left: Math.round(Math.min(Math.max(8, r.left), vw - Math.min(320, vw - 16) - 8) + window.scrollX)
+  }
+  selBtn.value = null
+}
+async function toggleAnnotation(a) {
+  busy.value = `ann-${a.id}`
+  try {
+    const u = await fde.requirementDocs.resolveAnnotation(a.id, !a.resolved)
+    annotations.value = annotations.value.map(x => (String(x.id) === String(u.id) ? u : x))
+    ElMessage.success($t(u.resolved ? 'reqdoc.ann_resolved_ok' : 'reqdoc.ann_reopened_ok'))
+    // 已解决的默认不画: 浮层跟着收起
+    if (u.resolved && !showResolvedAnn.value && annPopItems.value.every(x => x.resolved)) annPop.value = null
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = ''
+  }
+}
+function onDocMouseDown(e) {
+  if (!annPop.value) return
+  if (e.target?.closest?.('.rdd-ann-pop') || e.target?.closest?.('mark.rdd-hl')) return
+  annPop.value = null
 }
 
 // ---- 锚点跳回正文 ----
@@ -850,11 +960,13 @@ watch(() => route.params.id, (id, old) => {
 onMounted(() => {
   load()
   document.addEventListener('selectionchange', onSelectionChange)
+  document.addEventListener('mousedown', onDocMouseDown)
 })
 onBeforeUnmount(() => {
   if (saveTimer) { clearTimeout(saveTimer); saveOrder() }   // 离开页面前把没存的顺序存掉
   observer?.disconnect()
   document.removeEventListener('selectionchange', onSelectionChange)
+  document.removeEventListener('mousedown', onDocMouseDown)
   clearTimeout(selTimer)
 })
 </script>
@@ -929,6 +1041,9 @@ onBeforeUnmount(() => {
 .rdd-comment-new { margin-top: 12px; }
 .rdd-comment-new-label { font-size: 12px; color: #8a847a; margin-bottom: 6px; }
 .rdd-sel-tip { margin-top: 14px; font-size: 12px; color: #a29d94; }
+.rdd-ann-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; padding: 6px 10px; font-size: 12px; color: #5c574f; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; }
+.rdd-ann-lost { color: #b45309; }
+.rdd-ann-toggle { margin-left: auto; height: auto; }
 .rdd-fn-rate { font-size: 12px; color: #5c574f; font-variant-numeric: tabular-nums; }
 .rdd-fn-progress { margin: -2px 0 8px; }
 .rdd-arrange-tip { font-size: 12px; color: #a29d94; margin: 0 0 6px; }
@@ -1004,6 +1119,23 @@ onBeforeUnmount(() => {
 .rdd-flash { animation: rdd-flash 2s ease-out; }
 .rdd-md .rdd-flash { border-radius: 4px; }
 @keyframes rdd-flash { 0%, 35% { background-color: #ffe7a8; box-shadow: 0 0 0 4px #ffe7a8; } 100% { background-color: transparent; box-shadow: 0 0 0 4px transparent; } }
+/* 0.7.0 P2-b 标注: 单一高亮色; 已解决(勾了显示已解决时)变灰虚线 */
+.rdd-md mark.rdd-hl { background: #fde68a; color: inherit; border-radius: 2px; padding: 0; cursor: pointer; box-shadow: 0 1px 0 #f59e0b; }
+.rdd-md mark.rdd-hl:hover { background: #fcd34d; }
+.rdd-md mark.rdd-hl.resolved { background: transparent; box-shadow: none; border-bottom: 1px dashed #a8a29e; }
+.rdd-sel-bar { position: absolute; z-index: 1990; display: flex; gap: 6px; }
+.rdd-sel-bar .rdd-sel-btn { position: static; }
+.rdd-sel-hl { display: inline-flex; align-items: center; gap: 6px; }
+.rdd-ann-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #fde68a; box-shadow: inset 0 -1px 0 #f59e0b; flex-shrink: 0; }
+.rdd-ann-pop { position: absolute; z-index: 1990; width: min(320px, calc(100vw - 16px)); max-height: 60vh; overflow: auto; background: #fff; border: 1px solid rgba(28, 25, 23, .12); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .16); padding: 10px 12px; box-sizing: border-box; }
+.rdd-ann-pop.sheet { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: 100%; border-radius: 14px 14px 0 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); }
+.rdd-ann-close { position: absolute; top: 4px; right: 6px; border: 0; background: transparent; font-size: 18px; line-height: 1; color: #8a847a; cursor: pointer; padding: 4px; }
+.rdd-ann-item + .rdd-ann-item { border-top: 1px dashed rgba(28, 25, 23, .1); margin-top: 8px; padding-top: 8px; }
+.rdd-ann-who { font-size: 13px; color: #5c574f; padding-right: 18px; }
+.rdd-ann-who b { color: #1c1917; }
+.rdd-ann-quote { margin: 4px 0 6px; font-size: 13px; color: #1c1917; background: #fffbeb; border-left: 3px solid #fde68a; padding: 3px 8px; overflow-wrap: anywhere; max-height: 5.5em; overflow: hidden; }
+.rdd-ann-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.rdd-ann-done { color: #2e7d4f; }
 .rdd-sel-btn { position: absolute; z-index: 1990; padding: 5px 12px; font-size: 13px; color: #fff; background: #1c1917; border: 0; border-radius: 16px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); cursor: pointer; white-space: nowrap; }
 .rdd-sel-btn:hover { background: #3a3530; }
 .rdd-composer { position: absolute; z-index: 1990; width: min(360px, calc(100vw - 16px)); background: #fff; border: 1px solid rgba(28, 25, 23, .12); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .16); padding: 10px 12px 12px; box-sizing: border-box; }
