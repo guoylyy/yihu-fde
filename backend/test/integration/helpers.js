@@ -114,6 +114,22 @@ export async function request(method, path, body, token, opts = {}) {
 }
 
 /**
+ * 0.7.0 P1-c 里程碑写接口已下线(409 MILESTONE_RETIRED): 测试要里程碑当「历史数据」时直接写库。
+ * 返回与旧 POST 接口同形的 { code: 0, data }(id 转字符串), 方便原用例少改
+ */
+export async function seedMilestone(projectId, { name, goal, plannedDate, status = 'PENDING', description } = {}) {
+  const pid = BigInt(projectId)
+  const max = await prisma.milestone.aggregate({ where: { projectId: pid, deletedAt: null }, _max: { sortOrder: true } })
+  const m = await prisma.milestone.create({
+    data: {
+      projectId: pid, name: name || uniqName('里程碑'), goal: goal || null, description: description || null,
+      plannedDate: plannedDate ? new Date(plannedDate) : null, status, sortOrder: (max._max.sortOrder || 0) + 1
+    }
+  })
+  return { code: 0, data: { ...m, id: String(m.id), projectId: String(m.projectId) } }
+}
+
+/**
  * 测试数据生成器（带可识别前缀）
  */
 export const TAG = 'unit-test-'

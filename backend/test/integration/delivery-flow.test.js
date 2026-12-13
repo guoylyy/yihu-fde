@@ -2,7 +2,7 @@
 // 守的是 2026-10 走查发现的缺陷: 验收绕过、工时批后可改 / 自批 / 越权批、通知漏发、机器人在关闭的项目上继续领活等
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName, BASE, createTestUser } from './helpers.js'
+import { login, api, uniqName, BASE, createTestUser, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms))
@@ -66,13 +66,8 @@ describe('交付全流程: 可追踪与权限', () => {
     let P, M
     before(async () => {
       P = await newProject()
-      M = (await mgr.post(`/api/fde/projects/${P}/milestones`, { name: 'M1', plannedDate: '2026-11-01' })).data.id
-    })
-
-    test('里程碑计划日在项目周期外给提醒', async () => {
-      const r = await mgr.post(`/api/fde/projects/${P}/milestones`, { name: '太早', plannedDate: '2026-09-01' })
-      assert.equal(r.code, 0)
-      assert.match(r.raw._warn, /早于项目开始日/)
+      // 0.7.0 P1-c 里程碑写接口下线, 历史里程碑直接写库
+      M = (await seedMilestone(P, { name: 'M1', plannedDate: '2026-11-01' })).data.id
     })
 
     test('改负责人(PUT)也通知新负责人', async () => {
@@ -172,7 +167,7 @@ describe('交付全流程: 可追踪与权限', () => {
 
     before(async () => {
       P = await newProject()
-      M = (await mgr.post(`/api/fde/projects/${P}/milestones`, { name: 'M 机器人', plannedDate: '2026-11-20' })).data.id
+      M = (await seedMilestone(P, { name: 'M 机器人', plannedDate: '2026-11-20' })).data.id
       const ap = await eng.post('/api/fde/agent-profiles', { name: uniqName('流程机器人'), platform: 'CLAUDE_CODE' })
       agentId = ap.data.id; key = ap.data.apiKey; ids.agents.push(agentId)
       await mgr.post('/api/fde/tasks', { projectId: P, milestoneId: M, title: '没负责人的任务' })
@@ -186,21 +181,23 @@ describe('交付全流程: 可追踪与权限', () => {
       assert.equal(String(task.assigneeId), String(engUser.engineerId))
     })
 
-    test('里程碑完成: 提醒没做完的任务, 作废机器人运行, 机器人领不到', async () => {
+    test('0.7.0 P1-c 里程碑不能再「完成」(409), 派工单不受影响', async () => {
       const r = await mgr.put(`/api/fde/projects/${P}/milestones/${M}`, { status: 'COMPLETED' })
-      assert.match(r.raw._warn, /没做完/)
+      assert.equal(r.status, 409)
+      assert.equal(r.raw.error, 'MILESTONE_RETIRED')
       const d = await mgr.get(`/api/fde/dev-dispatches/${dispatchId}`)
-      assert.equal(d.data.status, 'CANCELLED')
-      assert.ok(d.data.runs.every(x => ['CANCELLED', 'SUCCEEDED', 'FAILED'].includes(x.status)))
-      assert.equal((await mcp('claim_dev_run', { projectId: P })).run, null)
+      assert.notEqual(d.data.status, 'CANCELLED')
     })
 
-    test('项目关闭后不能再报工时、建任务、加里程碑', async () => {
+    test('项目关闭: 作废机器人运行, 机器人领不到; 不能再报工时、建任务、加里程碑', async () => {
       const r = await mgr.post(`/api/fde/projects/${P}/close`, { reason: '验证' })
       assert.equal(r.code, 0)
+      const d = await mgr.get(`/api/fde/dev-dispatches/${dispatchId}`)
+      assert.ok(d.data.runs.every(x => ['CANCELLED', 'SUCCEEDED', 'FAILED'].includes(x.status)))
+      assert.equal((await mcp('claim_dev_run', { projectId: P })).run, null)
       assert.equal((await eng.post('/api/fde/timesheets', { projectId: P, workDate: '2026-10-05', hours: 1, workContent: 'x' })).status, 400)
       assert.equal((await eng.post('/api/fde/tasks', { projectId: P, title: 'x' })).status, 400)
-      assert.equal((await mgr.post(`/api/fde/projects/${P}/milestones`, { name: 'x' })).status, 400)
+      assert.equal((await mgr.post(`/api/fde/projects/${P}/milestones`, { name: 'x' })).status, 409)
     })
   })
 

@@ -783,36 +783,11 @@ router.post('/:projectId/requirements/:id/to-task', requirePermission('task.crea
 })
 
 /**
- * POST /:projectId/requirements/:id/to-milestone { plannedDate? }
- * v1.9.9(#351): 已确认需求生成里程碑(大颗粒需求直接立里程碑)
+ * POST /:projectId/requirements/:id/to-milestone
+ * 0.7.0 P1-c 里程碑下线: 需求不再生成里程碑, 一律 409 MILESTONE_RETIRED(生成功能请走 to-task, 或写进需求文档)
  */
-router.post('/:projectId/requirements/:id/to-milestone', requirePermission('milestone.manage'), async (req, res) => {
-  try {
-    const project = await findScopedProject(req.user, req.params.projectId)
-    if (!project) return res.status(404).json({ code: 2004, message: '项目不存在或无权访问' })
-    const reqm = await prisma.projectRequirement.findFirst({
-      where: { id: BigInt(req.params.id), projectId: project.id, deletedAt: null },
-      include: { record: { select: { title: true } } }
-    })
-    if (!reqm) return res.status(404).json({ code: 2004, message: '需求不存在' })
-    if (reqm.status !== 'CONFIRMED') return res.status(400).json({ code: 1002, message: '仅已确认的需求可生成里程碑' })
-    if (reqm.milestoneId) return res.status(400).json({ code: 1002, message: '该需求已生成过里程碑' })
-    const maxOrder = await prisma.milestone.aggregate({ where: { projectId: project.id, deletedAt: null }, _max: { sortOrder: true } })
-    const ms = await prisma.milestone.create({
-      data: {
-        projectId: project.id, name: reqm.title.slice(0, 200),
-        description: `${reqm.detail || ''}\n—— 来源: 会议记录「${reqm.record?.title || '手工录入'}」· 需求 #${reqm.id}`,
-        plannedDate: req.body?.plannedDate ? new Date(req.body.plannedDate) : null,
-        status: 'PENDING', sortOrder: (maxOrder._max.sortOrder || 0) + 1
-      }
-    })
-    await prisma.projectRequirement.update({ where: { id: reqm.id }, data: { milestoneId: ms.id } })
-    recordActivity({ actorId: BigInt(req.user.id), entity: 'milestone', entityId: ms.id, action: 'created', summary: `需求「${reqm.title}」生成里程碑` })
-    res.json({ code: 0, data: { milestone: ms } })
-  } catch (e) {
-    console.error('[requirements to-milestone]', e)
-    res.status(500).json({ code: 9001, message: e.message })
-  }
+router.post('/:projectId/requirements/:id/to-milestone', (req, res) => {
+  res.status(409).json({ code: 8310, error: 'MILESTONE_RETIRED', message: '里程碑已并入需求文档，需求不能再生成里程碑；请生成功能或写进需求文档' })
 })
 
 export default router

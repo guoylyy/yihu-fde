@@ -2,7 +2,7 @@
 // 自建专属客户/项目, 用完自清(不取列表第一条, 见 local-dev-setup 约定)
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName } from './helpers.js'
+import { login, api, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 describe('API: 任务依赖 / 路径图 (v2.8.0 #1143)', () => {
@@ -15,7 +15,7 @@ describe('API: 任务依赖 / 路径图 (v2.8.0 #1143)', () => {
     customerId = c.data.id
     const p = await a.post('/api/fde/projects', { name: uniqName('路径图项目'), customerId })
     projectId = p.data.id
-    const m = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: '联调', goal: '接口全部打通' })
+    const m = await seedMilestone(projectId, { name: '联调', goal: '接口全部打通' })
     assert.equal(m.code, 0, m.message)
     assert.equal(m.data.goal, '接口全部打通', '里程碑 goal 落库')
     milestoneId = m.data.id

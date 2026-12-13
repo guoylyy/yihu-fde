@@ -3,7 +3,7 @@
 //       故 GET /requirements 支持 landed=0(未生成任务与里程碑) / landed=1(任一已生成)。
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName } from './helpers.js'
+import { login, api, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 describe('v2.6.1 需求清单落地筛选', () => {
@@ -18,7 +18,7 @@ describe('v2.6.1 需求清单落地筛选', () => {
     // 直接落库造三种形态: 未生成 / 已生成任务 / 已生成里程碑(生成动作本身另有测试覆盖)
     const t = await a.post('/api/fde/tasks', { projectId, title: uniqName('落地任务') })
     assert.equal(t.code, 0, t.message)
-    const m = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: uniqName('落地里程碑') })
+    const m = await seedMilestone(projectId, { name: uniqName('落地里程碑') })
     assert.equal(m.code, 0, m.message)
     for (const [title, extra] of [
       ['未落地需求', {}],

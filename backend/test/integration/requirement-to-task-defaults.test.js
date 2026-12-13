@@ -4,7 +4,7 @@
 //   ② 传 milestoneId 时任务挂上该里程碑
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName, createTestUser } from './helpers.js'
+import { login, api, uniqName, createTestUser, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 describe('需求生成任务: 责任人与里程碑默认带入', () => {
@@ -32,7 +32,7 @@ describe('需求生成任务: 责任人与里程碑默认带入', () => {
     const p = await a.post('/api/fde/projects', { name: uniqName('生成任务默认值项目'), customerId })
     assert.equal(p.code, 0, p.message)
     projectId = p.data.id
-    const m = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: uniqName('当前里程碑') })
+    const m = await seedMilestone(projectId, { name: uniqName('当前里程碑') })
     assert.equal(m.code, 0, m.message)
     milestoneId = m.data.id
     // 需求责任人: 本套件自己建的工程师(engineerId/userId 双轨: 断言任务落到他的档案 id)

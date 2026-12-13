@@ -842,11 +842,6 @@ router.delete('/:projectId/members/:memberId', requirePermission('project.manage
 // 复用 project.edit 权限
 // ============================================================
 const MILESTONE_STATUSES = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'DELAYED']
-function toDateOrNullMilestone(v) {
-  if (!v) return null
-  if (v instanceof Date) return v
-  return new Date(v)
-}
 
 /**
  * GET /api/fde/projects/:projectId/milestones?status=
@@ -909,145 +904,15 @@ router.get('/:projectId/roadmap', requirePermission('task.view'), async (req, re
 })
 
 /**
- * POST /api/fde/projects/:projectId/milestones
- * 新增里程碑
+ * 0.7.0 P1-c 里程碑彻底下线(需求 8 / 7.3): 写接口冻结, 一律 409 MILESTONE_RETIRED; 读接口(GET 列表 / 项目详情 / 路径图)保留。
+ * 新的交付节点是需求文档(/api/fde/requirement-docs); 历史里程碑下的任务由 /api/fde/delivery/migrate-legacy 挂到项目的 LEGACY 文档
  */
-router.post('/:projectId/milestones', requirePermission('milestone.manage'), async (req, res) => {
-  try {
-    const projectId = BigInt(req.params.projectId)
-    const project = await prisma.project.findFirst({ where: { id: projectId, deletedAt: null } })
-    if (!project) return res.status(404).json({ code: 2004, message: '项目不存在' })
-    if (isArchivedStatus(project.status)) return res.status(400).json({ code: 1002, message: '项目已关闭，不能再加里程碑' })
-
-    const { name, description, plannedDate, actualDate, status, ownerId, goal } = req.body || {}
-    if (!name || !name.trim()) return res.status(400).json({ code: 1001, message: '里程碑名称不能为空' })
-    if (status && !MILESTONE_STATUSES.includes(status)) {
-      return res.status(400).json({ code: 1002, message: `状态必须为 ${MILESTONE_STATUSES.join('/')}` })
-    }
-
-    // 2026-07-03: sortOrder 默认追加到末尾 (现有 active 里程碑数量)
-    const maxOrder = await prisma.milestone.aggregate({
-      where: { projectId, deletedAt: null },
-      _max: { sortOrder: true }
-    })
-    const sortOrder = (maxOrder._max.sortOrder || 0) + 1
-
-    // 2026-07-03: 状态改 COMPLETED 自动填 actualDate 为今天
-    const finalActualDate = toDateOrNullMilestone(actualDate) || (status === 'COMPLETED' ? new Date() : null)
-
-    const m = await prisma.milestone.create({
-      data: {
-        projectId,
-        name: name.trim(),
-        description: description || null,
-        goal: goal ? String(goal).slice(0, 2000) : null,   // v2.8.0(#1143) 完成定义
-        plannedDate: toDateOrNullMilestone(plannedDate),
-        actualDate: finalActualDate,
-        status: status || 'PENDING',
-        ownerId: ownerId ? BigInt(ownerId) : null,   // v1.9.3 里程碑负责人
-        sortOrder
-      }
-    })
-    recordActivity({
-      actorId: BigInt(req.user.id), entity: 'milestone', entityId: m.id,
-      action: 'created', summary: `新增里程碑 "${m.name}"`
-    })
-    const dateWarn = milestoneDateWarning(project, m.plannedDate)
-    res.json({ code: 0, data: m, ...(dateWarn ? { _warn: dateWarn } : {}) })
-  } catch (e) {
-    console.error('[fde/projects POST /:projectId/milestones]', e)
-    res.status(500).json({ code: 9001, message: e.message })
-  }
-})
-
-/** 里程碑计划日在项目起止之外时给个提醒(不拦, 项目周期有时会调整) */
-function milestoneDateWarning(project, plannedDate) {
-  if (!plannedDate) return null
-  const d = new Date(plannedDate)
-  if (Number.isNaN(d.getTime())) return null
-  const ymd = (x) => new Date(x).toISOString().slice(0, 10)
-  if (project.startDate && ymd(d) < ymd(project.startDate)) return `计划完成日 ${ymd(d)} 早于项目开始日 ${ymd(project.startDate)}`
-  if (project.endDate && ymd(d) > ymd(project.endDate)) return `计划完成日 ${ymd(d)} 晚于项目结束日 ${ymd(project.endDate)}`
-  return null
-}
-
-/**
- * PUT /api/fde/projects/:projectId/milestones/:id
- * 编辑里程碑
- */
-router.put('/:projectId/milestones/:id', requirePermission('milestone.manage'), async (req, res) => {
-  try {
-    const id = BigInt(req.params.id)
-    const existing = await prisma.milestone.findFirst({ where: { id, deletedAt: null } })
-    if (!existing) return res.status(404).json({ code: 2004, message: '里程碑不存在' })
-
-    const { name, description, plannedDate, actualDate, status, ownerId, goal } = req.body || {}
-    const data = {}
-    if (goal !== undefined) data.goal = goal ? String(goal).slice(0, 2000) : null   // v2.8.0(#1143) 完成定义
-    if (name !== undefined) {
-      if (!name.trim()) return res.status(400).json({ code: 1001, message: '里程碑名称不能为空' })
-      data.name = name.trim()
-    }
-    if (ownerId !== undefined) data.ownerId = ownerId ? BigInt(ownerId) : null   // v1.9.3 负责人
-    if (description !== undefined) data.description = description || null
-    if (plannedDate !== undefined) data.plannedDate = toDateOrNullMilestone(plannedDate)
-    if (actualDate !== undefined) data.actualDate = toDateOrNullMilestone(actualDate)
-    if (status !== undefined) {
-      if (!MILESTONE_STATUSES.includes(status)) {
-        return res.status(400).json({ code: 1002, message: `状态必须为 ${MILESTONE_STATUSES.join('/')}` })
-      }
-      data.status = status
-      // 状态从非 COMPLETED → COMPLETED 自动填实际日期为今天
-      if (status === 'COMPLETED' && existing.status !== 'COMPLETED' && !actualDate) {
-        data.actualDate = new Date()
-      }
-    }
-    const updated = await prisma.milestone.update({ where: { id }, data })
-    // 里程碑完成: 机器人不再领它的任务; 还有没做完的任务要提醒(不拦, 有时是有意结项)
-    let warn = null
-    if (data.status === 'COMPLETED' && existing.status !== 'COMPLETED') {
-      const cancelledRuns = await cancelOpenWork({ projectId: existing.projectId, milestoneId: id, reason: `里程碑「${updated.name}」已完成`, userId: req.user.id })
-      const openTasks = await prisma.task.count({ where: { milestoneId: id, deletedAt: null, archivedAt: null, status: { in: ['TODO', 'QUEUED', 'IN_PROGRESS'] } } })
-      warn = [openTasks && `还有 ${openTasks} 个任务没做完`, cancelledRuns && `已作废 ${cancelledRuns} 条机器人运行`].filter(Boolean).join('，') || null
-    }
-    if (plannedDate !== undefined) {
-      const project = await prisma.project.findUnique({ where: { id: existing.projectId }, select: { startDate: true, endDate: true } })
-      warn = [warn, milestoneDateWarning(project, updated.plannedDate)].filter(Boolean).join('；') || null
-    }
-    recordActivity({
-      actorId: BigInt(req.user.id), entity: 'milestone', entityId: id,
-      action: 'updated', summary: `编辑里程碑 "${updated.name}"`
-    })
-    res.json({ code: 0, data: updated, ...(warn ? { _warn: warn } : {}) })
-  } catch (e) {
-    if (e.code === 'P2025') return res.status(404).json({ code: 2004, message: '里程碑不存在' })
-    console.error('[fde/projects PUT /:projectId/milestones/:id]', e)
-    res.status(500).json({ code: 9001, message: e.message })
-  }
-})
-
-/**
- * DELETE /api/fde/projects/:projectId/milestones/:id
- * 软删里程碑
- */
-router.delete('/:projectId/milestones/:id', requirePermission('milestone.manage'), async (req, res) => {
-  try {
-    const id = BigInt(req.params.id)
-    const existing = await prisma.milestone.findFirst({ where: { id, deletedAt: null } })
-    if (!existing) return res.status(404).json({ code: 2004, message: '里程碑不存在' })
-
-    await prisma.milestone.update({ where: { id }, data: { deletedAt: new Date() } })
-    recordActivity({
-      actorId: BigInt(req.user.id), entity: 'milestone', entityId: id,
-      action: 'deleted', summary: `删除里程碑 "${existing.name}"`
-    })
-    res.json({ code: 0, message: 'ok' })
-  } catch (e) {
-    if (e.code === 'P2025') return res.status(404).json({ code: 2004, message: '里程碑不存在' })
-    console.error('[fde/projects DELETE /:projectId/milestones/:id]', e)
-    res.status(500).json({ code: 9001, message: e.message })
-  }
-})
+export const MILESTONE_RETIRED = { code: 8310, error: 'MILESTONE_RETIRED', message: '里程碑已并入需求文档，不能再新建 / 编辑 / 删除；请到「需求文档」里操作' }
+const milestoneRetired = (req, res) => res.status(409).json(MILESTONE_RETIRED)
+router.post('/:projectId/milestones', milestoneRetired)
+router.put('/:projectId/milestones/:id', milestoneRetired)
+router.patch('/:projectId/milestones/:id', milestoneRetired)
+router.delete('/:projectId/milestones/:id', milestoneRetired)
 
 // ============================================================
 // 项目问题 (Issue) CRUD (2026-07-09) —— 复用 project.edit 权限

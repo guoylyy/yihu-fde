@@ -3,7 +3,7 @@
 // claim 一律带 projectId: 共享库里可能有别的项目的派工单在跑(本地演示数据), 不带会领到别人的活
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName } from './helpers.js'
+import { login, api, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 import { releaseStaleRuns } from '../../src/services/devDispatch.js'
 
@@ -15,7 +15,7 @@ describe('API: 看板派工 (v2.9.0 #1162)', () => {
     const me = await a.get('/api/fde/me'); adminUserId = me.data.profile.id
     const c = await a.post('/api/fde/customers', { name: uniqName('派工客户') }); customerId = c.data.id
     const p = await a.post('/api/fde/projects', { name: uniqName('派工项目'), customerId }); projectId = p.data.id
-    const m = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: '机器人试跑', goal: '三个任务全部由机器人完成' }); milestoneId = m.data.id
+    const m = await seedMilestone(projectId, { name: '机器人试跑', goal: '三个任务全部由机器人完成' }); milestoneId = m.data.id
     const mk = async (title, extra = {}) => (await a.post('/api/fde/tasks', { projectId, milestoneId, title: uniqName(title), ...extra })).data.id
     tA = await mk('A 接口')
     tB = await mk('B 页面', { dependsOn: [tA] })

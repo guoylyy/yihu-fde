@@ -5,7 +5,7 @@
 // 测试数据一律自建自清, 不碰库里已有记录。
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, request, uniqName } from './helpers.js'
+import { login, api, request, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 describe('MCP 补全: 项目子资源列表接口', () => {
@@ -24,7 +24,8 @@ describe('MCP 补全: 项目子资源列表接口', () => {
   })
 
   after(async () => {
-    for (const id of created.milestones) await a.del(`/api/fde/projects/${projectId}/milestones/${id}`).catch(() => {})
+    // 0.7.0 P1-c 里程碑写接口已下线, 直接删库
+    if (created.milestones.length) await prisma.milestone.deleteMany({ where: { id: { in: created.milestones.map(BigInt) } } }).catch(() => {})
     for (const id of created.issues) await a.del(`/api/fde/projects/${projectId}/issues/${id}`).catch(() => {})
     for (const id of created.risks) await a.del(`/api/fde/projects/${projectId}/risks/${id}`).catch(() => {})
     if (projectId) await a.del(`/api/fde/projects/${projectId}`).catch(() => {})
@@ -40,8 +41,8 @@ describe('MCP 补全: 项目子资源列表接口', () => {
   })
 
   test('建两个里程碑后能查到, 按 sortOrder 排', async () => {
-    const m1 = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: uniqName('里程碑A'), plannedDate: '2026-09-01' })
-    const m2 = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: uniqName('里程碑B'), plannedDate: '2026-10-01' })
+    const m1 = await seedMilestone(projectId, { name: uniqName('里程碑A'), plannedDate: '2026-09-01' })
+    const m2 = await seedMilestone(projectId, { name: uniqName('里程碑B'), plannedDate: '2026-10-01' })
     assert.equal(m1.code, 0, m1.message)
     created.milestones.push(m1.data.id, m2.data.id)
 
@@ -52,16 +53,16 @@ describe('MCP 补全: 项目子资源列表接口', () => {
 
   test('按状态过滤', async () => {
     // 关掉第一个
-    await a.put(`/api/fde/projects/${projectId}/milestones/${created.milestones[0]}`, { status: 'COMPLETED' })
+    await prisma.milestone.update({ where: { id: BigInt(created.milestones[0]) }, data: { status: 'COMPLETED', actualDate: new Date() } })
     const done = await a.get(`/api/fde/projects/${projectId}/milestones?status=COMPLETED`)
     assert.equal(done.data.total, 1)
     const pending = await a.get(`/api/fde/projects/${projectId}/milestones?status=PENDING`)
     assert.equal(pending.data.total, 1)
   })
 
-  test('关闭里程碑会自动填实际完成日期 (close_milestone 依赖这条)', async () => {
+  test('读接口带出历史里程碑的实际完成日期(里程碑写接口 0.7.0 已下线, 只剩读)', async () => {
     const r = await a.get(`/api/fde/projects/${projectId}/milestones?status=COMPLETED`)
-    assert.ok(r.data.list[0].actualDate, 'COMPLETED 却没有 actualDate, close_milestone 就白做了')
+    assert.ok(r.data.list[0].actualDate, 'COMPLETED 的历史里程碑读出来应带 actualDate')
   })
 
   test('非法状态值被拒', async () => {

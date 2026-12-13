@@ -243,7 +243,7 @@ export const TOOLS = [
   },
   {
     name: 'create_milestone',
-    description: '给项目加一个里程碑。plannedDate 是计划完成日期, 与用户确认后再建。排序自动追加到末尾。',
+    description: '【已下线 0.7.0】里程碑已并入需求文档, 调用一律返回 409 MILESTONE_RETIRED, 不要再调用; 交付节点请用需求文档。原说明: 给项目加一个里程碑。plannedDate 是计划完成日期, 与用户确认后再建。排序自动追加到末尾。',
     schema: {
       projectId: id(),
       name: z.string().min(1).describe('里程碑名称'),
@@ -257,7 +257,7 @@ export const TOOLS = [
   },
   {
     name: 'update_milestone',
-    description: '改里程碑的名称/说明/计划日期/状态。想「关闭里程碑」用 close_milestone 更省事。',
+    description: '【已下线 0.7.0】里程碑已并入需求文档, 调用一律返回 409 MILESTONE_RETIRED, 不要再调用; 交付节点请用需求文档。原说明: 改里程碑的名称/说明/计划日期/状态。想「关闭里程碑」用 close_milestone 更省事。',
     schema: {
       projectId: id(),
       milestoneId: id(),
@@ -272,7 +272,7 @@ export const TOOLS = [
   },
   {
     name: 'close_milestone',
-    description: '关闭里程碑（置为 COMPLETED）。不传 actualDate 时后端自动填今天。关之前先跟用户确认这个里程碑确实交付完了。',
+    description: '【已下线 0.7.0】里程碑已并入需求文档, 调用一律返回 409 MILESTONE_RETIRED, 不要再调用; 交付节点请用需求文档。原说明: 关闭里程碑（置为 COMPLETED）。不传 actualDate 时后端自动填今天。关之前先跟用户确认这个里程碑确实交付完了。',
     schema: {
       projectId: id(),
       milestoneId: id(),
@@ -286,7 +286,7 @@ export const TOOLS = [
   },
   {
     name: 'delete_milestone',
-    description: '删除里程碑（软删）。挂了任务/交付物的里程碑删了会留下悬空引用, 删之前先用 list_project_tasks 的 milestoneId 过滤确认没有在跟的任务。',
+    description: '【已下线 0.7.0】里程碑已并入需求文档, 调用一律返回 409 MILESTONE_RETIRED, 不要再调用; 交付节点请用需求文档。原说明: 删除里程碑（软删）。挂了任务/交付物的里程碑删了会留下悬空引用, 删之前先用 list_project_tasks 的 milestoneId 过滤确认没有在跟的任务。',
     schema: { projectId: id(), milestoneId: id() },
     build: (a) => ({ method: 'DELETE', path: `/api/fde/projects/${a.projectId}/milestones/${a.milestoneId}` })
   },
@@ -360,7 +360,7 @@ export const TOOLS = [
     name: 'list_my_tasks',
     description: '查询分配给我的任务。默认只看我的（mine=true）。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）的任务, TODO 是待开始(原「收件箱」)、未经 PM 排队不要自动开发; 人工挑任务时才列 TODO。',
     schema: {
-      status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK']).optional(),
+      status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'BLOCKED', 'REWORK']).optional(),
       priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
       keyword: z.string().optional(),
       projectId: id().optional(),
@@ -374,7 +374,7 @@ export const TOOLS = [
     description: '查一个项目下的**全部**任务（经理视角, 不只是自己的）。可按负责人/里程碑/状态/优先级过滤。想只看自己的用 list_my_tasks。assigneeId 是工程师档案 id（get_project_detail 的 members[].engineer.id）, 不是 userId。v2.1.10(#515): 自动开发/巡检模式默认只取 status=QUEUED（等候生产）, TODO 待开始任务仅在用户显式指定时处理, 无 QUEUED 任务不要拉 TODO 兜底。',
     schema: {
       projectId: id(),
-      status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'REWORK']).optional(),
+      status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'VERIFIED', 'BLOCKED', 'REWORK']).optional(),
       priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
       assigneeId: id().optional().describe('按负责人过滤, 传工程师档案 id'),
       keyword: z.string().optional(),
@@ -459,8 +459,8 @@ export const TOOLS = [
   },
   {
     name: 'update_task_status',
-    description: 'v1.9.7 五态流: TODO=待开始→QUEUED=等候生产→IN_PROGRESS=生产中→DONE=生产完成。验收(VERIFIED)用 verify_task, 那是经理的动作。流转时间自动留痕。v2.0.1(#391): 转 QUEUED 计划起止改为可选。',
-    schema: { taskId: id(), status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE']), plannedStartAt: date('计划开始(可选)').optional(), plannedEndAt: date('计划结束(可选)').optional() },
+    description: 'v1.9.7 五态流: TODO=待开始→QUEUED=等候生产→IN_PROGRESS=生产中→DONE=生产完成。验收(VERIFIED)用 verify_task, 那是经理的动作。流转时间自动留痕。v2.0.1(#391): 转 QUEUED 计划起止改为可选。0.7.0: BLOCKED=阻塞(note 写阻塞原因), 解除阻塞就置回 IN_PROGRESS / TODO; 每次状态变化都进交付流水。',
+    schema: { taskId: id(), status: z.enum(['TODO', 'QUEUED', 'IN_PROGRESS', 'DONE', 'BLOCKED']), note: z.string().max(500).optional().describe('阻塞原因 / 状态说明(写入交付流水)'), plannedStartAt: date('计划开始(可选)').optional(), plannedEndAt: date('计划结束(可选)').optional() },
     build: ({ taskId, ...body }) => ({ method: 'POST', path: `/api/fde/tasks/${taskId}/status`, body })
   },
   {

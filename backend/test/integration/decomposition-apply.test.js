@@ -1,7 +1,7 @@
 // 集成测试 - v2.8.0(#1145) AI 拆解草案落库 apply(不依赖大模型, 草案手写)
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName } from './helpers.js'
+import { login, api, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 const ac = (t) => [{ acNo: 'AC-1', text: t, level: 'L1_API' }]
@@ -15,7 +15,7 @@ describe('API: POST /api/fde/decomposition/apply (v2.8.0 #1145)', () => {
     customerId = c.data.id
     const p = await a.post('/api/fde/projects', { name: uniqName('AI草案项目'), customerId })
     projectId = p.data.id
-    const m = await a.post(`/api/fde/projects/${projectId}/milestones`, { name: '联调' })
+    const m = await seedMilestone(projectId, { name: '联调' })
     milestoneId = m.data.id
     const t = await a.post('/api/fde/tasks', { projectId, milestoneId, title: '需求冻结', status: 'DONE' })
     seedTaskId = t.data.id

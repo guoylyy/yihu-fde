@@ -2,7 +2,7 @@
 // PUT /api/fde/tasks/:id 支持 projectId: 校验目标项目/里程碑脱离/评论子任务随任务走
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName } from './helpers.js'
+import { login, api, uniqName, seedMilestone } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 describe('API: 任务跨项目移动', () => {
@@ -14,7 +14,7 @@ describe('API: 任务跨项目移动', () => {
     customerId = c.data.id
     p1 = (await a.post('/api/fde/projects', { name: uniqName('源项目'), customerId })).data.id
     p2 = (await a.post('/api/fde/projects', { name: uniqName('目标项目'), customerId })).data.id
-    const ms = await a.post(`/api/fde/projects/${p1}/milestones`, { name: uniqName('源里程碑') })
+    const ms = await seedMilestone(p1, { name: uniqName('源里程碑') })
     milestoneId = ms.data?.id
     const t = await a.post('/api/fde/tasks', {
       projectId: p1, title: uniqName('待移动任务'), ...(milestoneId ? { milestoneId } : {})
