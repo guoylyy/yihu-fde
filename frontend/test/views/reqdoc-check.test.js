@@ -149,10 +149,10 @@ describe('② 结果面板', () => {
 })
 
 describe('③ 规范页内容与后端规则一致', () => {
-  test('七个区块; 一句话结论 ≤ 3 行; 必备结构是五列表格; 模板下载地址', () => {
-    assert.deepEqual(SPEC_SECTIONS, ['summary', 'structure', 'alternatives', 'bad', 'skill', 'template', 'rules'])
+  test('八个区块(0.8.1 + 交互要求怎么写); 一句话结论 ≤ 3 行; 必备结构是六列表格; 模板下载地址', () => {
+    assert.deepEqual(SPEC_SECTIONS, ['summary', 'structure', 'interaction', 'alternatives', 'bad', 'skill', 'template', 'rules'])
     assert.ok(SPEC_SUMMARY.length <= 3)
-    assert.match(SPEC_SKELETON, /## 四、功能清单\n\n\| 编号 \| 功能名称 \| 说明 \| 验收标准 \| 优先级 \|/)
+    assert.match(SPEC_SKELETON, /## 四、功能清单\n\n\| 编号 \| 功能名称 \| 说明 \| 交互要求 \| 验收标准 \| 优先级 \|/)
     assert.equal(contentChecks(SPEC_SKELETON).parse.strategy, 'S1', '骨架本身解析得出')
     assert.equal(TEMPLATE_URL, '/docs/templates/reqdoc-template.md')
     const tpl = readFileSync(new URL('../../../backend/public/templates/reqdoc-template.md', import.meta.url), 'utf8')
@@ -169,13 +169,14 @@ describe('③ 规范页内容与后端规则一致', () => {
     }
   })
 
-  test('等价写法里的列表示例真的解析得出; Skill 段落含五列表头与「功能清单」; 兜底规则 = 后端规则', () => {
+  test('等价写法里的列表示例真的解析得出; Skill 段落含六列表头与「功能清单」; 兜底规则 = 后端规则', () => {
     const list = SPEC_ALTERNATIVES.find(a => a.code)
     const r = contentChecks(`# x\n\n${list.code}`)
     assert.equal(r.parse.strategy, 'S4')
     assert.equal(r.parse.total, 3)
     assert.match(SPEC_SKILL, /## 四、功能清单/)
-    assert.match(SPEC_SKILL, /\| 编号 \| 功能名称 \| 说明 \| 验收标准 \| 优先级 \|/)
+    assert.match(SPEC_SKILL, /\| 编号 \| 功能名称 \| 说明 \| 交互要求 \| 验收标准 \| 优先级 \|/)
+    assert.match(SPEC_SKILL, /交互要求每个功能都必须写/)
     assert.deepEqual(FALLBACK_RULES, RULES)
   })
 })

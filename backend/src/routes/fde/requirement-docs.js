@@ -21,7 +21,8 @@ import {
   PLAN_BUCKETS, PLAN_EDITABLE_STATUSES, parsePlanBody, checkReorderIds, parseAnnotationBody,
   selfApproveBasis, selfApproveSummary,
   listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch,
-  matchFunctions, planBackfill, parseWarnings
+  matchFunctions, planBackfill, parseWarnings,
+  interactionGaps, interactionGapMessage, INTERACTION_HINT, INTERACTION_MAX
 } from '../../services/requirementDocs.js'
 import { logStatusChange } from '../../services/deliveryLog.js'
 import {
@@ -141,6 +142,9 @@ function viewerDocActions(req, doc, { managerId, basis, pending }) {
 function functionView(t) {
   return {
     id: t.id, itemNo: t.docItemNo, name: t.title, description: t.description,
+    // 0.8.1 交互要求原文; 空且入库时豁免过 → interactionPending(前端显示「交互待补」灰标)
+    interaction: t.interactionRequirement ?? null, interactionWaived: !!t.interactionWaived,
+    interactionPending: !(t.interactionRequirement && String(t.interactionRequirement).trim()),
     acceptanceCriteria: acceptanceToText(t.acceptanceCriteria), priority: t.priority, status: t.status,
     planBucket: t.planBucket, assigneeId: t.assigneeId,
     dueDate: t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : null,   // @db.Date: 只给日历日
@@ -931,8 +935,11 @@ function cleanItem(raw, i) {
   if (planBucket && !PLAN_BUCKETS.includes(planBucket)) throw new DocError('VALIDATION', `第 ${i + 1} 条 planBucket 只能是 ${PLAN_BUCKETS.join('/')}`)
   return {
     itemNo,
+    name,
     title: name.slice(0, 200),
     description: it.description == null ? null : String(it.description).trim() || null,
+    // 0.8.1 交互要求(必填, 见 confirm)
+    interaction: it.interaction == null ? null : String(it.interaction).trim().slice(0, INTERACTION_MAX) || null,
     acceptanceCriteria: acceptanceToJson(it.acceptanceCriteria),
     priority: normalizePriority(it.priority),
     planBucket,
@@ -942,8 +949,11 @@ function cleanItem(raw, i) {
 }
 
 /**
- * POST /:id/functions/confirm {items:[...]} 人工确认(可删可改后)落 tasks。
+ * POST /:id/functions/confirm {items:[...], waiveInteraction?} 人工确认(可删可改后)落 tasks。
  * 同一文档里 itemNo 已有对应功能的按 itemNo 更新(重复确认不重复建), 其余新建; 不在清单里的旧功能不动
+ * 0.8.1 每条功能必须带交互要求(items[].interaction): 有空的 → 422 INTERACTION_REQUIRED, message 指到第几条, data.missing 全部列出;
+ *   按编号更新、且已有功能里已写过交互要求的不算缺(不覆盖, 保留原值)。
+ *   waiveInteraction:true 显式豁免: 放行, 缺的那几条标 interaction_waived(「交互待补」), 记审计 REQDOC_INTERACTION_WAIVE 一条
  */
 router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('confirm', async (req, res) => {
   const doc = await loadDoc(req)
@@ -956,6 +966,17 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
   const dup = nos.find((n, i) => nos.indexOf(n) !== i)
   if (dup) throw new DocError('VALIDATION', `编号 ${dup} 重复`)
 
+  const waive = req.body?.waiveInteraction === true
+  const known = nos.length
+    ? await prisma.task.findMany({ where: { requirementDocId: doc.id, docItemNo: { in: nos }, deletedAt: null }, select: { docItemNo: true, interactionRequirement: true } })
+    : []
+  const keepIx = new Set(known.filter(t => t.interactionRequirement && t.interactionRequirement.trim()).map(t => t.docItemNo))
+  const gaps = interactionGaps(items.map(it => ({ ...it, interaction: it.interaction || (it.itemNo && keepIx.has(it.itemNo) ? 'kept' : null) })))
+  if (gaps.length && !waive) {
+    throw new DocError('INTERACTION_REQUIRED', interactionGapMessage(gaps), { missing: gaps, total: items.length, hint: INTERACTION_HINT, canWaive: true })
+  }
+  const gapIdx = new Set(gaps.map(g => g.index - 1))
+
   const me = uid(req)
   const result = await prisma.$transaction(async tx => {
     const existing = nos.length
@@ -967,12 +988,17 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
     let nextOrder = top._count._all ? (top._max.sortOrder ?? 0) + 1 : 0
     const created = []
     const updated = []
-    for (const it of items) {
+    const waived = []
+    for (const [i, it] of items.entries()) {
       const data = {
         title: it.title, description: it.description, priority: it.priority, docItemNo: it.itemNo,
         acceptanceCriteria: it.acceptanceCriteria ?? Prisma.DbNull, planBucket: it.planBucket
       }
+      // 0.8.1 交互要求: 有值写值并清掉「交互待补」; 豁免的标待补; 已有功能里写过的不带值时保留原值(两个字段都不动)
+      if (it.interaction) Object.assign(data, { interactionRequirement: it.interaction, interactionWaived: false })
+      else if (gapIdx.has(i)) Object.assign(data, { interactionRequirement: null, interactionWaived: true })
       const hit = it.itemNo ? byNo.get(it.itemNo) : null
+      if (gapIdx.has(i)) waived.push({ index: i + 1, itemNo: it.itemNo, name: it.title, ref: hit || null })
       if (hit) {
         if (!it.hasPlan) delete data.planBucket
         await tx.task.update({ where: { id: hit }, data })
@@ -980,23 +1006,39 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
       } else {
         const t = await tx.task.create({ data: { ...data, projectId: doc.projectId, requirementDocId: doc.id, status: 'TODO', createdBy: me, sortOrder: nextOrder++ } })
         created.push(t.id)
+        if (gapIdx.has(i)) waived[waived.length - 1].ref = t.id
       }
     }
-    return { created, updated }
+    return { created, updated, waived }
   })
   await logInternalAction(req, 'REQDOC_FUNCTIONS_CONFIRM', {
     resourceType: 'requirement_doc', resourceId: doc.id,
-    details: { version: doc.version, created: result.created.map(String), updated: result.updated.map(String) }
+    details: { version: doc.version, created: result.created.map(String), updated: result.updated.map(String), interactionWaived: result.waived.length }
   })
+  if (result.waived.length) {
+    await logInternalAction(req, 'REQDOC_INTERACTION_WAIVE', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: {
+        version: doc.version, count: result.waived.length, total: items.length,
+        functions: result.waived.map(w => ({ index: w.index, itemNo: w.itemNo, name: w.name, taskId: w.ref ? String(w.ref) : null }))
+      }
+    })
+  }
   const functions = await listFunctions(doc.id)
   // 0.7.9 不阻断的提示: 一条验收都没有 → 建议补验收列
-  const warnings = parseWarnings(items.map(it => ({ acceptanceCriteria: it.acceptanceCriteria })))
-  res.json({ code: 0, data: { created: result.created.length, updated: result.updated.length, createdIds: result.created, updatedIds: result.updated, functions, warnings } })
+  const warnings = parseWarnings(items.map(it => ({ acceptanceCriteria: it.acceptanceCriteria, interaction: 'checked' })))
+  res.json({
+    code: 0,
+    data: {
+      created: result.created.length, updated: result.updated.length, createdIds: result.created, updatedIds: result.updated, functions, warnings,
+      interactionWaived: result.waived.length, waivedItems: result.waived.map(w => ({ index: w.index, itemNo: w.itemNo, name: w.name }))
+    }
+  })
 }))
 
 /**
  * 0.7.9 POST /:id/backfill-functions 历史功能回填(仅 ADMIN, 幂等):
- * 用当前正文重新解析 → 按编号优先、其次标题完全相同配对已有功能 → 只填空字段(说明 / 验收 / 编号 / 排序 / 优先级, 规则见 planBackfill),
+ * 用当前正文重新解析 → 按编号优先、其次标题完全相同配对已有功能 → 只填空字段(说明 / 验收 / 交互要求(0.8.1) / 编号 / 排序 / 优先级, 规则见 planBackfill),
  * 手工改过的(非空)一律不动; 已作废 409 DOC_VOIDED; 正文解析不出功能 422 NO_FUNCTION_TABLE。
  * 返回 {matched, filled, skipped, unmatchedItems, unmatchedTasks, changes:[{taskId, itemNo, title, fields}], warnings}
  *   matched = 配上的功能数; filled = 其中至少补了一个字段的; skipped = 配上但没东西可补的(再跑一次全是 skipped)
@@ -1009,7 +1051,7 @@ router.post('/:id/backfill-functions', requirePermission('project.view'), wrap('
   const result = await prisma.$transaction(async tx => {
     const tasks = await tx.task.findMany({
       where: { requirementDocId: doc.id, deletedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      select: { id: true, title: true, description: true, acceptanceCriteria: true, docItemNo: true, sortOrder: true, priority: true }
+      select: { id: true, title: true, description: true, acceptanceCriteria: true, interactionRequirement: true, interactionWaived: true, docItemNo: true, sortOrder: true, priority: true }
     })
     const { pairs, unmatchedItems, unmatchedTasks } = matchFunctions(parsed.items, tasks)
     const plan = planBackfill(pairs, tasks)

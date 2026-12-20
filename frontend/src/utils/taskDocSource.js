@@ -82,3 +82,12 @@ export function voidedSource(t) {
   const d = t.detachedDoc || {}
   return { docId: d.id ?? null, docNo: d.docNo || null, title: d.title || null }
 }
+
+/**
+ * 0.8.1 从需求文档来的功能没写交互要求(入库时豁免 / 0.8.1 之前的老数据) → 列表 / 卡片在来源文档旁显示「交互待补」小标。
+ * 手工创建(不挂文档)的功能不提示
+ */
+export function interactionMissing(t) {
+  if (!t || !(t.requirementDocId || t.requirementDoc)) return false
+  return !String(t.interactionRequirement ?? t.interaction ?? '').trim()
+}

@@ -486,7 +486,15 @@
     "source_doc_deleted": " (doc deleted)",
     "source_go_hint": "Back to the requirement doc with this item highlighted",
     "acceptance": "Acceptance criteria",
-    "source_doc_line": "- Source @:{'term.reqdoc'}: {p0}"
+    "source_doc_line": "- Source @:{'term.reqdoc'}: {p0}",
+    "interaction": "Interaction",
+    "interaction_fill": "Add",
+    "interaction_waived_hint": "Waived when the functions were generated; interaction still to be written",
+    "interaction_legacy_hint": "This function was imported before interaction was required; still to be written",
+    "interaction_prompt": "Describe who clicks where, what appears, how input is validated, and what success / failure looks like (entry · page or dialog · fields & validation · states & feedback · errors & empty states · permissions · desktop / mobile).",
+    "interaction_ph": "e.g. The supervisor picks a date range on the Packing report page → clicks Search → the table refreshes; an end date before the start date turns the field red; no data shows an empty state",
+    "interaction_required": "Interaction can't be empty",
+    "interaction_saved": "Interaction saved"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 Changes today",
@@ -1937,7 +1945,10 @@
     "doc_empty_guide_pending": "“{name}” has no features yet and is still under review. After approval, open the doc → Features → Generate from doc",
     "doc_empty_guide_go": "Open this doc",
     "voided_source": "Source doc voided",
-    "filter_reqdoc_mine": "mine"
+    "filter_reqdoc_mine": "mine",
+    "interaction_pending": "Interaction TBD",
+    "interaction_pending_waived": "Interaction was waived when the functions were generated; still to be written",
+    "interaction_pending_hint": "From a requirement doc, but has no interaction yet"
   },
   "teams": {
     "team_company_or_business_unit_sub": "Team = company or business unit; sub-groups are managed under \"Sub-groups\" · people can belong to several teams · instant notifications go to each member's team group; members without a team can't be reached precisely",
@@ -2124,7 +2135,7 @@
     "platform_messages_note": "Important notifications (@:{'term.feature'} assigned, timesheet approvals, mentions) are also sent to the person through {p0}.",
     "tab_reqdoc": "Requirement docs",
     "reqdoc_strict": "Strict requirement doc checks",
-    "reqdoc_strict_note": "When on, suggestion-level issues (no acceptance criteria / no numbers / fewer than 3 features / duplicate names) also block uploads and submissions for review. Off by default.",
+    "reqdoc_strict_note": "When on, suggestion-level issues (missing interaction / no acceptance criteria / no numbers / fewer than 3 features / duplicate names) also block uploads and submissions for review. Off by default.",
     "reqdoc_strict_rules": "See the rules in the requirement doc spec"
   },
   "okr": {
@@ -3065,7 +3076,7 @@
     "file_hint": "Accepts .md / .docx / .pdf, up to 10MB per file. The file is checked against the requirement doc spec as soon as you pick it; Word and PDF are converted for preview and the original is kept.",
     "remove_file": "Remove",
     "content_label": "Content",
-    "content_ph": "Write the requirements in Markdown. Put the feature list in a table under \"## 四、功能清单\" (columns: 编号 / 功能名称 / 说明 / 验收标准 / 优先级) so it can be parsed into features.",
+    "content_ph": "Write the requirements in Markdown. Put the feature list in a table under \"## 四、功能清单\" (columns: 编号 / 功能名称 / 说明 / 交互要求 / 验收标准 / 优先级; every feature needs its interaction) so it can be parsed into features.",
     "insert_template": "Insert template",
     "template_confirm": "Replace the current content with the template?",
     "edit_tab": "Edit",
@@ -3137,7 +3148,7 @@
     "extract_zero_title": "No features found. You can:",
     "extract_zero_reason": "The document has no table or list that can be split into features.",
     "extract_way_heading": "Rename the section heading so it contains 「功能」, e.g. \"## 三、功能需求\"",
-    "extract_way_table": "Put the features in one table with four columns: 编号 / 名称 / 说明 / 验收标准 (优先级 optional)",
+    "extract_way_table": "Put the features in one table with five columns: 编号 / 名称 / 说明 / 交互要求 / 验收标准 (优先级 optional)",
     "extract_way_manual": "Add them here one by one, then \"Confirm & import\"",
     "extract_edit_doc": "Edit content",
     "extract_add_manual": "Add one manually",
@@ -3300,12 +3311,26 @@
     "voided_detached_tip": "These {n} item(s) were unlinked when the document was voided (they remain on the board). Listed read-only.",
     "backfill_btn": "Fill missing descriptions & acceptance",
     "backfill_title": "Fill missing descriptions & acceptance",
-    "backfill_confirm": "Re-parse the current text and fill only the empty fields (description / acceptance / number / order / priority). Anything already filled, including manual edits, is left alone. Safe to run again.",
+    "backfill_confirm": "Re-parse the current text and fill only the empty fields (description / acceptance / interaction / number / order / priority). Anything already filled, including manual edits, is left alone. Safe to run again.",
     "backfill_ok": "Fill now",
     "backfill_done": "Matched {matched}, filled {filled}, skipped {skipped} (already had values)",
     "backfill_unmatched": "{n} document items matched no function: {list}",
     "warn_NO_ACCEPTANCE": "This document has no acceptance-criteria column. Consider adding one.",
-    "draft_detail_from": "Description from \"{title}\""
+    "draft_detail_from": "Description from \"{title}\"",
+    "warn_NO_INTERACTION": "This document has no interaction column. Every function needs interaction requirements (who clicks where, what appears, validation, success / failure feedback), or generating functions will be blocked.",
+    "ix_short": "UX: ",
+    "ix_missing_fill": "No interaction · add",
+    "ix_title": "Interaction",
+    "ix_prompt": "Interaction for “{name}”: who clicks where, what appears, how input is validated, what success / failure looks like",
+    "ix_ph": "e.g. The worker scans a box on the Scan page → success: a new row appears at the top with “Received”; duplicate: red “This box was already received”",
+    "ix_required_input": "Interaction can't be empty",
+    "ix_required_title": "Some functions have no interaction requirements",
+    "ix_missing_item": "· #{i} “{name}”",
+    "ix_missing_more": "…{n} in total",
+    "ix_waive_explain": "Add them: go back to the draft and fill each one in (recommended). Generate anyway: these functions are marked “Interaction TBD” and one audit entry is written.",
+    "ix_waive_btn": "Generate anyway (mark TBD)",
+    "ix_go_fill": "Add them",
+    "ix_waived_done": "{n} functions have no interaction and were marked “Interaction TBD”"
   },
   "delivery": {
     "title": "Delivery",
@@ -3583,7 +3608,8 @@
       "bad": "Common failing examples",
       "skill": "Skill prompt (for AI)",
       "template": "Template download",
-      "rules": "Validation rules"
+      "rules": "Validation rules",
+      "interaction": "How to write interaction"
     },
     "copy": "Copy",
     "copied": "Copied",
@@ -3601,7 +3627,7 @@
     "ai_write": "Write a requirement doc with AI",
     "ai_off": "The AI assistant module is off. Copy the text into your usual AI tool.",
     "skill_save_hint": "In a repo you can save it as a skill, e.g. .claude/skills/reqdoc-writer/SKILL.md, so Claude Code / Codex follow it when writing requirement docs.",
-    "template_lead": "A complete sample requirement doc (four features, all five columns). Download it and replace the content with your project; it passes the checks as is.",
+    "template_lead": "A complete sample requirement doc (four features, all six columns, interaction written for each). Download it and replace the content with your project; it passes the checks as is.",
     "rules_lead": "The server is the source of truth: checked once when you pick the file, again on the file actually received when you click Upload, and again on the current content when you submit for review.",
     "rule_effect": "Result",
     "rule_when": "Triggered when",
@@ -3612,6 +3638,12 @@
     "strict_off": "Now: strict checks are OFF (default) — warnings only warn; you can still submit.",
     "strict_where": "Change in System settings → Requirement docs",
     "strict_admin_only": "(only admins can change this in System settings)",
-    "rules_when_checked": "A rejection shows the error code, the reason, three actionable suggestions and a link to this page; for 0 features it also lists every heading in the document and why each was skipped."
+    "rules_when_checked": "A rejection shows the error code, the reason, three actionable suggestions and a link to this page; for 0 features it also lists every heading in the document and why each was skipped.",
+    "interaction_lead": "Every function must state its interaction, written for whoever builds it: who clicks where, what appears, how input is validated, what success / failure looks like. Functions without it are blocked at generation (you can waive explicitly, but they're marked “Interaction TBD” and audited).",
+    "ix_element": "Element",
+    "ix_example": "Example",
+    "ix_good": "Good",
+    "ix_bad": "Bad",
+    "ix_bad_why": "Why it fails: "
   }
 }

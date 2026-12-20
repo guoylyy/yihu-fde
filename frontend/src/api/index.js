@@ -738,7 +738,8 @@ export const fde = {
     approveVoid: (id, rid, comment) => request(`/api/fde/requirement-docs/${id}/void-requests/${rid}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     rejectVoid: (id, rid, comment) => request(`/api/fde/requirement-docs/${id}/void-requests/${rid}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
     extract: (id) => request(`/api/fde/requirement-docs/${id}/extract`, { method: 'POST', body: '{}' }),
-    confirmFunctions: (id, items) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items }) }),
+    // 0.8.1 opts.waiveInteraction = 有功能没写交互要求时显式豁免(标「交互待补」)
+    confirmFunctions: (id, items, opts = {}) => request(`/api/fde/requirement-docs/${id}/functions/confirm`, { method: 'POST', body: JSON.stringify({ items, ...(opts.waiveInteraction ? { waiveInteraction: true } : {}) }) }),
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
     // 0.7.0 P2-a 功能清单排序(ids = 本文档全部功能按新顺序, 不多不少) / 粗排计划({planBucket} 或 {dueDate} 二选一, 都 null = 清空)
     // 0.7.9 历史功能回填(ADMIN, 只填空): {matched, filled, skipped, changes, unmatchedItems, unmatchedTasks}

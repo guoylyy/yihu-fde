@@ -709,6 +709,9 @@ model Task {
   // fromVoidedDoc = 原文档已作废(DETACH 处理), 卡片 / 列表显示灰标「来源文档已作废」
   detachedDocId    BigInt? @map("detached_doc_id")
   fromVoidedDoc    Boolean @default(false) @map("from_voided_doc")
+  // 0.8.1 交互要求(需求文档功能清单「交互要求」列 / 小节「交互：」块原文); 入库时显式豁免的标 interactionWaived(显示「交互待补」)
+  interactionRequirement String? @map("interaction_requirement") @db.Text
+  interactionWaived      Boolean @default(false) @map("interaction_waived")
 
   // v2.8.0(#1143) 路径图: 我作为前置的边 / 我作为后继的边
   successorEdges   TaskDependency[] @relation("DepPredecessor")

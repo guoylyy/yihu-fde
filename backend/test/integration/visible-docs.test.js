@@ -32,7 +32,7 @@ describe('0.7.8 需求文档可见性: 自己提交的必见 + scope + 空态计
     return r.data
   }
   const confirm = async (doc, n) => {
-    const items = Array.from({ length: n }, (_, i) => ({ itemNo: `F-0${i + 1}`, name: `B077 功能${i + 1}` }))
+    const items = Array.from({ length: n }, (_, i) => ({ itemNo: `F-0${i + 1}`, name: `B077 功能${i + 1}`, interaction: '点开弹窗' }))
     const c = await api(PM.token).post(`${R}/${doc.id}/functions/confirm`, { items })
     assert.equal(c.status, 200, c.message)
   }

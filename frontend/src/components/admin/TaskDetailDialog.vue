@@ -95,6 +95,20 @@
               </div>
             </el-col>
             <!-- 1.2.7: 描述按 Markdown 渲染 (需求文档常以 MD 形式写在描述里) -->
+            <!-- 0.8.1 交互要求: 有值展示原文; 从需求文档来但没写(豁免 / 老数据)显示「交互待补」灰标; 有编辑权限可就地补写 -->
+            <el-col :span="24" v-if="task.interactionRequirement || task.requirementDocId" style="margin-top: 12px;" data-test="task-interaction">
+              <div class="info-label ix-label">
+                {{ $t('taskDetailDialog.interaction') }}
+                <el-button
+                  v-if="can('task.edit')" link type="primary" size="small" :loading="ixSaving" data-test="task-interaction-edit" @click="editInteraction"
+                >{{ task.interactionRequirement ? $t('common.edit') : $t('taskDetailDialog.interaction_fill') }}</el-button>
+              </div>
+              <div v-if="task.interactionRequirement" class="info-value ix-text" data-test="task-interaction-text">{{ task.interactionRequirement }}</div>
+              <div v-else class="info-value">
+                <span class="ix-pending" :title="task.interactionWaived ? $t('taskDetailDialog.interaction_waived_hint') : $t('taskDetailDialog.interaction_legacy_hint')" data-test="task-interaction-pending">{{ $t('tasks.interaction_pending') }}</span>
+                <span class="ix-hint">{{ task.interactionWaived ? $t('taskDetailDialog.interaction_waived_hint') : $t('taskDetailDialog.interaction_legacy_hint') }}</span>
+              </div>
+            </el-col>
             <!-- 0.7.6 验收标准(文档拆解时带过来的 [{acNo, text}]) -->
             <el-col :span="24" v-if="acList.length" style="margin-top: 12px;" data-test="task-ac">
               <div class="info-label">{{ $t('taskDetailDialog.acceptance') }}</div>
@@ -434,6 +448,31 @@ async function loadTask() {
 // ============ 0.5.0 实际工时(任务字段) ============
 const hoursDraft = ref(null)
 watch(task, (t) => { hoursDraft.value = t?.actualHours ?? null })
+// 0.8.1 补写 / 修改交互要求(PUT /tasks/:id interactionRequirement; 补上后后端清掉「交互待补」)
+const ixSaving = ref(false)
+async function editInteraction() {
+  let value
+  try {
+    const r = await ElMessageBox.prompt($t('taskDetailDialog.interaction_prompt'), $t('taskDetailDialog.interaction'), {
+      inputType: 'textarea', inputValue: task.value.interactionRequirement || '', inputPlaceholder: $t('taskDetailDialog.interaction_ph'),
+      inputValidator: v => (String(v || '').trim() ? true : $t('taskDetailDialog.interaction_required')),
+      confirmButtonText: $t('common.save'), cancelButtonText: $t('common.cancel'), customClass: 'ix-prompt'
+    })
+    value = String(r.value).trim()
+  } catch { return }
+  ixSaving.value = true
+  try {
+    await fde.tasks.update(task.value.id, { interactionRequirement: value })
+    task.value = { ...task.value, interactionRequirement: value, interactionWaived: false }
+    ElMessage.success($t('taskDetailDialog.interaction_saved'))
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    ixSaving.value = false
+  }
+}
+
 async function saveHours(v) {
   if (!task.value) return
   const next = v ?? null
@@ -605,6 +644,11 @@ function renderContent(text) {
 .detail-aw-row { margin-bottom: 12px; }
 .info-label { font-size: 12px; color: #909399; margin-bottom: 4px; }
 .ac-list { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; color: #1c1917; }
+/* 0.8.1 交互要求 */
+.ix-label { display: flex; align-items: center; gap: 6px; }
+.ix-text { white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.7; color: #1c1917; background: #faf9f7; border-left: 3px solid #d6d3d1; padding: 6px 10px; border-radius: 4px; }
+.ix-pending { display: inline-block; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 20px; }
+.ix-hint { margin-left: 8px; color: #a8a29e; font-size: 12px; }
 .ac-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #78716c; margin-right: 6px; }
 /* 0.7.6 手机: 三列信息改两列, 长标题 / 原文换行不撑破 */
 @media (max-width: 600px) {
@@ -658,4 +702,10 @@ function renderContent(text) {
 .asset-sug-name { font-weight: 600; color: var(--el-color-primary); text-decoration: none; }
 .asset-sug-sum { color: var(--el-text-color-regular); flex: 1; min-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-sug-hit { color: var(--el-text-color-secondary); font-size: 12px; }
+</style>
+
+<style>
+/* 0.8.1 补写交互要求的输入框(消息框挂在 body 上, 不能 scoped) */
+.ix-prompt { max-width: calc(100vw - 24px); }
+.ix-prompt textarea { min-height: 120px !important; }
 </style>

@@ -15,11 +15,11 @@ const FIVE = `# 装箱系统 需求文档
 
 ## 四、功能清单
 
-| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 |
-|---|---|---|---|---|
-| F-01 | 装箱日报汇总 | 汇总 | 合计正确 | P0 |
-| F-02 | 箱号扫码录入 | 扫码 | 1 秒内 | P0 |
-| F-03 | 异常上报 | 拍照 | 5 分钟内 | P1 |
+| 编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级 |
+|---|---|---|---|---|---|
+| F-01 | 装箱日报汇总 | 汇总 | 主管点「汇总」选区间，表格刷新 | 合计正确 | P0 |
+| F-02 | 箱号扫码录入 | 扫码 | 工人扫码，列表顶部出现新行；重复箱号红字提示 | 1 秒内 | P0 |
+| F-03 | 异常上报 | 拍照 | 点「上报」弹窗拍照，提交成功 toast | 5 分钟内 | P1 |
 `
 const PROSE = `# 仓库系统需求
 
@@ -47,7 +47,7 @@ const TWO_COL = `# 两列表格
 `
 
 describe('reqdoc 校验规则', () => {
-  test('规则清单: 5 条拒绝 + 4 条建议, code 与 ERR 对得上, 每条拒绝都有三条建议', () => {
+  test('规则清单: 5 条拒绝 + 5 条建议(0.8.1 + W_NO_INTERACTION), code 与 ERR 对得上, 每条拒绝都有三条建议', () => {
     assert.deepEqual(RULES.map(r => r.code), [...BLOCK_CODES, ...WARN_CODES])
     for (const r of RULES) assert.equal(r.level, r.code.startsWith('W_') ? 'WARN' : 'BLOCK')
     for (const c of BLOCK_CODES) {
@@ -71,7 +71,7 @@ describe('reqdoc 校验规则', () => {
     assert.equal(big.message, '文件 11.0 MB，超过 10 MB 上限')
   })
 
-  test('① 五列表格 → 通过: 已识别 3 个功能, 来自「## 四、功能清单」', () => {
+  test('① 六列表格(0.8.1 含交互要求) → 通过: 已识别 3 个功能, 来自「## 四、功能清单」', () => {
     const r = decide(contentChecks(FIVE))
     assert.equal(r.verdict, 'PASS')
     assert.equal(r.blocked, false)
@@ -107,7 +107,7 @@ describe('reqdoc 校验规则', () => {
     assert.deepEqual(b.data.tables.map(t => [t.section, t.reason]), [['## 三、非功能需求', 'EXCLUDED']])
     assert.equal(b.suggestions.length, 3)
     assert.match(b.suggestions[0], /「功能」/)
-    assert.match(b.suggestions[1], /编号 \| 功能名称 \| 说明 \| 验收标准 \| 优先级/)
+    assert.match(b.suggestions[1], /编号 \| 功能名称 \| 说明 \| 交互要求 \| 验收标准 \| 优先级/)
     assert.match(b.suggestions[2], /模板/)
     // 表格缺名称列: 说得出「认不出功能名称列」
     const noName = decide(contentChecks('# x\n\n## 功能清单\n\n| 编号 | 优先级 |\n|---|---|\n| 1 | P0 |\n'))
@@ -115,20 +115,20 @@ describe('reqdoc 校验规则', () => {
     assert.equal(noName.blocking[0].data.skippedHeadings.find(h => h.title === '## 功能清单').reason, 'NO_TABLE')
   })
 
-  test('④ 两列表格(无验收、无编号) → WARN: 恰好两条建议, 仍可提交', () => {
+  test('④ 两列表格(无交互、无验收、无编号) → WARN: 恰好三条建议, 仍可提交', () => {
     const r = decide(contentChecks(TWO_COL))
     assert.equal(r.verdict, 'WARN')
     assert.equal(r.blocked, false)
-    assert.deepEqual(r.warnings.map(w => w.code), ['W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
+    assert.deepEqual(r.warnings.map(w => w.code), ['W_NO_INTERACTION', 'W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
     assert.equal(r.summary, '已识别 3 个功能，来自「## 功能」')
   })
 
   test('建议: 少于 3 条 / 名称重复(忽略空格大小写); 名称里带编号不算缺编号', () => {
-    const w = itemWarnings([{ name: '日报', itemNo: 'F1', acceptanceCriteria: 'x' }, { name: ' 日 报', itemNo: 'F2', acceptanceCriteria: null }])
+    const w = itemWarnings([{ name: '日报', itemNo: 'F1', acceptanceCriteria: 'x', interaction: 'i' }, { name: ' 日 报', itemNo: 'F2', acceptanceCriteria: null, interaction: 'i' }])
     assert.deepEqual(w.map(x => x.code), ['W_FEW_ITEMS', 'W_DUP_NAMES'])
     assert.match(w[1].message, /「日报」×2/)
     assert.deepEqual(itemWarnings([]), [])
-    const r = decide(contentChecks('# x\n\n## 功能\n\n| 功能名称 | 验收标准 |\n|---|---|\n| F1 日报 | a |\n| F2 扫码 | b |\n| F3 导出 | c |\n'))
+    const r = decide(contentChecks('# x\n\n## 功能\n\n| 功能名称 | 交互 | 验收标准 |\n|---|---|---|\n| F1 日报 | 点开 | a |\n| F2 扫码 | 扫码 | b |\n| F3 导出 | 点导出 | c |\n'))
     assert.equal(r.verdict, 'PASS', JSON.stringify(r.warnings))
   })
 
@@ -136,10 +136,10 @@ describe('reqdoc 校验规则', () => {
     const strict = decide({ ...contentChecks(TWO_COL), strict: true })
     assert.equal(strict.verdict, 'REJECT')
     assert.equal(strict.strict, true)
-    assert.match(strict.summary, /严格校验已开启：下面 2 条建议要改完才能提交/)
+    assert.match(strict.summary, /严格校验已开启：下面 3 条建议要改完才能提交/)
     const e = rejectionError(strict)
     assert.equal(e.kind, 'REQDOC_STRICT')
-    assert.equal(e.details.warnings.length, 2)
+    assert.equal(e.details.warnings.length, 3)
     assert.equal(decide({ ...contentChecks(FIVE), strict: true }).verdict, 'PASS')
     assert.equal(rejectionError(decide(contentChecks(PROSE))).kind, 'REQDOC_NO_FUNCTIONS')
   })

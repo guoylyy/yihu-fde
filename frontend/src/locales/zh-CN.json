@@ -486,7 +486,15 @@
     "source_doc_deleted": "（文档已删除）",
     "source_go_hint": "回到需求文档并高亮这一条",
     "acceptance": "验收标准",
-    "source_doc_line": "- 来源@:{'term.reqdoc'}：{p0}"
+    "source_doc_line": "- 来源@:{'term.reqdoc'}：{p0}",
+    "interaction": "交互要求",
+    "interaction_fill": "补写",
+    "interaction_waived_hint": "生成功能时已显式豁免，交互要求待补",
+    "interaction_legacy_hint": "这个功能入库时还没有交互要求，待补",
+    "interaction_prompt": "写清：谁、在哪点、弹出什么、怎么校验、成功/失败怎么提示（入口 · 页面或弹窗 · 字段与校验 · 状态与反馈 · 异常与空态 · 权限 · 桌面/手机）",
+    "interaction_ph": "例：主管在「装箱日报」页选日期区间 → 点「查询」→ 表格刷新；结束日早于开始日时日期框标红；无数据显示空态",
+    "interaction_required": "交互要求不能为空",
+    "interaction_saved": "交互要求已保存"
   },
   "todayChangesDrawer": {
     "changes_today": "📊 今日变化",
@@ -1937,7 +1945,10 @@
     "doc_empty_guide_pending": "「{name}」还没有拆解功能，文档还在审批中；批准后去文档详情 → 功能清单 → 从文档生成功能",
     "doc_empty_guide_go": "打开这份文档",
     "voided_source": "来源文档已作废",
-    "filter_reqdoc_mine": "我提交的"
+    "filter_reqdoc_mine": "我提交的",
+    "interaction_pending": "交互待补",
+    "interaction_pending_waived": "生成功能时显式豁免了交互要求，待补",
+    "interaction_pending_hint": "来自需求文档，但还没有交互要求"
   },
   "teams": {
     "team_company_or_business_unit_sub": "团队 = 公司或事业部，公司下的小组在「小组管理」维护 · 一人可属多个团队 · 即时消息通知按成员所属团队定位接收群，未设团队的成员将无法精准触达",
@@ -2124,7 +2135,7 @@
     "platform_messages_note": "重要通知（@:{'term.feature'}指派、工时审批、{'@'}提及）同时经{p0}发到本人。",
     "tab_reqdoc": "需求文档",
     "reqdoc_strict": "需求文档严格校验",
-    "reqdoc_strict_note": "打开后，「建议」类问题（缺验收标准 / 缺编号 / 少于 3 个功能 / 功能名称重复）也会拦下上传和提交评审。默认关。",
+    "reqdoc_strict_note": "打开后，「建议」类问题（缺交互要求 / 缺验收标准 / 缺编号 / 少于 3 个功能 / 功能名称重复）也会拦下上传和提交评审。默认关。",
     "reqdoc_strict_rules": "规则见《需求文档规范》"
   },
   "okr": {
@@ -3065,7 +3076,7 @@
     "file_hint": "支持 .md / .docx / .pdf，单个文件不超过 10MB。选好文件会立即按《需求文档规范》校验；Word 和 PDF 会转成预览，原件一并保存。",
     "remove_file": "移除",
     "content_label": "正文",
-    "content_ph": "用 Markdown 写需求。功能清单放在「## 四、功能清单」下的表格里（列：编号 / 功能名称 / 说明 / 验收标准 / 优先级），之后可以一键解析成功能。",
+    "content_ph": "用 Markdown 写需求。功能清单放在「## 四、功能清单」下的表格里（列：编号 / 功能名称 / 说明 / 交互要求 / 验收标准 / 优先级；每个功能都要写交互要求），之后可以一键解析成功能。",
     "insert_template": "插入模板",
     "template_confirm": "用模板覆盖当前正文？",
     "edit_tab": "编辑",
@@ -3137,7 +3148,7 @@
     "extract_zero_title": "没解析出功能，可以这样办：",
     "extract_zero_reason": "文档里没有能拆成功能的表格或列表。",
     "extract_way_heading": "把功能所在章节的标题改成含「功能」二字，比如「## 三、功能需求」",
-    "extract_way_table": "把功能做成一张表格，四列：编号 / 名称 / 说明 / 验收标准（优先级可选）",
+    "extract_way_table": "把功能做成一张表格，五列：编号 / 名称 / 说明 / 交互要求 / 验收标准（优先级可选）",
     "extract_way_manual": "在这里手工逐条添加，然后「确认入库」",
     "extract_edit_doc": "去改正文",
     "extract_add_manual": "手工添加一条",
@@ -3300,12 +3311,26 @@
     "voided_detached_tip": "以下 {n} 个功能在作废时已解除绑定（仍在看板里），这里只读列出。",
     "backfill_btn": "补齐缺失的描述与验收",
     "backfill_title": "补齐缺失的描述与验收",
-    "backfill_confirm": "按当前正文重新解析，只给「描述 / 验收标准 / 编号 / 排序 / 优先级」为空的功能补值；已有内容（包括手工改过的）一律不覆盖。可重复执行，第二次不会再改。",
+    "backfill_confirm": "按当前正文重新解析，只给「描述 / 验收标准 / 交互要求 / 编号 / 排序 / 优先级」为空的功能补值；已有内容（包括手工改过的）一律不覆盖。可重复执行，第二次不会再改。",
     "backfill_ok": "开始补齐",
     "backfill_done": "配上 {matched} 条，补齐 {filled} 条，跳过 {skipped} 条（已有值）",
     "backfill_unmatched": "{n} 条文档条目没配上已有功能：{list}",
     "warn_NO_ACCEPTANCE": "本文档没有验收标准列，建议补充",
-    "draft_detail_from": "说明取自「{title}」"
+    "draft_detail_from": "说明取自「{title}」",
+    "warn_NO_INTERACTION": "本文档没有交互要求列；每个功能都要写交互要求（谁点哪、出现什么、怎么校验、成功/失败提示），否则生成功能时会被拦下",
+    "ix_short": "交互：",
+    "ix_missing_fill": "缺交互要求 · 补写",
+    "ix_title": "交互要求",
+    "ix_prompt": "「{name}」的交互要求：谁、在哪点、弹出什么、怎么校验、成功/失败怎么提示",
+    "ix_ph": "例：工人在扫码页扫箱号 → 成功：列表顶部插入一行并提示「已入库」；重复箱号：红字「该箱号已入库」",
+    "ix_required_input": "交互要求不能为空",
+    "ix_required_title": "有功能缺少交互要求",
+    "ix_missing_item": "· 第 {i} 条「{name}」",
+    "ix_missing_more": "…共 {n} 条",
+    "ix_waive_explain": "去补写：回到草稿逐条补上（推荐）。仍然生成：这些功能会标「交互待补」，并记一条审计。",
+    "ix_waive_btn": "仍然生成（标交互待补）",
+    "ix_go_fill": "去补写",
+    "ix_waived_done": "{n} 个功能没有交互要求，已标「交互待补」"
   },
   "delivery": {
     "title": "交付视图",
@@ -3583,7 +3608,8 @@
       "bad": "常见不合格示例",
       "skill": "Skill 描述（给 AI 用）",
       "template": "模板下载",
-      "rules": "校验规则"
+      "rules": "校验规则",
+      "interaction": "交互要求怎么写"
     },
     "copy": "复制",
     "copied": "已复制",
@@ -3601,7 +3627,7 @@
     "ai_write": "用 AI 写需求文档",
     "ai_off": "AI 助手模块未开启，可复制后交给你常用的 AI 工具。",
     "skill_save_hint": "工程里可以把它存成 skill，例如 .claude/skills/reqdoc-writer/SKILL.md，让 Claude Code / Codex 写需求文档时自动遵守。",
-    "template_lead": "一份完整的示例需求文档（四个功能、五列表格齐全），下载后改成你的项目内容即可，本身就能通过校验。",
+    "template_lead": "一份完整的示例需求文档（四个功能、六列表格齐全，每条都写了交互要求），下载后改成你的项目内容即可，本身就能通过校验。",
     "rules_lead": "以服务端为准：上传时预检一次、点「上传」时按真正收到的文件再查一次、提交评审时按当前正文再查一次。",
     "rule_effect": "结果",
     "rule_when": "什么时候触发",
@@ -3612,6 +3638,12 @@
     "strict_off": "当前：严格校验关闭（默认）—— 「会提示」的只提示，仍可提交。",
     "strict_where": "在 系统设置 → 需求文档 里切换",
     "strict_admin_only": "（只有管理员能在系统设置里切换）",
-    "rules_when_checked": "拒绝时界面会给出错误码、原因、三条可操作的建议和本页链接；0 个功能时还会列出文档里所有标题和各自被跳过的原因。"
+    "rules_when_checked": "拒绝时界面会给出错误码、原因、三条可操作的建议和本页链接；0 个功能时还会列出文档里所有标题和各自被跳过的原因。",
+    "interaction_lead": "每个功能都必须写交互要求——写给做的人看：谁、在哪点、弹出什么、怎么校验、成功/失败怎么提示。没有交互要求的功能，生成时会被拦下（可显式豁免，但会标「交互待补」并记审计）。",
+    "ix_element": "要素",
+    "ix_example": "示例",
+    "ix_good": "正例",
+    "ix_bad": "反例",
+    "ix_bad_why": "为什么不行："
   }
 }

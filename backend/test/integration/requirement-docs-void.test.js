@@ -19,7 +19,7 @@ import { api, createTestUser, uniqName } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
-const mdOf = (title, n) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 |\n|---|---|\n${Array.from({ length: n }, (_, i) => `| F-${i + 1} | B077 功能 ${i + 1} |`).join('\n')}\n`
+const mdOf = (title, n) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 交互要求 |\n|---|---|---|\n${Array.from({ length: n }, (_, i) => `| F-${i + 1} | B077 功能 ${i + 1} | 点开弹窗 |`).join('\n')}\n`
 
 describe('0.7.7 需求文档移除 / 作废 + 作废审批', () => {
   let BOSS, BOSS2, PM, BIZ, ENG, ENG2, P
@@ -68,7 +68,7 @@ describe('0.7.7 需求文档移除 / 作废 + 作废审批', () => {
     assert.equal(r.status, 200, r.message)
     let taskIds = []
     if (n) {
-      const items = Array.from({ length: n }, (_, i) => ({ itemNo: `F-${i + 1}`, name: `B077 功能 ${i + 1}` }))
+      const items = Array.from({ length: n }, (_, i) => ({ itemNo: `F-${i + 1}`, name: `B077 功能 ${i + 1}`, interaction: '点开弹窗' }))
       const c = await api(who.token).post(`${R}/${r.data.id}/functions/confirm`, { items })
       assert.equal(c.status, 200, c.message)
       taskIds = c.data.createdIds.map(String)

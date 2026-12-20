@@ -22,13 +22,13 @@ const MD = `# 装箱系统 需求文档 v1
 
 ## 四、功能清单
 
-| 优先级 | 编号 | 功能名称 | 验收标准 | 说明 |
-|---|---|---|---|---|
-| P0 | F-01 | 装箱日报汇总 | 选区间后合计正确 | 按日期区间汇总各工段完成箱数 |
-|  |  |  |  |  |
-| P1 | F-02 | 试搭通知单 PDF | 下载可打开 | 按现场模板生成 |
-|---|---|---|---|---|
-| 低 | F-03 | 箱号扫码录入 | 扫码即入库 | 手持终端 |
+| 优先级 | 编号 | 功能名称 | 验收标准 | 说明 | 交互说明 |
+|---|---|---|---|---|---|
+| P0 | F-01 | 装箱日报汇总 | 选区间后合计正确 | 按日期区间汇总各工段完成箱数 | 主管点「汇总」选区间，表格刷新 |
+|  |  |  |  |  |  |
+| P1 | F-02 | 试搭通知单 PDF | 下载可打开 | 按现场模板生成 | 点「生成」下载 PDF |
+|---|---|---|---|---|---|
+| 低 | F-03 | 箱号扫码录入 | 扫码即入库 | 手持终端 | 扫码后列表顶部出现新行 |
 
 ## 五、数据与接口影响
 无
@@ -186,14 +186,14 @@ describe('需求文档 P1-a', () => {
     assert.equal(r.status, 200, r.message)
     assert.equal(r.data.total, 3)
     assert.equal(r.data.items.length, 3)
-    assert.deepEqual(r.data.items[0], { itemNo: 'F-01', name: '装箱日报汇总', description: '按日期区间汇总各工段完成箱数', acceptanceCriteria: '选区间后合计正确', priority: 'URGENT', priorityRaw: 'P0', line: 10 })
+    assert.deepEqual(r.data.items[0], { itemNo: 'F-01', name: '装箱日报汇总', description: '按日期区间汇总各工段完成箱数', interaction: '主管点「汇总」选区间，表格刷新', acceptanceCriteria: '选区间后合计正确', priority: 'URGENT', priorityRaw: 'P0', line: 10 })
     assert.equal(r.data.items[2].priority, 'LOW')
     assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(d.id) } }), before, 'extract 不落库')
 
     // 0.7.2 响应带来源: 用的哪条策略、哪个章节、表头、跳过的章节
     assert.equal(r.data.strategy, 'S1')
     assert.equal(r.data.sectionTitle, '## 四、功能清单')
-    assert.deepEqual(r.data.tableHeader, ['优先级', '编号', '功能名称', '验收标准', '说明'])
+    assert.deepEqual(r.data.tableHeader, ['优先级', '编号', '功能名称', '验收标准', '说明', '交互说明'])
     assert.deepEqual(r.data.skippedHeadings, [{ title: '## 一、背景', line: 3, reason: 'EXCLUDED' }])
 
     const none = await api(PM.token).post(R, { projectId: String(P.id), title: '没有功能清单', contentMd: '# x\n\n## 一、背景\n\n随便写写\n' })
@@ -205,12 +205,12 @@ describe('需求文档 P1-a', () => {
     // 0.7.2 ⑦ 错误里带全部标题(含跳过原因) + 建议文案
     assert.deepEqual(e.raw.details.headings, ['# x', '## 一、背景'])
     assert.deepEqual(e.raw.details.skippedHeadings.map(h => h.reason), ['DOC_TITLE', 'EXCLUDED'])
-    assert.equal(e.raw.details.suggestion, '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字')
+    assert.equal(e.raw.details.suggestion, '把功能写成一个表格（列：编号/名称/说明/交互要求/验收标准/优先级），或把标题改成含「功能」二字')
     assert.ok(e.message.includes('把标题改成含「功能」二字'))
   })
 
   test('0.7.2 「## 三、功能需求」写法: extract → S2 + 来源章节 → confirm 入库条数一致; LEGACY 仍不能解析', async () => {
-    const md = '# 仓储升级需求说明书\n\n## 一、项目背景\n人工记账。\n\n## 三、功能需求\n\n| 序号 | 功能名称 | 描述 |\n|---|---|---|\n| 1 | 入库扫码 | PDA 扫码 |\n| 2 | 库位推荐 | 按品类 |\n| 3 | 出库复核 | 二次扫码 |\n\n## 四、非功能需求\n\n| 编号 | 需求 |\n|---|---|\n| N1 | 性能 |\n'
+    const md = '# 仓储升级需求说明书\n\n## 一、项目背景\n人工记账。\n\n## 三、功能需求\n\n| 序号 | 功能名称 | 描述 | 交互 |\n|---|---|---|---|\n| 1 | 入库扫码 | PDA 扫码 | 扫码后提示入库成功 |\n| 2 | 库位推荐 | 按品类 | 入库页带出推荐 |\n| 3 | 出库复核 | 二次扫码 | 扫错红字提示 |\n\n## 四、非功能需求\n\n| 编号 | 需求 |\n|---|---|\n| N1 | 性能 |\n'
     const d = await api(PM.token).post(R, { projectId: String(P.id), title: '功能需求写法', contentMd: md })
     assert.equal(d.status, 200, d.message)
     docIds.push(d.data.id)
@@ -618,7 +618,7 @@ describe('需求文档 P1-a', () => {
     const md = await r.text()
     assert.ok(md.includes('## 四、功能清单'), '正文原样')
     assert.ok(md.includes('## 附：功能清单（系统确认）'))
-    assert.ok(md.includes('| F-01 | 装箱日报汇总 | 按日期区间汇总各工段完成箱数 | 选区间后合计正确 | URGENT | TODO |'))
+    assert.ok(md.includes('| F-01 | 装箱日报汇总 | 按日期区间汇总各工段完成箱数 | 主管点「汇总」选区间，表格刷新 | 选区间后合计正确 | URGENT | TODO |'))
     const trail = md.split('\n').find(l => l.includes(' 提交（'))
     assert.ok(trail && trail.includes(`${PM.name} 提交`) && trail.includes(`${BOSS.name} 批准`) && trail.includes('「按此执行」'), trail)
     assert.ok(md.includes('共 1 条，已解决 0 条，未解决 1 条。'))

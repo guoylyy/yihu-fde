@@ -86,6 +86,7 @@ export async function latestEvent(ids, event, before = null) {
 export const TASK_SELECT = {
   id: true, title: true, status: true, projectId: true, requirementDocId: true, docItemNo: true,
   assigneeId: true, dueDate: true, planBucket: true, startedAt: true, acceptanceCriteria: true, sortOrder: true,
+  interactionRequirement: true, interactionWaived: true,
   project: { select: { id: true, code: true, name: true } }
 }
 
@@ -313,7 +314,8 @@ function csvCell(v) {
 }
 const mdCell = s => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
 // 0.7.0 P2-a: 补「项目名称」「计划」两列; CSV 首行就是表头(口径不再写进表里)
-export const EXPORT_COLUMNS = ['项目名称', '需求文档编号', '需求文档标题', '功能编号', '功能名称', '验收标准', '计划', '状态', '负责人', '完成时间']
+// 0.8.1: 补「交互要求」(在验收标准前; 空且入库时豁免的写「（交互待补）」)
+export const EXPORT_COLUMNS = ['项目名称', '需求文档编号', '需求文档标题', '功能编号', '功能名称', '交互要求', '验收标准', '计划', '状态', '负责人', '完成时间']
 
 /** RFC 5987 filename*: encodeURIComponent 之外再编码 ' ( ) * (它们不是 attr-char) */
 export function rfc5987(s) {
@@ -361,6 +363,7 @@ router.get('/export', requirePermission('project.view'), wrap('export', async (r
     Number(a.id - b.id))
   const rows = tasks.map(t => [
     t.project?.name || '', t._doc?.docNo || '', t._doc?.title || '（未关联需求文档）', t.docItemNo || `#${t.id}`, t.title,
+    t.interactionRequirement || (t.interactionWaived ? '（交互待补）' : ''),
     acceptanceToText(t.acceptanceCriteria) || '', planText(t), STATUS_ZH[t.status] || t.status, t._assignee?.name || '',
     fmtCst(lastDone.get(String(t.id)))
   ])

@@ -296,11 +296,26 @@ export function extractFailure(err) {
   }
 }
 
+/**
+ * 0.8.1 确认入库被拦(422 INTERACTION_REQUIRED: 有功能没写交互要求) → {message, missing:[{index, itemNo, name}]}; 别的错误返回 null
+ */
+export function interactionFailure(err) {
+  const body = err?.data
+  if (!body || body.error !== 'INTERACTION_REQUIRED') return null
+  const missing = Array.isArray(body.data?.missing) ? body.data.missing : []
+  return { message: body.message || '', missing }
+}
+
+/** 0.8.1 草稿里缺交互要求的条目(1 起序号, 与后端 422 的「第 N 条」同口径) */
+export function draftInteractionGaps(drafts) {
+  return (drafts || []).map((d, i) => ({ index: i + 1, itemNo: d.itemNo || null, name: d.name || '', ok: !!String(d.interaction ?? '').trim() })).filter(x => !x.ok).map(({ ok, ...x }) => x)
+}
+
 /** 手工添加的一条草稿(没有原文行号, line = 0); 名称空返回 null */
 export function manualDraft(name, seq = 0) {
   const n = String(name ?? '').trim()
   if (!n) return null
-  return { itemNo: null, name: n.slice(0, 200), description: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 0, manual: seq + 1 }
+  return { itemNo: null, name: n.slice(0, 200), description: null, interaction: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 0, manual: seq + 1 }
 }
 
 // ---------------- 目录 ----------------

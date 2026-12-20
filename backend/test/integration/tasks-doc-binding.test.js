@@ -14,7 +14,7 @@ import { api, createTestUser, uniqName } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
-const mdOf = (title, rows) => `# ${title}\n\n## 一、背景\n\n说明\n\n## 二、范围\n\n本期\n\n## 三、角色\n\n仓管\n\n## 四、功能清单\n\n| 优先级 | 编号 | 功能名称 | 验收标准 |\n|---|---|---|---|\n${rows.map(([no, name]) => `| P1 | ${no} | ${name} | 能用 |`).join('\n')}\n\n## 五、非功能需求\n\n| 编号 | 名称 |\n|---|---|\n| N-1 | 性能 |\n`
+const mdOf = (title, rows) => `# ${title}\n\n## 一、背景\n\n说明\n\n## 二、范围\n\n本期\n\n## 三、角色\n\n仓管\n\n## 四、功能清单\n\n| 优先级 | 编号 | 功能名称 | 交互要求 | 验收标准 |\n|---|---|---|---|---|\n${rows.map(([no, name]) => `| P1 | ${no} | ${name} | 点开弹窗，保存成功提示 | 能用 |`).join('\n')}\n\n## 五、非功能需求\n\n| 编号 | 名称 |\n|---|---|\n| N-1 | 性能 |\n`
 
 describe('0.7.4 功能 ↔ 需求文档 绑定可见 + 按文档筛选', () => {
   let PM, ENG, OUT, P, D1, D2, manual

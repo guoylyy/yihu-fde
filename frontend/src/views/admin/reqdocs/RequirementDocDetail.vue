@@ -221,6 +221,17 @@
                     <span v-else class="rdd-fn-name">{{ row.name }}</span>
                     <!-- 0.7.9 草稿里预览说明首句(说明来自表格说明列 / 「### F1 xxx」小节) -->
                     <div v-if="drafts && row.description" class="rdd-fn-desc" :title="row.detailTitle ? $t('reqdoc.draft_detail_from', { title: row.detailTitle }) : ''" data-test="rdd-draft-desc">{{ firstSentence(row.description, 40) }}</div>
+                    <!-- 0.8.1 交互要求(必填): 草稿里有就预览首句, 点了可改; 没有就红字「缺交互要求 · 补写」 -->
+                    <template v-if="drafts">
+                      <button
+                        v-if="row.interaction" type="button" class="rdd-fn-ix" :title="row.interaction" data-test="rdd-draft-ix" @click="editDraftInteraction(row)"
+                      ><b>{{ $t('reqdoc.ix_short') }}</b>{{ firstSentence(row.interaction, 40) }}</button>
+                      <button v-else type="button" class="rdd-ix-miss" data-test="rdd-draft-ix-missing" @click="editDraftInteraction(row)">{{ $t('reqdoc.ix_missing_fill') }}</button>
+                    </template>
+                    <span
+                      v-else-if="row.id && row.interactionPending" class="rdd-ix-pending" :title="row.interactionWaived ? $t('tasks.interaction_pending_waived') : $t('tasks.interaction_pending_hint')"
+                      data-test="rdd-fn-ix-pending"
+                    >{{ $t('tasks.interaction_pending') }}</span>
                     <el-button
                       v-if="!drafts && !doc.voided" link size="small" class="rdd-fn-cmt" :title="$t('reqdoc.comment_function')" data-test="rdd-fn-comment"
                       @click="openFunctionComposer(row, $event)"
@@ -440,7 +451,7 @@ import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
   exportFilename, filenameFromDisposition,
   PLAN_BUCKETS, moveItem, dropTarget, planLabel, hasPlan, planBody, functionStats, sameOrder,
-  extractSourceText, extractFailure, manualDraft
+  extractSourceText, extractFailure, manualDraft, interactionFailure
 } from './reqDocUtils.js'
 
 const route = useRoute()
@@ -784,9 +795,19 @@ async function addManual() {
 async function doConfirm() {
   busy.value = 'confirm'
   try {
-    const items = drafts.value.map(({ itemNo, name, description, acceptanceCriteria, priority }) => ({ itemNo, name, description, acceptanceCriteria, priority }))
-    const r = await fde.requirementDocs.confirmFunctions(doc.value.id, items)
+    const items = drafts.value.map(({ itemNo, name, description, interaction, acceptanceCriteria, priority }) => ({ itemNo, name, description, interaction, acceptanceCriteria, priority }))
+    let r
+    try {
+      r = await fde.requirementDocs.confirmFunctions(doc.value.id, items)
+    } catch (e) {
+      // 0.8.1 有功能没写交互要求 → 422: 说清第几条, 让人选「去补写」或「仍然生成（标交互待补）」
+      const fail = interactionFailure(e)
+      if (!fail) throw e
+      if (!(await askWaiveInteraction(fail))) return
+      r = await fde.requirementDocs.confirmFunctions(doc.value.id, items, { waiveInteraction: true })
+    }
     ElMessage.success($t('reqdoc.imported', { c: r.created, u: r.updated }))
+    if (r.interactionWaived) ElMessage.warning({ message: $t('reqdoc.ix_waived_done', { n: r.interactionWaived }), duration: 5000 })
     for (const w of r.warnings || []) ElMessage.warning({ message: $t(`reqdoc.warn_${w.code}`), duration: 4000 })
     drafts.value = null
     await reload()
@@ -795,6 +816,35 @@ async function doConfirm() {
   } finally {
     busy.value = ''
   }
+}
+
+// 0.8.1 422 INTERACTION_REQUIRED 的二次确认: 取消 = 留在草稿里去补(第一条缺的那行闪一下); 确认 = 显式豁免
+async function askWaiveInteraction(fail) {
+  const list = fail.missing.slice(0, 8).map(m => $t('reqdoc.ix_missing_item', { i: m.index, name: m.name })).join('\n')
+  const more = fail.missing.length > 8 ? `\n${$t('reqdoc.ix_missing_more', { n: fail.missing.length })}` : ''
+  try {
+    await ElMessageBox.confirm(`${fail.message}\n\n${list}${more}\n\n${$t('reqdoc.ix_waive_explain')}`, $t('reqdoc.ix_required_title'), {
+      type: 'warning', confirmButtonText: $t('reqdoc.ix_waive_btn'), cancelButtonText: $t('reqdoc.ix_go_fill'),
+      distinguishCancelAndClose: true, customClass: 'rdd-ix-box'
+    })
+    return true
+  } catch (action) {
+    const first = fail.missing[0]
+    if (action === 'cancel' && first && drafts.value?.[first.index - 1]) editDraftInteraction(drafts.value[first.index - 1])
+    return false
+  }
+}
+
+// 0.8.1 草稿里补写 / 修改一条的交互要求(只改本地草稿, 入库时一起提交)
+async function editDraftInteraction(row) {
+  try {
+    const r = await ElMessageBox.prompt($t('reqdoc.ix_prompt', { name: row.name }), $t('reqdoc.ix_title'), {
+      inputType: 'textarea', inputValue: row.interaction || '', inputPlaceholder: $t('reqdoc.ix_ph'),
+      inputValidator: v => (String(v || '').trim() ? true : $t('reqdoc.ix_required_input')),
+      confirmButtonText: $t('common.confirm'), cancelButtonText: $t('common.cancel'), customClass: 'rdd-ix-box'
+    })
+    row.interaction = String(r.value).trim()
+  } catch { /* 取消 */ }
 }
 
 // ---------------- 功能排序(0.7.0 P2-a) ----------------
@@ -1341,6 +1391,14 @@ onBeforeUnmount(() => {
 .rdd-fn-name { font-weight: 500; }
 /* 0.7.9 草稿说明首句 / 回填条 */
 .rdd-fn-desc { font-size: 11px; color: #868580; line-height: 1.4; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+/* 0.8.1 交互要求: 草稿预览 / 缺失红字(可点补写) / 已入库的「交互待补」灰标 */
+.rdd-fn-ix { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 11px; color: #5b5a55; line-height: 1.4; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdd-fn-ix b { font-weight: 600; color: #2e7d4f; margin-right: 2px; }
+.rdd-fn-ix:hover { text-decoration: underline; }
+.rdd-ix-miss { display: inline-block; margin-top: 3px; padding: 1px 6px; border: 1px solid #f3c1bd; border-radius: 4px; background: #fdf1f0; color: #c0392b; font-size: 11px; line-height: 1.5; cursor: pointer; white-space: nowrap; }
+.rdd-ix-miss:hover { background: #fbe3e1; }
+.rdd-ix-pending { display: inline-block; margin-top: 3px; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 11px; line-height: 18px; white-space: nowrap; }
+@media (max-width: 767px) { .rdd-ix-miss { min-height: 32px; line-height: 28px; } }
 .rdd-backfill { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .rdd-backfill-res { font-size: 12px; color: #57534e; }
 /* 0.7.4 功能清单 → 功能详情 */
@@ -1432,6 +1490,10 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+/* 0.8.1 交互要求被拦的确认框 / 补写框: 保留换行, 手机上不溢出 */
+.rdd-ix-box { max-width: calc(100vw - 24px); }
+.rdd-ix-box .el-message-box__message p { white-space: pre-line; word-break: break-word; }
+.rdd-ix-box textarea { min-height: 120px !important; }
 .rdd-plan-on { font-weight: 600; color: #d2521e !important; }
 
 /* 布局的 el-main 是 overflow:auto, 会让目录 / 右栏的 position:sticky 失效(页面是 window 滚动)。

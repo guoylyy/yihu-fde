@@ -21,13 +21,13 @@
       <main class="rs-main">
         <!-- ① 一句话结论 -->
         <section id="rs-summary" class="rs-card rs-summary" data-test="spec-section-summary">
-          <h2>{{ NUMS[0] }} {{ $t('reqdocSpec.sec.summary') }}</h2>
+          <h2>{{ num('summary') }} {{ $t('reqdocSpec.sec.summary') }}</h2>
           <p v-for="(l, i) in SPEC_SUMMARY" :key="i">{{ l }}</p>
         </section>
 
         <!-- ② 必备结构 -->
         <section id="rs-structure" class="rs-card" data-test="spec-section-structure">
-          <h2>{{ NUMS[1] }} {{ $t('reqdocSpec.sec.structure') }}</h2>
+          <h2>{{ num('structure') }} {{ $t('reqdocSpec.sec.structure') }}</h2>
           <div class="rs-code-wrap">
             <pre class="rs-code" data-test="spec-skeleton">{{ SPEC_SKELETON }}</pre>
             <el-button size="small" class="rs-copy" data-test="spec-copy-skeleton" @click="copy(SPEC_SKELETON, 'skeleton')">
@@ -52,9 +52,34 @@
           </div>
         </section>
 
-        <!-- ③ 可接受的等价写法 -->
+        <!-- ③ 0.8.1 交互要求怎么写: 七个要素各一条示例 + 正例 / 反例 -->
+        <section id="rs-interaction" class="rs-card rs-ix" data-test="spec-section-interaction">
+          <h2>{{ num('interaction') }} {{ $t('reqdocSpec.sec.interaction') }}</h2>
+          <p class="rs-lead">{{ $t('reqdocSpec.interaction_lead') }}</p>
+          <div class="rs-table-wrap">
+            <table class="rs-table" data-test="spec-ix-elements">
+              <thead><tr><th>{{ $t('reqdocSpec.ix_element') }}</th><th>{{ $t('reqdocSpec.ix_example') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="e in SPEC_INTERACTION.elements" :key="e.el"><td class="nowrap"><strong>{{ e.el }}</strong></td><td>{{ e.example }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="rs-ix-pair">
+            <article class="rs-ix-good" data-test="spec-ix-good">
+              <div class="rs-bad-head"><span class="rs-ok">✓</span><h3>{{ $t('reqdocSpec.ix_good') }} · {{ SPEC_INTERACTION.good.title }}</h3></div>
+              <p>{{ SPEC_INTERACTION.good.text }}</p>
+            </article>
+            <article class="rs-bad" data-test="spec-ix-bad">
+              <div class="rs-bad-head"><span class="rs-x">✗</span><h3>{{ $t('reqdocSpec.ix_bad') }} · {{ SPEC_INTERACTION.bad.title }}</h3><code class="rs-bad-code">W_NO_INTERACTION</code></div>
+              <pre class="rs-code rs-code-sm">{{ SPEC_INTERACTION.bad.text }}</pre>
+              <p><strong>{{ $t('reqdocSpec.ix_bad_why') }}</strong>{{ SPEC_INTERACTION.bad.why }}</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ④ 可接受的等价写法 -->
         <section id="rs-alternatives" class="rs-card" data-test="spec-section-alternatives">
-          <h2>{{ NUMS[2] }} {{ $t('reqdocSpec.sec.alternatives') }}</h2>
+          <h2>{{ num('alternatives') }} {{ $t('reqdocSpec.sec.alternatives') }}</h2>
           <p class="rs-lead">{{ $t('reqdocSpec.alternatives_lead') }}</p>
           <div v-for="a in SPEC_ALTERNATIVES" :key="a.title" class="rs-alt">
             <h3>{{ a.title }}</h3>
@@ -65,7 +90,7 @@
 
         <!-- ④ 常见不合格示例 -->
         <section id="rs-bad" class="rs-card" data-test="spec-section-bad">
-          <h2>{{ NUMS[3] }} {{ $t('reqdocSpec.sec.bad') }}</h2>
+          <h2>{{ num('bad') }} {{ $t('reqdocSpec.sec.bad') }}</h2>
           <div class="rs-bad-grid">
             <article v-for="(b, i) in SPEC_BAD_EXAMPLES" :key="b.key" class="rs-bad" :data-test="`spec-bad-${i + 1}`">
               <div class="rs-bad-head">
@@ -82,7 +107,7 @@
 
         <!-- ⑤ Skill 描述 -->
         <section id="rs-skill" class="rs-card" data-test="spec-section-skill">
-          <h2>{{ NUMS[4] }} {{ $t('reqdocSpec.sec.skill') }}</h2>
+          <h2>{{ num('skill') }} {{ $t('reqdocSpec.sec.skill') }}</h2>
           <p class="rs-lead">{{ $t('reqdocSpec.skill_lead') }}</p>
           <div class="rs-code-wrap">
             <pre class="rs-code rs-skill" data-test="spec-skill">{{ SPEC_SKILL }}</pre>
@@ -99,7 +124,7 @@
 
         <!-- ⑥ 模板下载 -->
         <section id="rs-template" class="rs-card" data-test="spec-section-template">
-          <h2>{{ NUMS[5] }} {{ $t('reqdocSpec.sec.template') }}</h2>
+          <h2>{{ num('template') }} {{ $t('reqdocSpec.sec.template') }}</h2>
           <p>{{ $t('reqdocSpec.template_lead') }}</p>
           <a :href="templateHref" download="reqdoc-template.md" class="rs-btn-link" data-test="spec-download">
             <el-button type="primary" :icon="Download">reqdoc-template.md</el-button>
@@ -109,7 +134,7 @@
 
         <!-- ⑦ 校验规则清单(服务端为准) -->
         <section id="rs-rules" class="rs-card" data-test="spec-section-rules">
-          <h2>{{ NUMS[6] }} {{ $t('reqdocSpec.sec.rules') }}</h2>
+          <h2>{{ num('rules') }} {{ $t('reqdocSpec.sec.rules') }}</h2>
           <p class="rs-lead">{{ $t('reqdocSpec.rules_lead') }}</p>
           <div class="rs-strict" :class="{ on: strict }" data-test="spec-strict">
             {{ strict ? $t('reqdocSpec.strict_on') : $t('reqdocSpec.strict_off') }}
@@ -153,10 +178,12 @@ import { useAssistant } from '@/composables/useAssistant.js'
 import { copyText } from '@/views/admin/projects/projectSummaryUtils.js'
 import { TEMPLATE_URL } from '@/views/admin/reqdocs/reqDocCheck.js'
 import {
-  SPEC_SUMMARY, SPEC_SKELETON, SPEC_COLUMNS, SPEC_ALTERNATIVES, SPEC_BAD_EXAMPLES, SPEC_SKILL, FALLBACK_RULES, SPEC_SECTIONS
+  SPEC_SUMMARY, SPEC_SKELETON, SPEC_COLUMNS, SPEC_ALTERNATIVES, SPEC_BAD_EXAMPLES, SPEC_SKILL, FALLBACK_RULES, SPEC_SECTIONS, SPEC_INTERACTION
 } from './reqDocSpecContent.js'
 
-const NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦']
+const NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧']
+// 0.8.1 序号跟着目录走(中间插了「交互要求怎么写」)
+const num = k => NUMS[SPEC_SECTIONS.indexOf(k)]
 const router = useRouter()
 const { prefill } = useAssistant()
 const rules = ref(FALLBACK_RULES)
@@ -249,13 +276,19 @@ onMounted(async () => {
 .rs-strict a { color: #d2521e; }
 .rs-strict-note { margin-top: 4px; white-space: normal; }
 .rs-rule-title { font-size: 12px; color: #5c574f; margin-top: 2px; }
+/* 0.8.1 交互要求 */
+.rs-ix { border-left: 4px solid #2e7d4f; }
+.rs-ix-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.rs-ix-good { border: 1px solid #bbf7d0; background: #f6fef9; border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.rs-ix-good p { font-size: 13px !important; }
+.rs-ok { color: #15803d; font-weight: 800; }
 
 @media (max-width: 860px) {
   .rs-layout { flex-direction: column; gap: 12px; }
   .rs-toc { position: static; width: 100%; flex-direction: row; flex-wrap: wrap; }
   .rs-toc a { padding: 4px 8px; background: #f6f5f2; }
   .rs-card { padding: 16px 14px; }
-  .rs-bad-grid { grid-template-columns: minmax(0, 1fr); }
+  .rs-bad-grid, .rs-ix-pair { grid-template-columns: minmax(0, 1fr); }
   .rs-title { font-size: 20px; }
 }
 </style>

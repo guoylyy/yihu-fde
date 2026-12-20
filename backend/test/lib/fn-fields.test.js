@@ -70,8 +70,11 @@ describe('0.7.9 解析: 名称拆编号 + 功能小节', () => {
     assert.equal(r.strategy, 'S2')
     assert.deepEqual(r.items.map(i => [i.itemNo, i.name, i.detailTitle]), [['F1', '工作中心与标准周期', 'F1 工作中心与标准周期'], ['F2', '优先级', 'F2 优先级']])
     const [f1, f2] = r.items
-    assert.equal(f1.description, '- 维护工作中心清单：名称、顺序、负责人。\n\n**交互需求**\n\n- 每行一个工作中心，可拖动调整顺序。\n\n- 落在哪里：系统设置，新增一个分区\n- 现有基础：现有 11 道工序')
+    // 0.8.1: 小节里的「**交互需求**」块进交互要求, 不再混在说明里
+    assert.equal(f1.description, '- 维护工作中心清单：名称、顺序、负责人。\n\n- 落在哪里：系统设置，新增一个分区\n- 现有基础：现有 11 道工序')
+    assert.equal(f1.interaction, '- 每行一个工作中心，可拖动调整顺序。')
     assert.equal(f1.acceptanceCriteria, '拖动后顺序保存\n未归属的工序给出提示')
+    assert.equal(f2.interaction, null, 'F2 小节没写交互')
     assert.ok(!f2.description.includes('订单带优先级标记'), '编号小节「### F2 优先级」优先于同名的业务规则小节')
     assert.equal(f2.acceptanceCriteria, '修改后各看板即时更新')
     assert.ok(!f2.description.includes('全局验收'), '文末的全局验收标准不算进某一条')
@@ -91,8 +94,8 @@ describe('0.7.9 解析: 名称拆编号 + 功能小节', () => {
   })
 
   test('没有验收 → warnings 带 NO_ACCEPTANCE; 有一条就不提示; 空清单不提示', () => {
-    assert.deepEqual(parseWarnings([{ acceptanceCriteria: null }]), [{ code: 'NO_ACCEPTANCE', message: NO_ACCEPTANCE_HINT }])
-    assert.deepEqual(parseWarnings([{ acceptanceCriteria: null }, { acceptanceCriteria: 'x' }]), [])
+    assert.deepEqual(parseWarnings([{ acceptanceCriteria: null, interaction: 'i' }]), [{ code: 'NO_ACCEPTANCE', message: NO_ACCEPTANCE_HINT }])
+    assert.deepEqual(parseWarnings([{ acceptanceCriteria: null, interaction: 'i' }, { acceptanceCriteria: 'x' }]), [])
     assert.deepEqual(parseWarnings([]), [])
     assert.equal(NO_ACCEPTANCE_HINT, '本文档没有验收标准列，建议补充')
   })

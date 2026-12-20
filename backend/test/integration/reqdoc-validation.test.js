@@ -1,6 +1,6 @@
 // 0.8.0 需求文档校验(服务端为准): 上传预检 POST /validate、新建时二次校验、提交评审时再校验、规则清单、模板下载、严格模式
-// 六种文档: ① 五列表格 → 通过 ② 只有图片 → REQDOC_EMPTY ③ 散文 → REQDOC_NO_FUNCTIONS(标题清单 + 跳过原因 + 三条建议)
-//           ④ 两列表格 → 通过 + 两条建议 ⑤ 同名 → REQDOC_DUPLICATE_TITLE(带已有文档链接) ⑥ 11MB → REQDOC_FILE_TOO_LARGE
+// 六种文档: ① 六列表格(0.8.1 含交互要求) → 通过 ② 只有图片 → REQDOC_EMPTY ③ 散文 → REQDOC_NO_FUNCTIONS(标题清单 + 跳过原因 + 三条建议)
+//           ④ 两列表格 → 通过 + 三条建议(0.8.1 多了 W_NO_INTERACTION) ⑤ 同名 → REQDOC_DUPLICATE_TITLE(带已有文档链接) ⑥ 11MB → REQDOC_FILE_TOO_LARGE
 // 严格模式是全局开关: 本文件自己起一个后端进程去开它(设置按进程缓存), 共用的测试后端不受影响, 别的文件不会被误拦。
 // 造数一律 B080 前缀; 自建项目 / 账号, after 里全删
 import { describe, test, before, after } from 'node:test'
@@ -25,11 +25,11 @@ const FIVE = t => `# ${t}
 
 ## 四、功能清单
 
-| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 |
-|---|---|---|---|---|
-| F-01 | 装箱日报汇总 | 汇总各工段箱数 | 合计与明细一致 | P0 |
-| F-02 | 箱号扫码录入 | 手持终端扫码 | 1 秒内入库 | P0 |
-| F-03 | 异常上报 | 拍照上报 | 主管 5 分钟内收到 | P1 |
+| 编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级 |
+|---|---|---|---|---|---|
+| F-01 | 装箱日报汇总 | 汇总各工段箱数 | 主管点「汇总」选区间，表格刷新 | 合计与明细一致 | P0 |
+| F-02 | 箱号扫码录入 | 手持终端扫码 | 工人扫码，列表顶部出现新行 | 1 秒内入库 | P0 |
+| F-03 | 异常上报 | 拍照上报 | 点「上报」弹窗拍照，提交成功提示 | 主管 5 分钟内收到 | P1 |
 `
 const PROSE = t => `# ${t}
 
@@ -121,7 +121,7 @@ describe('0.8.0 需求文档校验', () => {
     // ④ 两列表格: 通过 + 两条建议
     const two = await form(`${R}/validate`, { projectId: P.id }, md(TWO_COL('B080 两列'), 'two.md'))
     assert.equal(two.data.verdict, 'WARN')
-    assert.deepEqual(two.data.warnings.map(w => w.code), ['W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
+    assert.deepEqual(two.data.warnings.map(w => w.code), ['W_NO_INTERACTION', 'W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
     // ⑥ 11MB / 类型不对: 预检同样 200 + REJECT
     const big = await form(`${R}/validate`, {}, md('x'.repeat(11 * 1024 * 1024), 'big.md'))
     assert.equal(big.status, 200)
@@ -142,7 +142,7 @@ describe('0.8.0 需求文档校验', () => {
     assert.equal(ok.data.validation.verdict, 'PASS')
     const two = await form(R, { projectId: P.id }, md(TWO_COL('B080 两列'), 'two.md'))
     assert.equal(two.status, 200, '有建议仍可提交')
-    assert.equal(two.data.validation.warnings.length, 2)
+    assert.equal(two.data.validation.warnings.length, 3)
 
     const cases = [
       [md('# B080 空\n\n![](a.png)\n', 'empty.md'), 'REQDOC_EMPTY', 8322],
@@ -213,11 +213,11 @@ describe('0.8.0 需求文档校验', () => {
     assert.equal(ex.status, 200, ex.message)
     assert.equal(ex.data.validation.verdict, 'WARN')
     assert.deepEqual(ex.data.validation.blocking, [])
-    assert.deepEqual(ex.data.validation.warnings.map(w => w.code), ['W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
+    assert.deepEqual(ex.data.validation.warnings.map(w => w.code), ['W_NO_INTERACTION', 'W_NO_ACCEPTANCE', 'W_NO_ITEM_NO'])
 
     const rules = await api(PM.token).get(`${R}/validation-rules`)
     assert.equal(rules.status, 200)
-    assert.equal(rules.data.rules.length, 9)
+    assert.equal(rules.data.rules.length, 10)
     assert.equal(rules.data.strict, false)
     assert.equal(rules.data.maxBytes, 10 * 1024 * 1024)
     assert.equal(rules.data.templateUrl, '/docs/templates/reqdoc-template.md')
@@ -313,7 +313,7 @@ describe('0.8.0 严格模式(独立后端进程, 不影响共用测试后端)', 
     assert.equal(pre.data.verdict, 'REJECT')
     assert.equal(pre.data.strict, true)
     assert.deepEqual(pre.data.blocking, [])
-    assert.equal(pre.data.warnings.length, 2)
+    assert.equal(pre.data.warnings.length, 3)
     assert.match(pre.data.summary, /严格校验已开启/)
     const blocked = await postForm(base, PM.token, R, { projectId: P.id }, md(TWO_COL('B080 严格两列'), 'two.md'))
     assert.equal(blocked.status, 422)

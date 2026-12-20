@@ -18,7 +18,7 @@
   ├ 知识库                       /admin/knowledge          knowledge.view
   └ 开发上手                     /admin/onboarding         全员
 文档中心（0.8.0）
-  └ 需求文档规范                 /admin/docs/reqdoc-spec   全员（上传需求文档弹窗顶部也链到这里）
+  └ 需求文档规范                 /admin/docs/reqdoc-spec   全员（上传需求文档弹窗顶部也链到这里；0.8.1 起含「交互要求怎么写」）
 设置
   ├ 工程师管理 / 能力矩阵        /admin/engineers、/admin/engineer-profiles   engineer.view
   ├ 用户管理                     /admin/users              user.view

@@ -12,7 +12,7 @@ import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../
 import { isArchivedStatus } from '../../services/projectArchive.js'
 import { parseActualHours, hoursOut, taskOut, INVALID, ACTUAL_HOURS_MSG } from '../../lib/taskHours.js'
 import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
-import { locateFunction } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位
+import { locateFunction, INTERACTION_MAX } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位; 0.8.1 交互要求上限
 import { logInternalAction } from '../../lib/audit.js'
 import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
 
@@ -122,6 +122,14 @@ const TASK_SOURCES = ['CUSTOMER', 'REVIEW', 'PATROL', 'SELF', 'AI']   // v2.8.0(
 
 // v2.1.8(#510) 验收自动化: AC checklist 结构校验 —— [{acNo, text, level}], level 缺省随任务 reviewLevel
 const REVIEW_LEVELS = ['L1_API', 'L2_UI', 'L3_STATIC']
+/** 0.8.1 交互要求: 空 → null, 超长 → false(调用方回 400), 其余去首尾空白 */
+function cleanInteraction(raw) {
+  if (raw == null) return null
+  const s = String(raw).trim()
+  if (!s) return null
+  return s.length > INTERACTION_MAX ? false : s
+}
+
 function normalizeAcceptance(raw, res) {
   if (raw === undefined) return undefined
   if (raw === null) return null
@@ -807,6 +815,7 @@ router.post('/', requirePermission('task.create'), async (req, res) => {
     // v2.1.8(#510): AC/验收级别预校验
     const acClean = normalizeAcceptance(req.body.acceptanceCriteria, res)
     if (acClean === false) return
+    if (cleanInteraction(req.body.interactionRequirement) === false) return res.status(400).json({ code: 9002, message: `交互要求过长(上限 ${INTERACTION_MAX} 字)` })
     if (req.body.reviewLevel && !REVIEW_LEVELS.includes(req.body.reviewLevel)) {
       return res.status(400).json({ code: 9002, message: `reviewLevel 必须为 ${REVIEW_LEVELS.join('/')}` })
     }
@@ -833,6 +842,8 @@ router.post('/', requirePermission('task.create'), async (req, res) => {
         // v2.1.0 小组制: 可选挂组
         // v2.1.8(#510) 验收自动化: AC checklist + 验收级别
         acceptanceCriteria: acClean ?? undefined,
+        // 0.8.1 交互要求(可选; 从需求文档入库的功能走 confirm, 那里必填)
+        interactionRequirement: cleanInteraction(req.body.interactionRequirement) ?? null,
         reviewLevel: REVIEW_LEVELS.includes(req.body.reviewLevel) ? req.body.reviewLevel : 'L1_API',
         // v2.1.13(#563): 来源标注 + 创建人留痕(识别增量需求口径依赖创建人=负责人判断)
         source: req.body.source || null,
@@ -964,6 +975,13 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
         return res.status(400).json({ code: 9002, message: `reviewLevel 必须为 ${REVIEW_LEVELS.join('/')}` })
       }
       data.reviewLevel = req.body.reviewLevel || 'L1_API'
+    }
+    // 0.8.1 交互要求: 补上了就不再是「交互待补」; 传空串 / null 清空
+    if (req.body.interactionRequirement !== undefined) {
+      const ix = cleanInteraction(req.body.interactionRequirement)
+      if (ix === false) return res.status(400).json({ code: 9002, message: `交互要求过长(上限 ${INTERACTION_MAX} 字)` })
+      data.interactionRequirement = ix
+      if (ix) data.interactionWaived = false
     }
     // v2.1.13(#563): 来源标注; 传空串/null 清空回未标注
     if (req.body.source !== undefined) {

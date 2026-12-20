@@ -20,12 +20,12 @@ const MD_FIVE = `# B079 五列文档
 
 ## 四、功能清单
 
-| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 |
-|---|---|---|---|---|
-| F-01 | 装箱日报汇总 | 按日期区间汇总各工段完成箱数 | 选区间后合计正确<br>导出与页面一致 | P0 |
-| F-02 | 试搭通知单 | 按现场模板生成 PDF | 下载可打开 | 高 |
-| F-03 | 库位推荐 | 按品类推荐空库位 | 推荐的库位为空 | P2 |
-| F-04 | 出库复核 | 出库前二次扫码 | 扫错给出提示 | 低 |
+| 编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级 |
+|---|---|---|---|---|---|
+| F-01 | 装箱日报汇总 | 按日期区间汇总各工段完成箱数 | 主管点「汇总」选区间，表格刷新 | 选区间后合计正确<br>导出与页面一致 | P0 |
+| F-02 | 试搭通知单 | 按现场模板生成 PDF | 点「生成」后下载 PDF | 下载可打开 | 高 |
+| F-03 | 库位推荐 | 按品类推荐空库位 | 入库页自动带出推荐库位 | 推荐的库位为空 | P2 |
+| F-04 | 出库复核 | 出库前二次扫码 | 扫错红字提示并震动 | 扫错给出提示 | 低 |
 `
 
 const MD_TWO = `# B079 两列文档
@@ -143,6 +143,9 @@ describe('0.7.9 功能字段 + 回填 + 快速指派 / 批量', () => {
     ])
     assert.deepEqual(rows[0].acceptanceCriteria, [{ acNo: 'AC-1', text: '选区间后合计正确' }, { acNo: 'AC-2', text: '导出与页面一致' }])
     assert.deepEqual(rows[3].acceptanceCriteria, [{ acNo: 'AC-1', text: '扫错给出提示' }])
+    assert.deepEqual(rows.map(t => [t.interactionRequirement, t.interactionWaived]), [
+      ['主管点「汇总」选区间，表格刷新', false], ['点「生成」后下载 PDF', false], ['入库页自动带出推荐库位', false], ['扫错红字提示并震动', false]
+    ])
     for (const t of rows) console.log(`ℹ ① ${t.docItemNo} | ${t.title} | 说明=${t.description} | 验收=${JSON.stringify(t.acceptanceCriteria)} | 优先级=${t.priority} | 排序=${t.sortOrder}`)
   })
 
@@ -150,8 +153,10 @@ describe('0.7.9 功能字段 + 回填 + 快速指派 / 批量', () => {
     D.two = await createDoc(uniqName('B079 两列'), MD_TWO)
     const ex = await api(PM.token).post(`${R}/${D.two.id}/extract`)
     assert.equal(ex.status, 200, ex.message)
-    assert.deepEqual(ex.data.warnings, [{ code: 'NO_ACCEPTANCE', message: '本文档没有验收标准列，建议补充' }])
-    const c = await api(PM.token).post(`${R}/${D.two.id}/functions/confirm`, { items: ex.data.items })
+    assert.deepEqual(ex.data.warnings.map(w => w.code), ['NO_ACCEPTANCE', 'NO_INTERACTION'])
+    assert.equal(ex.data.warnings[0].message, '本文档没有验收标准列，建议补充')
+    // 0.8.1 两列表格没有交互要求: 这里显式豁免(交互要求的 422 另见 reqdoc-interaction.test.js)
+    const c = await api(PM.token).post(`${R}/${D.two.id}/functions/confirm`, { items: ex.data.items, waiveInteraction: true })
     assert.equal(c.status, 200, c.message)
     assert.equal(c.data.warnings[0].code, 'NO_ACCEPTANCE')
     const rows = await fns(D.two)
@@ -162,7 +167,7 @@ describe('0.7.9 功能字段 + 回填 + 快速指派 / 批量', () => {
     D.legacy = await createDoc(uniqName('B079 老文档'), MD_LEGACY)
     // 模拟 0.7.8 之前的入库: 只有名称(带 F1 前缀), 说明 / 编号 / 验收全空
     const c = await api(PM.token).post(`${R}/${D.legacy.id}/functions/confirm`, {
-      items: ['F1 工作中心与标准周期', 'F2 装箱节点', 'F3 自动倒排'].map(name => ({ name }))
+      items: ['F1 工作中心与标准周期', 'F2 装箱节点', 'F3 自动倒排'].map(name => ({ name })), waiveInteraction: true
     })
     assert.equal(c.status, 200, c.message)
     assert.equal((await api(PM.token).post(`${R}/${D.legacy.id}/submit`)).status, 200)
@@ -183,7 +188,11 @@ describe('0.7.9 功能字段 + 回填 + 快速指派 / 批量', () => {
     rows = await fns(D.legacy)
     assert.deepEqual(rows.map(t => t.docItemNo), ['F1', 'F2', 'F3'])
     assert.ok(rows[0].description.startsWith('- 维护工作中心清单：名称、顺序、负责人。'), rows[0].description)
-    assert.ok(rows[0].description.includes('**交互需求**'))
+    // 0.8.1 小节里的「**交互需求**」块回填进交互要求(只填空), 不再混在说明里; 补上后不再「交互待补」
+    assert.ok(!rows[0].description.includes('**交互需求**'), rows[0].description)
+    assert.deepEqual([rows[0].interactionRequirement, rows[0].interactionWaived], ['- 每行一个工作中心，可拖动调整顺序。', false])
+    assert.deepEqual(rows.slice(1).map(t => [t.interactionRequirement, t.interactionWaived]), [[null, true], [null, true]], 'F2 / F3 文档里没写交互, 仍是交互待补')
+    assert.ok(r1.data.changes.find(x => x.itemNo === 'F1').fields.includes('interactionRequirement'))
     assert.ok(rows[0].description.includes('- 落在哪里：系统设置'))
     assert.ok(!rows[1].description.includes('客户交期 − 提前天数'), 'F2 用的是「### F2 装箱节点」, 不是同名的业务规则小节')
     assert.deepEqual(rows[1].acceptanceCriteria, [{ acNo: 'AC-1', text: '填客户交期后装箱节点自动算出' }, { acNo: 'AC-2', text: '冻结期内不能改' }])

@@ -15,7 +15,7 @@ import { api, createTestUser, uniqName } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
-const mdOf = (title, rows) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 |\n|---|---|\n${rows.map(([no, name]) => `| ${no} | ${name} |`).join('\n')}\n`
+const mdOf = (title, rows) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 交互要求 |\n|---|---|---|\n${rows.map(([no, name]) => `| ${no} | ${name} | 点开弹窗，保存成功提示 |`).join('\n')}\n`
 
 describe('0.7.6 规划页按需求文档: 左侧 / 右侧 / 看板 三处条数一致', () => {
   let BOSS, PM, P

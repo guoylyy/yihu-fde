@@ -43,14 +43,14 @@ describe('需求文档 P2-a 功能排序 / 粗排计划', () => {
     assert.equal(c.status, 200, c.message)
     doc = c.data
     const cf = await pm.post(`${R}/${doc.id}/functions/confirm`, {
-      items: ['F-01', 'F-02', 'F-03', 'F-04'].map(no => ({ itemNo: no, name: `功能${no}` }))
+      items: ['F-01', 'F-02', 'F-03', 'F-04'].map(no => ({ itemNo: no, name: `功能${no}`, interaction: '点开弹窗' }))
     })
     assert.equal(cf.status, 200, cf.message)
     for (const f of cf.data.functions) ids[f.itemNo] = String(f.id)
 
     const c2 = await pm.post(R, { projectId: String(P.id), title: uniqName('另一份RD'), contentMd: reqdocMd('另一份'), docType: 'MD' })
     otherDoc = c2.data
-    const cf2 = await pm.post(`${R}/${otherDoc.id}/functions/confirm`, { items: [{ itemNo: 'X-01', name: '别的文档的功能' }] })
+    const cf2 = await pm.post(`${R}/${otherDoc.id}/functions/confirm`, { items: [{ itemNo: 'X-01', name: '别的文档的功能', interaction: '点开弹窗' }] })
     ids['X-01'] = String(cf2.data.functions[0].id)
   })
 
@@ -120,7 +120,7 @@ describe('需求文档 P2-a 功能排序 / 粗排计划', () => {
   test('② 新确认入库的功能排到最后; 重新确认不带 planBucket 不清掉已设计划', async () => {
     const p = await plan(ids['F-01'], { planBucket: 'NEXT_WEEK' })
     assert.equal(p.status, 200, p.message)
-    const cf = await pm.post(`${R}/${doc.id}/functions/confirm`, { items: [{ itemNo: 'F-01', name: '功能F-01 改名' }, { itemNo: 'F-05', name: '功能F-05' }] })
+    const cf = await pm.post(`${R}/${doc.id}/functions/confirm`, { items: [{ itemNo: 'F-01', name: '功能F-01 改名' }, { itemNo: 'F-05', name: '功能F-05', interaction: '点开弹窗' }] })
     assert.equal(cf.status, 200, cf.message)
     ids['F-05'] = String(cf.data.createdIds[0])
     const list = (await pm.get(`${R}/${doc.id}/functions`)).data.list

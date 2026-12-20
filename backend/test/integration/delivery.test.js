@@ -44,11 +44,11 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.equal(c.status, 200, c.message)
     doc = c.data
     const items = [
-      { itemNo: 'F-01', name: '装箱日报', acceptanceCriteria: '合计正确\n导出一致', planBucket: 'THIS_WEEK' },
-      { itemNo: 'F-02', name: '通知单', acceptanceCriteria: '可下载', planBucket: 'THIS_WEEK' },
-      { itemNo: 'F-03', name: '扫码录入', planBucket: 'NEXT_WEEK' },
-      { itemNo: 'F-04', name: '月报', planBucket: 'THIS_MONTH' },
-      { itemNo: 'F-05', name: '=SUM(A1)', planBucket: 'THIS_WEEK' }   // 公式开头: 导出要防注入
+      { itemNo: 'F-01', name: '装箱日报', interaction: '点开弹窗，保存成功提示', acceptanceCriteria: '合计正确\n导出一致', planBucket: 'THIS_WEEK' },
+      { itemNo: 'F-02', name: '通知单', interaction: '点开弹窗，保存成功提示', acceptanceCriteria: '可下载', planBucket: 'THIS_WEEK' },
+      { itemNo: 'F-03', name: '扫码录入', interaction: '点开弹窗，保存成功提示', planBucket: 'NEXT_WEEK' },
+      { itemNo: 'F-04', name: '月报', interaction: '点开弹窗，保存成功提示', planBucket: 'THIS_MONTH' },
+      { itemNo: 'F-05', name: '=SUM(A1)', interaction: '点开弹窗，保存成功提示', planBucket: 'THIS_WEEK' }   // 公式开头: 导出要防注入
     ]
     const cf = await pm.post(`${R}/${doc.id}/functions/confirm`, { items })
     assert.equal(cf.status, 200, cf.message)
@@ -220,6 +220,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.deepEqual([r.data.byDoc[0].total, r.data.byDoc[0].done], [3, 2])
   })
 
+  const recs0 = lines => lines.slice(1)
   test('⑦ 导出 CSV: BOM + 首行即表头 + 中文列名(含项目名称 / 计划) + 防公式注入; 口径在响应头; md 也能导; 行数与流水一致', async () => {
     const res = await fetch(`${BASE}${D}/export?month=2025-03&projectId=${P.id}&format=csv`, { headers: { Authorization: `Bearer ${PM.token}` } })
     assert.equal(res.status, 200)
@@ -237,7 +238,8 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     const buf = Buffer.from(await res.arrayBuffer())
     assert.deepEqual([...buf.subarray(0, 3)], [0xEF, 0xBB, 0xBF], 'UTF-8 BOM')
     const lines = buf.toString('utf8').slice(1).trimEnd().split('\r\n')
-    assert.equal(lines[0], '项目名称,需求文档编号,需求文档标题,功能编号,功能名称,验收标准,计划,状态,负责人,完成时间', '首行就是表头')
+    assert.equal(lines[0], '项目名称,需求文档编号,需求文档标题,功能编号,功能名称,交互要求,验收标准,计划,状态,负责人,完成时间', '首行就是表头')
+    assert.ok(recs0(lines).find(l => l.includes(',F-01,')).includes(',点开弹窗，保存成功提示,'), '0.8.1 交互要求列')
     assert.ok(!buf.toString('utf8').includes('# 交付清单'), 'CSV 里不再有口径注释行')
     assert.equal(Number(res.headers.get('x-export-rows')), 2)
     const recs = lines.slice(1)   // 记录之间是 \r\n; 单元格里的换行是 \n(在引号里), 不会被切开
@@ -277,7 +279,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     const mdLines = mdText.replace(/^\uFEFF/, '').split('\n')
     assert.match(mdLines[0], /^# 交付清单 2025-03 · /)
     assert.match(mdLines[2], /^> 口径：该月有交付流水/)
-    assert.match(mdText, /\| 项目名称 \| 需求文档编号 \| 需求文档标题 \| 功能编号 \| 功能名称 \| 验收标准 \| 计划 \| 状态 \| 负责人 \| 完成时间 \|/)
+    assert.match(mdText, /\| 项目名称 \| 需求文档编号 \| 需求文档标题 \| 功能编号 \| 功能名称 \| 交互要求 \| 验收标准 \| 计划 \| 状态 \| 负责人 \| 完成时间 \|/)
     assert.equal((await pm.get(`${D}/export?month=2025-03&projectId=${P.id}&format=xlsx`)).status, 400)
   })
 

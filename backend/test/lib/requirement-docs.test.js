@@ -55,7 +55,7 @@ describe('extractFunctions: 第四节表格 → 功能草稿', () => {
     const md = `## 4. 功能清单\n\n| 优先级 | 功能名称 | 编号 |\n|:--|:-:|--:|\n| 低 | 甲 | A1 |\n| | 乙 | A2 |\n`
     const items = extractFunctions(md)
     assert.equal(items.length, 2)
-    assert.deepEqual(items[0], { itemNo: 'A1', name: '甲', description: null, acceptanceCriteria: null, priority: 'LOW', priorityRaw: '低', line: 5 })
+    assert.deepEqual(items[0], { itemNo: 'A1', name: '甲', description: null, interaction: null, acceptanceCriteria: null, priority: 'LOW', priorityRaw: '低', line: 5 })
     assert.equal(items[1].priority, 'MEDIUM')
   })
 
@@ -231,7 +231,7 @@ describe('0.7.2 解析策略: 真实写法 fixtures', () => {
     assert.deepEqual(r.tableHeader, ['编号', '功能名称', '说明', '验收标准', '优先级'])
     assert.equal(r.items.length, 4)
     assert.deepEqual(r.items.map(i => i.priority), ['URGENT', 'HIGH', 'MEDIUM', 'LOW'])
-    assert.deepEqual(r.items[0], { itemNo: 'F-01', name: '装箱日报汇总', description: '按日期区间汇总', acceptanceCriteria: '合计正确', priority: 'URGENT', priorityRaw: 'P0', line: 15 })
+    assert.deepEqual(r.items[0], { itemNo: 'F-01', name: '装箱日报汇总', description: '按日期区间汇总', interaction: null, acceptanceCriteria: '合计正确', priority: 'URGENT', priorityRaw: 'P0', line: 15 })
     assert.ok(r.skippedHeadings.some(h => h.title === '## 一、背景' && h.reason === 'EXCLUDED'))
   })
 
@@ -251,7 +251,7 @@ describe('0.7.2 解析策略: 真实写法 fixtures', () => {
     assert.equal(r.strategy, 'S2')
     assert.equal(r.sectionTitle, '## 二、功能描述')
     assert.equal(r.items.length, 2)
-    assert.deepEqual(r.items[0], { itemNo: null, name: '巡检打卡', description: '到店定位打卡', acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 10 })
+    assert.deepEqual(r.items[0], { itemNo: null, name: '巡检打卡', description: '到店定位打卡', interaction: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 10 })
   })
 
   test('④ 无功能章节, 正文直接一张「序号/需求/备注」表 → S3, 取行数最多的那张', () => {
@@ -308,7 +308,7 @@ describe('0.7.2 解析策略: 真实写法 fixtures', () => {
       { title: '## 二、讨论', line: 6, reason: 'NOT_MATCHED' },
       { title: '### 2.1 待定', line: 9, reason: 'NOT_MATCHED' }
     ])
-    assert.equal(err.details.suggestion, '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字')
+    assert.equal(err.details.suggestion, '把功能写成一个表格（列：编号/名称/说明/交互要求/验收标准/优先级），或把标题改成含「功能」二字')
   })
 })
 
@@ -316,7 +316,7 @@ describe('0.7.2 解析细节', () => {
   test('列映射宽容: 名称 / 编号/ID / No. / 判定标准 / 级别; 其余列忽略', () => {
     const md = '## 功能点\n\n| No. | 名称 | 内容 | 判定标准 | 级别 | 负责人 |\n|---|---|---|---|---|---|\n| A | 甲 | 做甲 | 甲能用 | P2 | 张三 |\n'
     const [a] = extractFunctions(md)
-    assert.deepEqual(a, { itemNo: 'A', name: '甲', description: '做甲', acceptanceCriteria: '甲能用', priority: 'MEDIUM', priorityRaw: 'P2', line: 5 })
+    assert.deepEqual(a, { itemNo: 'A', name: '甲', description: '做甲', interaction: null, acceptanceCriteria: '甲能用', priority: 'MEDIUM', priorityRaw: 'P2', line: 5 })
     assert.deepEqual(mapHeader(['编号/ID', '需求名称', '备注', '完成标准', '优先']), ['itemNo', 'name', 'description', 'acceptanceCriteria', 'priority'])
   })
 
@@ -452,7 +452,7 @@ describe('其他纯函数', () => {
       ]
     })
     assert.ok(md.includes('# t\n\n正文'))
-    assert.ok(md.includes('| F-1 | a\\|b |  | x<br>y | HIGH | DONE |'))
+    assert.ok(md.includes('| F-1 | a\\|b |  |  | x<br>y | HIGH | DONE |'))
     assert.ok(md.includes('完成率：100%（1/1）'))
     assert.ok(md.includes('v1 张三 提交（2026-12-13 10:00） → v1 李四 批准（2026-12-13 11:00）：「可以」'))
     assert.ok(md.includes('共 2 条，已解决 1 条，未解决 1 条。'))

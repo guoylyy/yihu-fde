@@ -35,7 +35,7 @@ test('422 NO_FUNCTION_TABLE → 取 details(标题 / 跳过原因 / 建议); 别
 })
 
 test('手工添加: 名称去空格、空名不加; 形状和解析出来的草稿一致(确认入库直接能用)', () => {
-  assert.deepEqual(manualDraft('  装箱日报  ', 0), { itemNo: null, name: '装箱日报', description: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 0, manual: 1 })
+  assert.deepEqual(manualDraft('  装箱日报  ', 0), { itemNo: null, name: '装箱日报', description: null, interaction: null, acceptanceCriteria: null, priority: 'MEDIUM', priorityRaw: null, line: 0, manual: 1 })
   assert.equal(manualDraft('   '), null)
   assert.equal(manualDraft(null), null)
   assert.equal(manualDraft('x'.repeat(300)).name.length, 200)
@@ -62,7 +62,7 @@ test('文案: 中英都有, 三条路说清楚; 理由四种都有', () => {
     assert.ok(zh[k] && en[k], k)
   }
   assert.match(zh.extract_way_heading, /含「功能」二字/)
-  assert.match(zh.extract_way_table, /编号 \/ 名称 \/ 说明 \/ 验收标准/)
+  assert.match(zh.extract_way_table, /编号 \/ 名称 \/ 说明 \/ 交互要求 \/ 验收标准/)
   assert.deepEqual(Object.keys(zh.extract_reason).sort(), ['DOC_TITLE', 'EXCLUDED', 'NOT_MATCHED', 'NO_TABLE'])
   assert.deepEqual(Object.keys(en.extract_how), ['S1', 'S2', 'S3', 'S4', 'SP'])
 })

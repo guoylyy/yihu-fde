@@ -181,8 +181,9 @@ export { BASE }
  * 五列功能表、n 行(默认 3, 不触发「少于 3 条」建议)
  */
 export function reqdocMd(title = '需求文档', n = 3) {
-  const rows = Array.from({ length: n }, (_, i) => `| F-0${i + 1} | ${title} 功能${i + 1} | 说明${i + 1} | 验收${i + 1} | P1 |`)
-  return `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 |\n|---|---|---|---|---|\n${rows.join('\n')}\n`
+  // 0.8.1 六列: 每个功能必须带交互要求(缺了 confirm 会 422 INTERACTION_REQUIRED)
+  const rows = Array.from({ length: n }, (_, i) => `| F-0${i + 1} | ${title} 功能${i + 1} | 说明${i + 1} | 交互${i + 1}：点按钮弹窗，成功提示 | 验收${i + 1} | P1 |`)
+  return `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级 |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n`
 }
 
 // ---------- 助手 stub 探测 ----------

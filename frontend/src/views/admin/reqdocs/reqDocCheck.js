@@ -10,7 +10,7 @@ export const MAX_MB = 10
 export const MAX_BYTES = MAX_MB * 1024 * 1024
 export const EXTS = ['md', 'markdown', 'docx', 'pdf']
 export const BLOCK_CODES = ['REQDOC_FILE_TYPE', 'REQDOC_FILE_TOO_LARGE', 'REQDOC_EMPTY', 'REQDOC_NO_FUNCTIONS', 'REQDOC_DUPLICATE_TITLE']
-export const WARN_CODES = ['W_NO_ACCEPTANCE', 'W_NO_ITEM_NO', 'W_FEW_ITEMS', 'W_DUP_NAMES']
+export const WARN_CODES = ['W_NO_INTERACTION', 'W_NO_ACCEPTANCE', 'W_NO_ITEM_NO', 'W_FEW_ITEMS', 'W_DUP_NAMES']   // 0.8.1 + W_NO_INTERACTION
 
 const ext = name => (/\.([^./\\]+)$/.exec(String(name || ''))?.[1] || '').toLowerCase()
 

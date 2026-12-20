@@ -5,7 +5,7 @@
 //   verdict: PASS 通过 / WARN 有建议(仍可提交) / REJECT 拒绝(blocking 非空; 或严格模式下 warnings 非空)
 //   每条 issue: { code, level: 'BLOCK'|'WARN', message, suggestions?: string[], data?: {} }
 // 拒绝时接口回 422, error = 第一条 blocking 的 code(严格模式拦 warning 时为 REQDOC_STRICT), details = 整个结果
-import { parseFunctions, DocError, STATUS_LABELS } from './requirementDocs.js'
+import { parseFunctions, DocError, STATUS_LABELS, interactionGaps, INTERACTION_HINT } from './requirementDocs.js'
 
 export const REQDOC_MAX_MB = 10
 export const REQDOC_MAX_BYTES = REQDOC_MAX_MB * 1024 * 1024
@@ -16,7 +16,7 @@ export const TEMPLATE_PATH = '/docs/templates/reqdoc-template.md'
 export const STRICT_SETTING = 'reqdoc.strictValidation'
 
 export const BLOCK_CODES = ['REQDOC_FILE_TYPE', 'REQDOC_FILE_TOO_LARGE', 'REQDOC_EMPTY', 'REQDOC_NO_FUNCTIONS', 'REQDOC_DUPLICATE_TITLE']
-export const WARN_CODES = ['W_NO_ACCEPTANCE', 'W_NO_ITEM_NO', 'W_FEW_ITEMS', 'W_DUP_NAMES']
+export const WARN_CODES = ['W_NO_INTERACTION', 'W_NO_ACCEPTANCE', 'W_NO_ITEM_NO', 'W_FEW_ITEMS', 'W_DUP_NAMES']
 
 /** 规则清单(规范页「校验规则」一节直接渲染这份; 改规则只改这里) */
 export const RULES = [
@@ -25,6 +25,7 @@ export const RULES = [
   { code: 'REQDOC_EMPTY', level: 'BLOCK', title: '没有正文', when: '解析后没有文字：空文档、只有标题、全是图片或扫描件' },
   { code: 'REQDOC_NO_FUNCTIONS', level: 'BLOCK', title: '识别不出功能', when: '按「功能清单 → 同义标题 → 全文表格 → 列表」都找不到功能，0 个功能' },
   { code: 'REQDOC_DUPLICATE_TITLE', level: 'BLOCK', title: '同名文档已存在', when: '同一项目下已有同名、同版本的文档（已删除 / 已作废的不算）' },
+  { code: 'W_NO_INTERACTION', level: 'WARN', title: '缺交互要求', when: '没有「交互要求」列，或有功能的交互要求是空的（生成功能时会 422 拦下，除非显式豁免）' },
   { code: 'W_NO_ACCEPTANCE', level: 'WARN', title: '没有验收标准', when: '所有功能都没写验收标准（没有「验收标准」列）' },
   { code: 'W_NO_ITEM_NO', level: 'WARN', title: '没有编号', when: '所有功能都没有编号（没有「编号」列，名称里也没带 F-01 这类前缀）' },
   { code: 'W_FEW_ITEMS', level: 'WARN', title: '功能少于 3 条', when: `只识别到 1–${MIN_ITEMS - 1} 个功能` },
@@ -49,8 +50,13 @@ export const SUGGESTIONS = {
   ],
   REQDOC_NO_FUNCTIONS: [
     '把功能所在章节的标题改成带「功能」二字，例如「## 四、功能清单」',
-    '把功能写成五列表格：编号 | 功能名称 | 说明 | 验收标准 | 优先级（一行一个功能）',
+    '把功能写成六列表格：编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级（一行一个功能）',
     '直接下载《需求文档规范》里的模板，把内容搬进去'
+  ],
+  W_NO_INTERACTION: [
+    '在功能清单表格「说明」后加一列「交互要求」，每行都填',
+    `交互要求写清：${INTERACTION_HINT}（入口 · 页面或弹窗 · 字段与校验 · 状态与反馈 · 异常与空态 · 权限 · 桌面/手机）`,
+    '只写「点击按钮保存」不算；详见《需求文档规范》→「交互要求怎么写」'
   ],
   REQDOC_DUPLICATE_TITLE: [
     '改一个能区分的标题（如加上「二期」「v2」或日期）',
@@ -112,6 +118,15 @@ export function itemWarnings(items) {
   const out = []
   const n = items.length
   if (!n) return out
+  // 0.8.1 交互要求: 整列没有 / 个别功能没写, 都在上传时提示(严格模式阻断), 生成功能时再 422
+  const gaps = interactionGaps(items)
+  if (gaps.length) {
+    const list = gaps.slice(0, 10).map(g => `第 ${g.index} 条「${g.name}」`).join('、') + (gaps.length > 10 ? ` 等 ${gaps.length} 条` : '')
+    const message = gaps.length === n
+      ? `没有交互要求：${n} 个功能都没写交互要求（${INTERACTION_HINT}），建议加一列「交互要求」；不补的话生成功能时会被拦下`
+      : `缺交互要求：${list}没写交互要求（${INTERACTION_HINT}）；不补的话生成功能时会被拦下`
+    out.push(issue('W_NO_INTERACTION', message, { data: { missing: gaps, total: n, noColumn: gaps.length === n } }))
+  }
   if (!items.some(i => i.acceptanceCriteria)) {
     out.push(issue('W_NO_ACCEPTANCE', `没有验收标准：${n} 个功能都没写「怎样算做完」，建议加一列「验收标准」`))
   }

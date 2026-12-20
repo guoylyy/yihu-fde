@@ -17,7 +17,7 @@ import { api, createTestUser, uniqName } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
-const mdOf = (title, rows) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 |\n|---|---|\n${rows.map(([no, name]) => `| ${no} | ${name} |`).join('\n')}\n`
+const mdOf = (title, rows) => `# ${title}\n\n## 四、功能清单\n\n| 编号 | 功能名称 | 交互要求 |\n|---|---|---|\n${rows.map(([no, name]) => `| ${no} | ${name} | 点开弹窗，保存成功提示 |`).join('\n')}\n`
 const ids = docs => docs.map(d => String(d.id))
 
 describe('0.7.5 审批通过的 0 条功能文档出现在筛选里', () => {
@@ -188,7 +188,7 @@ describe('0.7.5 审批通过的 0 条功能文档出现在筛选里', () => {
     const again = await api(PM.token).post(`${R}/${doc.id}/extract`)
     assert.equal(again.status, 409)
     assert.equal(again.raw.error, 'DOC_NOT_EDITABLE')
-    const more = await api(PM.token).post(`${R}/${doc.id}/functions/confirm`, { items: [{ itemNo: 'F-09', name: '偷偷加一条' }] })
+    const more = await api(PM.token).post(`${R}/${doc.id}/functions/confirm`, { items: [{ itemNo: 'F-09', name: '偷偷加一条', interaction: '点按钮' }] })
     assert.equal(more.status, 409)
     assert.equal(await prisma.task.count({ where: { requirementDocId: BigInt(doc.id), deletedAt: null } }), 3)
   })

@@ -25,7 +25,9 @@ export const ERR = {
   REQDOC_EMPTY:            { status: 422, code: 8322, error: 'REQDOC_EMPTY' },
   REQDOC_NO_FUNCTIONS:     { status: 422, code: 8323, error: 'REQDOC_NO_FUNCTIONS' },
   REQDOC_DUPLICATE_TITLE:  { status: 422, code: 8324, error: 'REQDOC_DUPLICATE_TITLE' },
-  REQDOC_STRICT:           { status: 422, code: 8325, error: 'REQDOC_STRICT' }
+  REQDOC_STRICT:           { status: 422, code: 8325, error: 'REQDOC_STRICT' },
+  // 0.8.1 每个功能必须带交互要求: 入库时有功能没写 → 422(data.missing 指到第几条); confirm 传 waiveInteraction:true 可显式豁免
+  INTERACTION_REQUIRED:    { status: 422, code: 8326, error: 'INTERACTION_REQUIRED' }
 }
 
 export class DocError extends Error {
@@ -238,18 +240,22 @@ const EXCLUDE_RE = /非功能|不在范围|背景|术语|修订记录/
 const S1_RE = /功能清单/
 const S2_TIERS = [/功能/, /交付内容|本期交付|需求项/, /需求|范围/]
 export const PARSE_STRATEGIES = ['S1', 'S2', 'S3', 'S4', 'SP']
-export const NO_FUNCTION_SUGGESTION = '把功能写成一个表格（列：编号/名称/说明/验收标准/优先级），或把标题改成含「功能」二字'
+export const NO_FUNCTION_SUGGESTION = '把功能写成一个表格（列：编号/名称/说明/交互要求/验收标准/优先级），或把标题改成含「功能」二字'
 
 // 列名: 先精确匹配, 再按「包含」宽容匹配; 其余列忽略, 缺列不报错, 缺名称列这张表就不算功能表
 const COLUMN_ALIASES = {
   itemNo: ['编号', '序号', '编号/id', 'no', 'id', '#', '功能编号', '需求编号'],
   name: ['功能名称', '名称', '功能', '需求', '需求名称', '功能点', '功能项', '需求项', 'name'],
   description: ['说明', '描述', '备注', '内容', '功能说明', '功能描述', '需求描述', '需求说明', 'description'],
+  // 0.8.1 交互要求(谁、在哪点、弹出什么、怎么校验、成功 / 失败怎么提示)
+  interaction: ['交互要求', '交互说明', '交互', '操作流程', '页面交互', '交互设计', '交互逻辑', '交互需求', 'interaction', 'ux'],
   acceptanceCriteria: ['验收标准', '验收', '完成标准', '判定标准', 'acceptance', 'acceptancecriteria'],
   priority: ['优先级', '优先', '级别', 'priority']
 }
 const COLUMN_FUZZY = [
   ['itemNo', h => /编号|序号/.test(h)],
+  // 交互列排在名称 / 说明之前: 「交互说明」「功能交互」不能被当成说明 / 名称
+  ['interaction', h => /交互|操作流程/.test(h)],
   ['acceptanceCriteria', h => /验收|完成标准|判定标准/.test(h)],
   ['priority', h => /优先/.test(h)],
   ['name', h => /名称/.test(h) || (/功能|需求/.test(h) && !/说明|描述|备注|内容|编号|验收|优先/.test(h))],
@@ -404,6 +410,7 @@ function tableItems(t, keys) {
       itemNo,
       name,
       description: row.description || null,
+      interaction: row.interaction || null,
       acceptanceCriteria: row.acceptanceCriteria || null,
       priority: normalizePriority(row.priority),
       priorityRaw: row.priority || null,
@@ -453,6 +460,7 @@ function listItem(it, allowBareOrdered) {
     itemNo: got.itemNo || null,
     name,
     description: rest || null,
+    interaction: null,
     acceptanceCriteria: null,
     priority: normalizePriority(got.priority),
     priorityRaw: got.priority || null,
@@ -497,37 +505,49 @@ function findDetailHeading(headings, item, { docTitle, used }) {
 }
 const LABEL_RE = /^\s*(?:\*\*|__)\s*([^*_]{1,20}?)\s*[:：]?\s*(?:\*\*|__)\s*[:：]?\s*$|^\s*([^\s|#*\-][^|#]{0,11}?)[:：]\s*$/
 const INLINE_AC_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:验收标准|验收条件|验收)(?:\*\*|__)?\s*[:：]\s*(.+)$/
+// 0.8.1 小节里的交互块: 「交互：xxx」「**交互要求**：xxx」一行, 或「交互要求：」/ 含「交互」的子标题下面一块
+const IX_WORDS = '交互要求|交互说明|交互需求|交互设计|交互逻辑|页面交互|操作流程|交互'
+const INLINE_IX_RE = new RegExp(`^\\s*(?:[-*+]\\s+)?(?:\\*\\*|__)?(?:${IX_WORDS})(?:\\*\\*|__)?\\s*[:：]\\s*(.+)$`)
+const IX_LABEL_RE = /交互|操作流程/
 const AC_LINE_CLEAN = l => l.replace(/^\s*(?:[-*+]|\d{1,3}[.)、])\s+/, '').replace(/^[☐☑✅□■◻]\s*/, '').trim()
-/** 小节正文 → {description, acceptance}; 「**验收标准**」/「验收标准：」/ 含「验收」的子标题 下面那一块算验收, 到下一个标签 / 同级标题为止 */
+/**
+ * 小节正文 → {description, acceptance, interaction}; 「**验收标准**」/「验收标准：」/ 含「验收」的子标题 下面那一块算验收,
+ * 0.8.1 「交互要求：」/ 含「交互」的子标题 下面那一块算交互, 都到下一个标签 / 同级标题为止
+ */
 function sectionDetail(lines, h) {
-  const desc = []
-  const ac = []
+  const buf = { desc: [], ac: [], ix: [] }
   let mode = 'desc'
-  let acLevel = 0
+  let blockLevel = 0
   let fence = false
   for (const l of lines.slice(h.line + 1, h.end)) {
     if (/^\s*(```|~~~)/.test(l)) fence = !fence
     if (!fence) {
       const hd = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l)
       if (hd) {
-        if (/验收/.test(hd[2])) { mode = 'ac'; acLevel = hd[1].length; continue }
-        if (mode === 'ac' && hd[1].length <= acLevel) mode = 'desc'
+        if (/验收/.test(hd[2])) { mode = 'ac'; blockLevel = hd[1].length; continue }
+        if (IX_LABEL_RE.test(hd[2])) { mode = 'ix'; blockLevel = hd[1].length; continue }
+        if (mode !== 'desc' && hd[1].length <= blockLevel) mode = 'desc'
       } else {
         const lb = LABEL_RE.exec(l)
         if (lb) {
-          if (/验收/.test(lb[1] || lb[2])) { mode = 'ac'; acLevel = 7; continue }
-          if (mode === 'ac') mode = 'desc'
+          const label = lb[1] || lb[2]
+          if (/验收/.test(label)) { mode = 'ac'; blockLevel = 7; continue }
+          if (IX_LABEL_RE.test(label)) { mode = 'ix'; blockLevel = 7; continue }
+          if (mode !== 'desc') mode = 'desc'
         } else {
           const inl = INLINE_AC_RE.exec(l)
-          if (inl) { ac.push(inl[1]); continue }
+          if (inl) { buf.ac.push(inl[1]); continue }
+          const ix = INLINE_IX_RE.exec(l)
+          if (ix) { buf.ix.push(ix[1].trim()); continue }
         }
       }
     }
-    ;(mode === 'ac' ? ac : desc).push(l)
+    buf[mode].push(l)
   }
-  const description = desc.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-  const acceptance = ac.map(AC_LINE_CLEAN).filter(Boolean).join('\n')
-  return { description: description || null, acceptance: acceptance || null }
+  const description = buf.desc.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  const acceptance = buf.ac.map(AC_LINE_CLEAN).filter(Boolean).join('\n')
+  const interaction = buf.ix.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return { description: description || null, acceptance: acceptance || null, interaction: interaction ? interaction.slice(0, DESC_MAX) : null }
 }
 /**
  * 草稿补全: 行内说明 + 小节正文 + 认不出的列(「- 列名：值」) 依次拼成说明; 行内没有验收的用小节里的验收块。
@@ -544,19 +564,45 @@ function enrichItems(items, { lines, headings, docTitle }) {
     if (!h && !_extras) return base
     const out = { ...base, description: parts.length ? parts.join('\n\n').slice(0, DESC_MAX) : null }
     if (!out.acceptanceCriteria && detail?.acceptance) out.acceptanceCriteria = detail.acceptance
+    if (!out.interaction && detail?.interaction) out.interaction = detail.interaction
     if (h) out.detailTitle = h.text
     return out
   })
 }
-/** 0.7.9 生成结果的提示(不报错): 一条验收都没有 → 建议补验收列 */
+/** 0.7.9 生成结果的提示(不报错): 一条验收都没有 → 建议补验收列; 0.8.1 一条交互要求都没有 → 提示补交互要求列(入库时会被拦) */
 export function parseWarnings(items) {
-  return items.length && !items.some(i => i.acceptanceCriteria) ? [{ code: 'NO_ACCEPTANCE', message: NO_ACCEPTANCE_HINT }] : []
+  const out = []
+  if (items.length && !items.some(i => i.acceptanceCriteria)) out.push({ code: 'NO_ACCEPTANCE', message: NO_ACCEPTANCE_HINT })
+  if (items.length && !items.some(i => !blankText(i.interaction))) out.push({ code: 'NO_INTERACTION', message: NO_INTERACTION_HINT })
+  return out
+}
+
+// ---------------- 0.8.1 交互要求(老板 2026-12-20:「需求文档每个功能必须包含交互需求」) ----------------
+export const INTERACTION_HINT = '谁点哪、出现什么、怎么校验、成功/失败提示'
+export const NO_INTERACTION_HINT = `本文档没有交互要求列；每个功能都要写交互要求（${INTERACTION_HINT}），否则生成功能时会被拦下`
+export const INTERACTION_MAX = 20000
+const blankText = v => v == null || !String(v).trim()
+
+/** 缺交互要求的功能: [{index(1 起, 第几条), itemNo, name}] */
+export function interactionGaps(items) {
+  const out = []
+  items.forEach((it, i) => { if (blankText(it.interaction)) out.push({ index: i + 1, itemNo: it.itemNo || null, name: it.name || '' }) })
+  return out
+}
+
+/** 「本文档第 N 条功能「xxx」缺少交互要求；请补…」(多条时带上共几条、是哪几条) */
+export function interactionGapMessage(gaps) {
+  if (!gaps.length) return ''
+  const g = gaps[0]
+  const more = gaps.length > 1 ? `（共 ${gaps.length} 条缺：第 ${gaps.slice(0, 20).map(x => x.index).join('、')}${gaps.length > 20 ? '…' : ''} 条）` : ''
+  return `本文档第 ${g.index} 条功能「${g.name}」缺少交互要求${more}；请补「${INTERACTION_HINT}」`
 }
 
 /**
  * 解析正文 → 功能草稿(不落库) + 用的哪条策略。
  * 返回 {strategy, sectionTitle, tableHeader, items, skippedHeadings, warnings}
- *   items: [{itemNo, name, description, acceptanceCriteria, priority, priorityRaw, line, detailTitle?}], line 为原文 1 起行号;
+ *   items: [{itemNo, name, description, interaction, acceptanceCriteria, priority, priorityRaw, line, detailTitle?}], line 为原文 1 起行号;
+ *     0.8.1 interaction = 「交互要求」列(同义: 交互说明 / 交互 / 操作流程 / 页面交互 / 交互设计 / 交互逻辑), 没有列时取小节里的「交互：」块
  *     表格: 一行一条(表头、分隔行、全空行不算); 列表: 一项一条
  *     0.7.9: 名称自带编号(F1 xxx)且无编号列 → 拆出 itemNo; 正文里有这条功能自己的小节(### F1 xxx)时, 小节正文并进说明、
  *     小节里的验收块补验收, detailTitle = 小节标题; 无说明列时认不出的列以「- 列名：值」并进说明
@@ -679,6 +725,7 @@ function plainTextItems(lines) {
       itemNo: `${m[1]}${m[2]}${m[3]}`,
       name,
       description: rest.join(' ') || null,
+      interaction: null,
       acceptanceCriteria: null,
       priority: normalizePriority(last),
       priorityRaw: last,
@@ -862,7 +909,7 @@ export function approvalTrailLine(approvals) {
 
 /**
  * 导出 Markdown: 正文 + 功能清单表格(系统当前功能) + 审批轨迹一行 + 评论摘要
- * functions: [{itemNo, name, description, acceptanceCriteria(文本), priority, status}]
+ * functions: [{itemNo, name, description, interaction, interactionWaived, acceptanceCriteria(文本), priority, status}]
  * comments: [{anchorType, anchorRef, authorName, body, createdAt, resolvedAt}]
  */
 export function buildExportMarkdown(doc, { functions, approvals, comments }) {
@@ -876,9 +923,10 @@ export function buildExportMarkdown(doc, { functions, approvals, comments }) {
   out.push((doc.contentMd || `# ${doc.title}\n\n（原件为 ${doc.docType}，无可导出的正文）`).trimEnd())
   out.push('', '---', '', '## 附：功能清单（系统确认）', '')
   if (functions.length) {
-    out.push('| 编号 | 功能名称 | 说明 | 验收标准 | 优先级 | 状态 |', '|---|---|---|---|---|---|')
+    out.push('| 编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 优先级 | 状态 |', '|---|---|---|---|---|---|---|')
     for (const f of functions) {
-      out.push(`| ${mdCell(f.itemNo)} | ${mdCell(f.name)} | ${mdCell(f.description)} | ${mdCell(f.acceptanceCriteria)} | ${mdCell(f.priority)} | ${mdCell(f.status)} |`)
+      const ix = f.interaction || (f.interactionWaived ? '（交互待补）' : '')
+      out.push(`| ${mdCell(f.itemNo)} | ${mdCell(f.name)} | ${mdCell(f.description)} | ${mdCell(ix)} | ${mdCell(f.acceptanceCriteria)} | ${mdCell(f.priority)} | ${mdCell(f.status)} |`)
     }
     out.push('', `完成率：${completionRate(functions)}%（${functions.filter(f => DONE_STATUSES.includes(f.status)).length}/${functions.length}）`)
   } else {
@@ -920,7 +968,7 @@ export function parseAnnotationBody(body) {
 }
 
 // ---------------- 0.7.9 历史功能回填: 重新解析文档, 把空着的说明 / 验收 / 编号 / 排序 / 优先级补上(只填空, 不覆盖) ----------------
-export const BACKFILL_FIELDS = ['description', 'acceptanceCriteria', 'docItemNo', 'sortOrder', 'priority']
+export const BACKFILL_FIELDS = ['description', 'acceptanceCriteria', 'interactionRequirement', 'docItemNo', 'sortOrder', 'priority']
 const blank = v => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length)
 const titleKey = s => String(s || '').replace(/\s+/g, '').toLowerCase()
 
@@ -949,7 +997,7 @@ export function matchFunctions(items, tasks) {
 }
 
 /**
- * 每对算出要补的字段(只填空): description / acceptanceCriteria(Json) / docItemNo(同文档里别的功能已占用该编号则跳过)
+ * 每对算出要补的字段(只填空): description / acceptanceCriteria(Json) / interactionRequirement(0.8.1) / docItemNo(同文档里别的功能已占用该编号则跳过)
  * sortOrder: 只在该文档功能从没排过序(全部 sort_order 相同)时按文档顺序写; priority: 只在功能还是默认「中」且文档明确写了别的优先级时写。
  * 返回 [{taskId, patch, fields}](fields 为空 = 没东西可补)
  */
@@ -963,9 +1011,14 @@ export function planBackfill(pairs, tasks) {
       const ac = acceptanceToJson(it.acceptanceCriteria)
       if (ac) patch.acceptanceCriteria = ac
     }
+    // 0.8.1 交互要求同样只填空; 补上了就不再是「交互待补」
+    if (blank(t.interactionRequirement) && !blankText(it.interaction)) {
+      patch.interactionRequirement = String(it.interaction).trim().slice(0, INTERACTION_MAX)
+      if (t.interactionWaived) patch.interactionWaived = false
+    }
     if (blank(t.docItemNo) && it.itemNo && !takenNos.has(String(it.itemNo))) { patch.docItemNo = String(it.itemNo).slice(0, 50); takenNos.add(String(it.itemNo)) }
     if (neverSorted && tasks.length > 1 && (t.sortOrder ?? 0) !== index) patch.sortOrder = index
     if (t.priority === 'MEDIUM' && it.priorityRaw && it.priority !== 'MEDIUM') patch.priority = it.priority
-    return { taskId: t.id, patch, fields: Object.keys(patch) }
+    return { taskId: t.id, patch, fields: Object.keys(patch).filter(k => k !== 'interactionWaived') }
   })
 }
