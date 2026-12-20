@@ -97,6 +97,11 @@ export async function removePrivateFile(key) {
   try { await fs.promises.unlink(privateFilePath(key)) } catch { /* 已不存在 */ }
 }
 
+/** 0.8.3 已存(公开)对象的落盘绝对路径: 读需求文档原件 / 写 docx 图片; 拒绝跳出 UPLOAD_DIR 的 key */
+export function storedFilePath(key) {
+  return localPath(key)
+}
+
 /** 已存对象的对外地址(库里只存 key 时用, 如需求文档原件) */
 export function urlForKey(key) {
   return key ? localUrl(key) : null

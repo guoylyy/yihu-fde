@@ -489,6 +489,9 @@ function onToggle(v) {
 .rd-md td { min-width: 5.5em; }
 .rd-md th { min-width: 4em; }
 .rd-md th { background: #f6f5f2; white-space: nowrap; }
-.rd-md img { max-width: 100%; }
+.rd-md img { max-width: 100%; height: auto; display: block; margin: 10px 0; border-radius: 4px; }
+/* 0.8.3 详情页正文里的图可点击放大; 表格里的图跟着单元格走, 不再单独成块 */
+.rdd-md img { cursor: zoom-in; }
+.rd-md td img, .rd-md th img { display: inline-block; margin: 2px 0; max-height: 240px; width: auto; }
 .rd-md a { color: #1c1917; }
 </style>

@@ -68,6 +68,9 @@
           <el-button v-else-if="acts.approve" type="success" data-test="rdd-approve" :loading="busy === 'approve'" @click="doApprove">{{ $t('reqdoc.btn_approve') }}</el-button>
           <el-button v-if="acts.reject" type="danger" plain data-test="rdd-reject" :loading="busy === 'reject'" @click="doReject">{{ $t('reqdoc.btn_reject') }}</el-button>
           <el-button v-if="acts.revoke" data-test="rdd-revoke" :loading="busy === 'revoke'" @click="doRevoke">{{ $t('reqdoc.btn_revoke') }}</el-button>
+          <el-tooltip v-if="acts.reparseDocx" :content="$t('reqdoc.reparse_docx_tip')" placement="bottom">
+            <el-button :icon="Refresh" data-test="rdd-reparse-docx" :loading="busy === 'reparse-docx'" @click="doReparseDocx">{{ $t('reqdoc.btn_reparse_docx') }}</el-button>
+          </el-tooltip>
           <a v-if="acts.download" :href="doc.originalUrl" target="_blank" rel="noopener" :download="doc.originalName || ''" class="rdd-link-btn" data-test="rdd-download">
             <el-button :icon="Download">{{ $t('reqdoc.btn_download') }}</el-button>
           </a>
@@ -354,6 +357,8 @@
       </div>
 
       <ReqDocEditorDialog v-model="editOpen" :doc="doc" @saved="onSaved" />
+      <!-- 0.8.3 正文图片点击放大 -->
+      <el-image-viewer v-if="imgViewer" :url-list="imgViewer.urls" :initial-index="imgViewer.index" hide-on-click-modal teleported @close="imgViewer = null" />
       <VoidRequestDialog v-model="voidOpen" :doc="doc" :function-count="doc.functionCount || 0" @submitted="reload" />
       <!-- 0.7.6 功能详情弹窗(与项目规划 / 看板同一个组件); 弹窗里改了状态等 → 静默刷新清单 -->
       <TaskDetailDialog v-model="fnDialog.open" :task-id="fnDialog.id" @changed="onFunctionChanged" />
@@ -431,7 +436,7 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location } from '@element-plus/icons-vue'
+import { ArrowLeft, Edit, Download, Share, Delete, ChatDotRound, Location, Refresh } from '@element-plus/icons-vue'
 import { $t } from '@/i18n'
 import { taskStatusLabel } from '@/utils/labels.js'
 import { fde } from '@/api/index.js'
@@ -453,7 +458,8 @@ import {
   statusKey, statusTag, actionKey, ACTION_DOT, PRIORITY_TAG, fmtTime, docActions, tocFromHeadings,
   exportFilename, filenameFromDisposition,
   PLAN_BUCKETS, moveItem, dropTarget, planLabel, hasPlan, planBody, functionStats, sameOrder,
-  extractSourceText, extractFailure, manualDraft, interactionFailure
+  extractSourceText, extractFailure, manualDraft, interactionFailure,
+  reparseDocxMessage, imagePreview
 } from './reqDocUtils.js'
 
 const route = useRoute()
@@ -1096,7 +1102,10 @@ function openSelectionComposer() {
   window.getSelection?.()?.removeAllRanges()
   pendingSel = null
 }
+const imgViewer = ref(null)   // 0.8.3 { urls, index }
 function onBodyClick(e) {
+  // 0.8.3 点正文里的图片 → 放大查看(选中文字时不触发)
+  if (e.target?.tagName === 'IMG' && window.getSelection?.()?.isCollapsed !== false) { imgViewer.value = imagePreview(bodyRef.value, e.target); return }
   const mk = e.target?.closest?.('mark.rdd-hl')
   if (mk && window.getSelection?.()?.isCollapsed !== false) { openAnnPop(mk); return }
   const btn = e.target?.closest?.('.rdd-h-cmt')
@@ -1290,6 +1299,20 @@ async function doExport() {
   }
 }
 async function onSaved() { await reload() }
+// 0.8.3 Word 原件重新解析: 把原件里的图片补进正文(不动文字; 重复点不重复插、不多存文件)
+async function doReparseDocx() {
+  busy.value = 'reparse-docx'
+  try {
+    const r = await fde.requirementDocs.reparseDocx(doc.value.id)
+    const m = reparseDocxMessage(r)
+    if (r.changed) await reload()
+    ElMessage[r.changed ? 'success' : 'info']($t(m.key, m.params))
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = ''
+  }
+}
 // 0.7.0 P1-b2 已批准只读: 改内容要走新版本(版本 +1 重新评审), 本轮只提示
 function explainNewVersion() {
   ElMessageBox.alert($t('reqdoc.new_version_hint'), $t('reqdoc.new_version_title'), { type: 'info', confirmButtonText: $t('reqdoc.got_it') }).catch(() => {})

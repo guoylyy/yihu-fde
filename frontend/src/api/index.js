@@ -743,6 +743,8 @@ export const fde = {
     functions: (id) => request(`/api/fde/requirement-docs/${id}/functions`),
     // 0.7.0 P2-a 功能清单排序(ids = 本文档全部功能按新顺序, 不多不少) / 粗排计划({planBucket} 或 {dueDate} 二选一, 都 null = 清空)
     // 0.7.9 历史功能回填(ADMIN, 只填空): {matched, filled, skipped, changes, unmatchedItems, unmatchedTasks}
+    // 0.8.3 用 Word 原件重新解析, 把图片补进正文(只补图, 幂等): {changed, added, images, written, reused, contentMd}
+    reparseDocx: (id) => request(`/api/fde/requirement-docs/${id}/reparse-docx`, { method: 'POST', body: '{}', timeout: 120000 }),
     backfillFunctions: (id) => request(`/api/fde/requirement-docs/${id}/backfill-functions`, { method: 'POST', body: '{}' }),
     reorderFunctions: (id, ids) => request(`/api/fde/requirement-docs/${id}/functions/reorder`, { method: 'PATCH', body: JSON.stringify({ ids: ids.map(String) }) }),
     setFunctionPlan: (id, taskId, body) => request(`/api/fde/requirement-docs/${id}/functions/${taskId}/plan`, { method: 'PATCH', body: JSON.stringify(body) }),

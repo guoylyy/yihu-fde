@@ -1,6 +1,7 @@
 // Markdown → 安全 HTML：资产方案等由用户录入的 Markdown 用这个渲染
 // marked 不做消毒；这里用 DOMParser 去掉脚本、内嵌框架、事件属性和 javascript: 链接（不引新依赖）。
 import { marked } from 'marked'
+import { withBase } from './base.js'
 
 const DROP_TAGS = ['script', 'iframe', 'object', 'embed', 'style', 'link', 'meta', 'form']
 
@@ -45,6 +46,13 @@ export function renderMentionText(text, names = []) {
 export function renderSafeMarkdown(md) {
   const html = marked.parse(md || '', { gfm: true, breaks: false })
   const { doc, root } = clean(html)
+  // 0.8.3 图片: 正文里存的是站内路径 /uploads/…(Word 图片), 装在以虎 One 上要补 /apps/<code> 前缀(JSON 拦截只改整值, 改不到正文中间);
+  // 懒加载, 不让大图拖慢首屏
+  root.querySelectorAll('img').forEach(img => {
+    const src = img.getAttribute('src')
+    if (src) img.setAttribute('src', withBase(src))
+    img.setAttribute('loading', 'lazy')
+  })
   // 表格包一层横滚容器，窄屏不撑破布局
   root.querySelectorAll('table').forEach(t => {
     const wrap = doc.createElement('div')

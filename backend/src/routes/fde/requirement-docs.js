@@ -12,9 +12,9 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../lib/prisma.js'
 import { internalAuth, requirePermission, buildScopeWhere, getRoleName, hasPermission } from '../../lib/auth.js'
 import { buildScopedWhere } from '../../lib/scopedQuery.js'
-import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename } from '../../lib/storage.js'
+import { uploadFile, urlForKey, decodeOriginalName, sanitizeFilename, storedFilePath } from '../../lib/storage.js'
 import { logInternalAction } from '../../lib/audit.js'
-import { docxToMarkdown } from '../../services/docxMarkdown.js'
+import { convertDocx, saveDocxImages, mergeDocxImages } from '../../services/docxMarkdown.js'
 import {
   DocError, sendDocError, DOC_TYPES, EDITABLE_STATUSES, nextStatus, createDoc, parseFunctions,
   normalizePriority, acceptanceToJson, acceptanceToText, completionRate, buildExportMarkdown, DONE_STATUSES,
@@ -247,18 +247,22 @@ function firstHeading(md) {
   return null
 }
 
-/** 上传件 → { docType, contentMd }(只解析, 不落存储; 0.8.0 先校验通过再存原件) */
+/**
+ * 上传件 → { docType, contentMd, images }(只解析, 不落存储; 0.8.0 先校验通过再存原件)。
+ * 0.8.3 images = docx 里的图片(正文已写好 /uploads/... 地址), 校验通过后由调用方 saveDocxImages 落盘; 预检不落
+ */
 async function readUpload(file) {
   const name = file.originalname
   const buffer = await fs.promises.readFile(file.path)
   let docType
   let contentMd = null
+  let images = []
   if (/\.(md|markdown)$/i.test(name)) {
     docType = 'MD'
     contentMd = buffer.toString('utf8').replace(/^\uFEFF/, '')
   } else if (/\.docx$/i.test(name)) {
     docType = 'DOCX'
-    try { contentMd = await docxToMarkdown(buffer) } catch (e) {
+    try { ({ markdown: contentMd, images } = await convertDocx(buffer)) } catch (e) {
       throw new DocError('VALIDATION', `docx 解析失败: ${e.message}`)
     }
   } else {
@@ -268,7 +272,7 @@ async function readUpload(file) {
       console.warn('[requirement-docs] pdf 抽文本失败:', e.message)
     }
   }
-  return { docType, contentMd }
+  return { docType, contentMd, images }
 }
 
 /** 本项目同名同版本(新建一律 v1)、未删除未作废的文档 */
@@ -365,11 +369,12 @@ router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', 
     let validation
     if (req.file) {
       // 0.8.0 二次校验: 不信弹窗里的预检结果, 按这次真正收到的文件重新解析 + 校验; 不通过 422, 原件不落存储
-      const parsed = await readUpload(req.file)
+      const { images, ...parsed } = await readUpload(req.file)
       const title = fileTitle(req.file, parsed.contentMd, body.title)
       validation = await validateDoc({ md: parsed.contentMd, docType: parsed.docType, projectId: project.id, title, checkDuplicate: true })
       if (validation.blocked) throw rejectionError(validation)
       const up = await uploadFile(req.file)
+      await saveDocxImages(images)   // 0.8.3 正文里的 ![](/uploads/fde/docx/...) 对应的文件
       data = { ...parsed, title, originalFile: up.key, originalName: req.file.originalname }
     } else {
       const docType = String(body.docType || 'MD').toUpperCase()
@@ -1037,6 +1042,40 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
       interactionWaived: result.waived.length, waivedItems: result.waived.map(w => ({ index: w.index, itemNo: w.itemNo, name: w.name }))
     }
   })
+}))
+
+/**
+ * 0.8.3 POST /:id/reparse-docx 用新逻辑重新转换 docx 原件, 把图片补进正文(老文档上传时图片被丢了):
+ *   只补图片, 不动现有文字(在线改过的内容也保留); 图片按内容寻址落 UPLOAD_DIR/fde/docx/<sha1 前 12 位>/, 重复执行不产生新文件、不重复插图(幂等)。
+ *   要 task.edit + 项目数据范围; 不是 docx 或原件不在 → 409 DOCX_SOURCE_MISSING(8350); 已作废 409 DOC_VOIDED。
+ *   不改状态 / 版本(已批准的也能补: 文字不变, 只是把原件里本来就有的图显示出来); 有变化写 audit REQDOC_REPARSE_DOCX。
+ * 返回 {changed, added(新补进正文的图片数), images(原件里的图片总数), written, reused, contentMd}
+ */
+router.post('/:id/reparse-docx', requirePermission('task.edit'), wrap('reparseDocx', async (req, res) => {
+  const doc = await loadDoc(req)
+  assertNotVoided(doc, '重新解析')
+  if (doc.docType !== 'DOCX' || !doc.originalFile) throw new DocError('DOCX_SOURCE_MISSING', '这份文档不是从 Word(.docx) 上传的, 没有可重新解析的原件')
+  let buffer
+  try { buffer = await fs.promises.readFile(storedFilePath(doc.originalFile)) } catch {
+    throw new DocError('DOCX_SOURCE_MISSING', 'Word 原件已不在存储里, 无法重新解析; 请重新上传')
+  }
+  let converted
+  try { converted = await convertDocx(buffer) } catch (e) {
+    throw new DocError('VALIDATION', `docx 解析失败: ${e.message}`)
+  }
+  const saved = await saveDocxImages(converted.images)
+  const { markdown, added } = mergeDocxImages(doc.contentMd || '', converted.markdown)
+  const changed = markdown !== (doc.contentMd || '')
+  if (changed) {
+    // CAS: 读后正文被别人改了就不覆盖(让用户刷新再点)
+    const r = await prisma.requirementDoc.updateMany({ where: { id: doc.id, deletedAt: null, contentMd: doc.contentMd }, data: { contentMd: markdown } })
+    if (!r.count) throw new DocError('STATE_INVALID', '文档正文刚被修改, 请刷新后再重新解析')
+    await logInternalAction(req, 'REQDOC_REPARSE_DOCX', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: { version: doc.version, status: doc.status, added, images: converted.images.length, written: saved.written, lengthBefore: (doc.contentMd || '').length, lengthAfter: markdown.length }
+    })
+  }
+  res.json({ code: 0, data: { docId: doc.id, changed, added, images: converted.images.length, written: saved.written, reused: saved.reused, contentMd: changed ? markdown : doc.contentMd } })
 }))
 
 /**

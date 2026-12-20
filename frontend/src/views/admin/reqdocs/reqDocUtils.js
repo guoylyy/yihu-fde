@@ -159,8 +159,27 @@ export function docActions(doc, { userId, role, managerId, can = () => false, ca
     // 0.7.3 提交人自己就能批: 批准按钮写「批准（自批）」, 下方说明会记入审批轨迹
     selfApprove: pending && reviewer && isSubmitter,
     // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白(能自批的人改看自批说明)
-    waitingReview: pending && isSubmitter && !reviewer
+    waitingReview: pending && isSubmitter && !reviewer,
+    // 0.8.3 Word 原件重新解析(补图片): docx 且原件在、未作废, 要 task.edit; 任何状态都给(只补图, 不改文字 / 状态 / 版本)
+    reparseDocx: canReparseDocx(doc, can)
   }
+}
+
+// ---------------- 0.8.3 Word 图片: 重新解析 ----------------
+/** 顶部「重新解析」按钮: docx 上传、原件还在、未作废, 且有 task.edit(后端 POST /:id/reparse-docx 同口径) */
+export function canReparseDocx(doc, can = () => false) {
+  return !!doc && doc.docType === 'DOCX' && !!doc.originalUrl && doc.status !== 'VOIDED' && !doc.voided && can('task.edit')
+}
+/** 重新解析结果 → 提示文案 {key, params}: 补了几张 / 没有变化 */
+export function reparseDocxMessage(r) {
+  return r?.changed && r.added > 0
+    ? { key: 'reqdoc.reparse_docx_done', params: { n: r.added } }
+    : { key: 'reqdoc.reparse_docx_nochange', params: {} }
+}
+/** 正文里所有图片地址(点图放大时给查看器的列表) + 被点那张的下标 */
+export function imagePreview(root, target) {
+  const imgs = [...(root?.querySelectorAll?.('img') || [])]
+  return { urls: imgs.map(i => i.currentSrc || i.src), index: Math.max(0, imgs.indexOf(target)) }
 }
 
 // ---------------- 功能清单排序 / 粗排计划(0.7.0 P2-a) ----------------

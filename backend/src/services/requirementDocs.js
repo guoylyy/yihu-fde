@@ -32,7 +32,9 @@ export const ERR = {
   ATTACHMENT_TYPE:         { status: 422, code: 8340, error: 'ATTACHMENT_TYPE' },
   ATTACHMENT_TOO_LARGE:    { status: 422, code: 8341, error: 'ATTACHMENT_TOO_LARGE' },
   TOO_MANY_ATTACHMENTS:    { status: 422, code: 8342, error: 'TOO_MANY_ATTACHMENTS' },
-  ATTACHMENT_DUPLICATE:    { status: 409, code: 8343, error: 'ATTACHMENT_DUPLICATE' }
+  ATTACHMENT_DUPLICATE:    { status: 409, code: 8343, error: 'ATTACHMENT_DUPLICATE' },
+  // 0.8.3 重新解析 docx 图片: 不是 docx / 原件已不在
+  DOCX_SOURCE_MISSING:     { status: 409, code: 8350, error: 'DOCX_SOURCE_MISSING' }
 }
 
 export class DocError extends Error {
@@ -618,7 +620,8 @@ export function interactionGapMessage(gaps) {
  * 都没有 → DocError NO_FUNCTION_TABLE, details = {headings, skippedHeadings(全部标题及原因, 另有 NOT_MATCHED / DOC_TITLE), suggestion}
  */
 export function parseFunctions(md, { plainText = false } = {}) {
-  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n')
+  // 0.8.3 图片不参与功能解析: 行内图片抹掉(行号不变), 只剩图片的行当空行 —— 与 docx 图片还被丢弃时的解析结果一致
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n').map(dropImages)
   const { headings, tables, lists } = scanDoc(lines)
   const level1 = headings.filter(h => h.level === 1)
   const docTitle = level1.length === 1 && headings[0] === level1[0] ? level1[0] : null
@@ -706,6 +709,14 @@ export function parseFunctions(md, { plainText = false } = {}) {
   throw new DocError('NO_FUNCTION_TABLE', message, null, {
     headings: headings.map(h => h.title), skippedHeadings: all, suggestion: NO_FUNCTION_SUGGESTION, tables: tableNotes
   })
+}
+
+const MD_IMAGE_RE = /!\[[^\]]*\]\([^)\s]*\)/g
+/** 一行去掉 Markdown 图片; 只有图片(和空白)的行 → 空行 */
+function dropImages(line) {
+  if (!line.includes('![')) return line
+  const out = line.replace(MD_IMAGE_RE, '')
+  return out.trim() ? out : ''
 }
 
 const PLAIN_ROW_RE = /^\s*([A-Za-z]{1,6})([-_]?)(\d+(?:[.-]\d+)*)\s+(\S.*)$/
