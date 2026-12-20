@@ -756,7 +756,11 @@ export const fde = {
     resolveAnnotation: (annotationId, resolved) => request(`/api/fde/requirement-docs/annotations/${annotationId}/resolve`, { method: 'POST', body: JSON.stringify({ resolved: !!resolved }) }),
     mentionable: (id) => request(`/api/fde/requirement-docs/${id}/mentionable`),
     // 导出是 text/markdown 附件, 不走 JSON 的 request(): 带上登录头拿 Response, 由页面转 blob 下载
-    exportFile: (id) => fetch(`/api/fde/requirement-docs/${id}/export`, { headers: { Authorization: 'Bearer ' + getInternalToken() } })
+    exportFile: (id) => fetch(`/api/fde/requirement-docs/${id}/export`, { headers: { Authorization: 'Bearer ' + getInternalToken() } }),
+    // 0.8.2 辅助附件: 上传走 reqDocAttach.js 的 XHR(要进度); 下载先换 2 分钟短票, 新窗口 / <a download> 打开
+    attachments: (id) => request(`/api/fde/requirement-docs/${id}/attachments`),
+    attachmentTicket: (aid) => request(`/api/fde/attachments/${aid}/ticket`, { method: 'POST', body: '{}' }),
+    removeAttachment: (aid) => request(`/api/fde/attachments/${aid}`, { method: 'DELETE' })
   },
   // 0.7.0 P1-c 交付三视图(完成只认 delivery_log 的 COMPLETED, 不回算) + 交付清单导出 + 历史任务迁移(ADMIN)
   delivery: {

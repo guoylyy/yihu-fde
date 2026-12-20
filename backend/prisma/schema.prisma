@@ -1876,12 +1876,33 @@ model RequirementDoc {
   voidedBy     BigInt?   @map("voided_by")   // 批准作废的人
   voidReason   String?   @map("void_reason") @db.Text
   voidHandleFunctions String? @map("void_handle_functions") @db.VarChar(10) // DETACH / ARCHIVE
+  attachments  RequirementDocAttachment[] // 0.8.2 辅助附件(html / pdf / excel 等)
 
   @@unique([projectId, docNo])
   @@unique([projectId, legacySlot])
   @@index([projectId])
   @@index([status])
   @@map("requirement_doc")
+}
+
+// 0.8.2 需求文档辅助附件(html / pdf / excel 等): 文件存 UPLOAD_DIR/private/reqdoc-attachments/<docId>/ 下,
+// private/ 不经 /uploads 静态托管, 只能走 GET /api/fde/attachments/:id/download 鉴权下载; 删除是软删(deleted_at)
+model RequirementDocAttachment {
+  id         BigInt         @id @default(autoincrement())
+  docId      BigInt         @map("doc_id")
+  doc        RequirementDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+  fileName   String         @map("file_name") @db.VarChar(255)   // 原文件名(展示 / 下载名)
+  mime       String         @db.VarChar(120)                     // 按扩展名定的类型(不信客户端)
+  sizeBytes  Int            @map("size_bytes")
+  sha256     String         @db.Char(64)
+  storageKey String         @map("storage_key") @db.VarChar(500) // UPLOAD_DIR 下相对路径
+  uploadedBy BigInt         @map("uploaded_by")
+  uploadedAt DateTime       @default(now()) @map("uploaded_at")
+  deletedAt  DateTime?      @map("deleted_at")
+  deletedBy  BigInt?        @map("deleted_by")
+
+  @@index([docId])
+  @@map("requirement_doc_attachment")
 }
 
 // 评论不可删除, 只能标记已解决(resolvedAt/resolvedBy 可置回 NULL, 每次变化写 audit_logs)

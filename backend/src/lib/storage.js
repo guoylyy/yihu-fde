@@ -72,6 +72,31 @@ async function localPut(key, { filePath, buffer }) {
 
 const DRIVERS = { local: localPut }
 
+// ---------------- 私有文件(0.8.2 需求文档附件) ----------------
+// UPLOAD_DIR/private/ 下的文件不经 /uploads 静态托管(index.js 对 LOCAL_URL_PREFIX/private 一律 404),
+// 只能由业务接口鉴权后读出; 库里只存 key, 不给可直接访问的 url
+export const PRIVATE_PREFIX = 'private'
+
+/** 把本地文件(multer 落盘的临时件)存成私有对象; key 必须以 private/ 开头 */
+export async function putPrivateFile(key, filePath) {
+  if (!String(key).startsWith(PRIVATE_PREFIX + '/')) throw new Error(`私有存储 key 必须以 ${PRIVATE_PREFIX}/ 开头: ${key}`)
+  const dest = localPath(key)
+  await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+  await fs.promises.copyFile(filePath, dest)
+  return { key }
+}
+
+/** 私有对象的落盘绝对路径(下载时读); 拒绝跳出 UPLOAD_DIR 的 key */
+export function privateFilePath(key) {
+  if (!String(key).startsWith(PRIVATE_PREFIX + '/')) throw new Error(`不是私有存储 key: ${key}`)
+  return localPath(key)
+}
+
+/** 删掉私有对象(写库失败回滚用); 文件不存在不报错 */
+export async function removePrivateFile(key) {
+  try { await fs.promises.unlink(privateFilePath(key)) } catch { /* 已不存在 */ }
+}
+
 /** 已存对象的对外地址(库里只存 key 时用, 如需求文档原件) */
 export function urlForKey(key) {
   return key ? localUrl(key) : null

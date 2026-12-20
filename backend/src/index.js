@@ -9,7 +9,7 @@ import cors from 'cors'
 import { startCronJobs } from './lib/cron.js'
 import { loadRolePermissions, loadRoles } from './lib/auth.js'
 import { editionGuard, editionName, enabledModuleList, ALL_MODULES } from './config/edition.js'
-import { STORAGE_DRIVER, UPLOAD_DIR, LOCAL_URL_PREFIX } from './lib/storage.js'
+import { STORAGE_DRIVER, UPLOAD_DIR, LOCAL_URL_PREFIX, PRIVATE_PREFIX } from './lib/storage.js'
 import { mountMcp } from './mcp/index.js'
 
 import authRouter from './routes/auth.js'
@@ -21,6 +21,7 @@ import projectsRouter from './routes/fde/projects.js'
 import projectSummaryRouter from './routes/fde/project-summary.js'
 import projectRecordsRouter from './routes/fde/project-records.js'
 import requirementDocsRouter from './routes/fde/requirement-docs.js'
+import { attachmentsRouter as reqdocAttachmentsRouter } from './routes/fde/reqdoc-attachments.js'
 import deliveryRouter from './routes/fde/delivery.js'
 import decompositionRouter from './routes/fde/decomposition.js'
 import tasksRouter from './routes/fde/tasks.js'
@@ -79,6 +80,15 @@ app.use(cors({ exposedHeaders: ['Content-Disposition', 'X-Export-Rows', 'X-Expor
 // 本地存储驱动: 上传文件由后端直接托管。用户上传的内容与后台同源, 加 sandbox CSP + nosniff,
 // 防止上传的 HTML/SVG 在本域执行脚本读到登录 token
 if (STORAGE_DRIVER === 'local') {
+  // 0.8.2 private/ 下是要鉴权的文件(需求文档附件), 静态托管一律不给, 只能走业务下载接口
+  // 按解码后的首段判断(大小写不敏感): %70rivate、PRIVATE(macOS 文件系统不分大小写)也拦住
+  app.use(LOCAL_URL_PREFIX, (req, res, next) => {
+    let p = req.path
+    try { p = decodeURIComponent(p) } catch { return res.status(400).end() }
+    const first = path.posix.normalize('/' + p.replace(/\\/g, '/')).split('/').filter(Boolean)[0] || ''
+    if (first.toLowerCase() === PRIVATE_PREFIX) return res.status(404).json({ code: 404, message: 'Not Found' })
+    next()
+  })
   app.use(LOCAL_URL_PREFIX, express.static(UPLOAD_DIR, {
     dotfiles: 'deny',
     index: false,
@@ -112,6 +122,7 @@ app.use('/api/fde/projects', projectSummaryRouter) // 0.7.0 P2-b 项目总结 /:
 app.use('/api/fde/projects', projectsRouter)
 app.use('/api/fde/project-records', projectRecordsRouter)
 app.use('/api/fde/requirement-docs', requirementDocsRouter) // 0.7.0 P1-a 需求文档
+app.use('/api/fde/attachments', reqdocAttachmentsRouter) // 0.8.2 需求文档附件: 下载 / 删除
 app.use('/api/fde/delivery', deliveryRouter) // 0.7.0 P1-c 交付三视图 / 交付清单 / 历史迁移
 app.use('/api/fde/decomposition', decompositionRouter)
 app.use('/api/fde/tasks', tasksRouter)

@@ -120,8 +120,9 @@
           </div>
         </nav>
 
-        <!-- 右栏: 功能清单 / 评论 / 审批轨迹 -->
+        <!-- 右栏: 附件(0.8.2) + 功能清单 / 评论 / 审批轨迹 -->
         <aside class="rdd-side" data-test="rdd-side">
+          <ReqDocAttachments :doc-id="String(doc.id)" :voided="!!doc.voided" />
           <el-tabs v-model="sideTab" class="rdd-tabs">
             <el-tab-pane name="functions">
               <template #label><span data-test="rdd-tab-functions">{{ $t('reqdoc.tab_functions') }} <em class="rdd-count" data-test="rdd-fn-total">{{ doc.functionCount }}</em></span></template>
@@ -444,6 +445,7 @@ import VoidRequestDialog from './VoidRequestDialog.vue'
 import { confirmDeleteDoc } from './reqDocRemove.js'
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
+import ReqDocAttachments from './ReqDocAttachments.vue'   // 0.8.2 辅助附件
 import { checkFromError, checkTone } from './reqDocCheck.js'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'

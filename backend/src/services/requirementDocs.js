@@ -27,7 +27,12 @@ export const ERR = {
   REQDOC_DUPLICATE_TITLE:  { status: 422, code: 8324, error: 'REQDOC_DUPLICATE_TITLE' },
   REQDOC_STRICT:           { status: 422, code: 8325, error: 'REQDOC_STRICT' },
   // 0.8.1 每个功能必须带交互要求: 入库时有功能没写 → 422(data.missing 指到第几条); confirm 传 waiveInteraction:true 可显式豁免
-  INTERACTION_REQUIRED:    { status: 422, code: 8326, error: 'INTERACTION_REQUIRED' }
+  INTERACTION_REQUIRED:    { status: 422, code: 8326, error: 'INTERACTION_REQUIRED' },
+  // 0.8.2 辅助附件(services/reqdocAttachments.js): 类型 / 大小 / 数量 → 422, 同文件(sha256 相同)重复 → 409
+  ATTACHMENT_TYPE:         { status: 422, code: 8340, error: 'ATTACHMENT_TYPE' },
+  ATTACHMENT_TOO_LARGE:    { status: 422, code: 8341, error: 'ATTACHMENT_TOO_LARGE' },
+  TOO_MANY_ATTACHMENTS:    { status: 422, code: 8342, error: 'TOO_MANY_ATTACHMENTS' },
+  ATTACHMENT_DUPLICATE:    { status: 409, code: 8343, error: 'ATTACHMENT_DUPLICATE' }
 }
 
 export class DocError extends Error {

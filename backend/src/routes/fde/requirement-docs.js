@@ -30,9 +30,12 @@ import {
   checkFileMeta, contentChecks, duplicateIssue, decide, rejectionError
 } from '../../services/reqdocValidation.js'
 import { getSetting } from '../../lib/settings.js'
+import { docAttachmentsRouter } from './reqdoc-attachments.js'
 
 const router = express.Router()
 router.use(internalAuth)
+// 0.8.2 辅助附件: /:id/attachments(下载 / 删除在 /api/fde/attachments, 见 reqdoc-attachments.js)
+router.use('/:id/attachments', docAttachmentsRouter)
 
 const ANCHOR_TYPES = ['DOC', 'SECTION', 'LINE', 'FUNCTION']
 const MAX_ITEMS = 200

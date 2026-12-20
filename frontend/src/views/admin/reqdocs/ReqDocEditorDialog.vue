@@ -9,23 +9,28 @@
     append-to-body
     destroy-on-close
     data-test="rd-editor"
-    @update:model-value="v => emit('update:modelValue', v)"
+    @update:model-value="onToggle"
     @open="reset"
   >
+    <!-- 0.8.2 文档已建好、有附件没传上去: 只留附件队列(重试 / 先去详情) -->
+    <div v-if="createdDoc" class="rd-att-stage" role="status" data-test="rd-att-stage">
+      {{ $t('reqdocAttach.stage_msg', { no: createdDoc.docNo || '', n: attachFailed }) }}
+    </div>
+
     <!-- 0.8.0 写法引导: 新窗口打开文档中心《需求文档规范》 -->
-    <div v-if="!isEdit" class="rd-spec-hint" data-test="rd-spec-hint">
+    <div v-if="!isEdit && !createdDoc" class="rd-spec-hint" data-test="rd-spec-hint">
       {{ $t('reqdocCheck.spec_hint_lead') }}
       <a :href="specHref" target="_blank" rel="noopener" data-test="rd-spec-link">{{ $t('reqdocCheck.spec_hint_link') }} ↗</a>
     </div>
 
-    <div v-if="!isEdit" class="rd-mode">
+    <div v-if="!isEdit && !createdDoc" class="rd-mode">
       <el-radio-group v-model="mode" data-test="rd-mode">
         <el-radio-button value="upload" data-test="rd-mode-upload">{{ $t('reqdoc.mode_upload') }}</el-radio-button>
         <el-radio-button value="write" data-test="rd-mode-write">{{ $t('reqdoc.mode_write') }}</el-radio-button>
       </el-radio-group>
     </div>
 
-    <el-form label-position="top" class="rd-form" @submit.prevent>
+    <el-form v-if="!createdDoc" label-position="top" class="rd-form" @submit.prevent>
       <div class="rd-row">
         <el-form-item v-if="!isEdit" :label="$t('reqdoc.project')" :error="errText('projectId')" class="rd-project" required>
           <el-select v-model="form.projectId" filterable :placeholder="$t('reqdoc.choose_project')" data-test="rd-form-project" @change="clearErr('projectId')">
@@ -93,9 +98,21 @@
         </div>
         <ReqDocCheckPanel v-if="form.contentMd.trim()" class="rd-check-block" :result="check" :checking="checking" context="write" />
       </el-form-item>
-    </el-form>
 
-    <template #footer>
+      <!-- 0.8.2 辅助附件(可选): 随文档一起提交 —— 先建文档, 再逐个传附件 -->
+      <el-form-item v-if="!isEdit" :label="$t('reqdocAttach.dialog_label')" class="rd-att-item" data-test="rd-att-item">
+        <ReqDocAttachPicker :items="attachQueue" :slots="attachSlots" @pick="onAttachPick" @retry="onAttachRetry" @remove="onAttachRemove" />
+      </el-form-item>
+    </el-form>
+    <ReqDocAttachPicker
+      v-else :items="attachQueue" :slots="attachSlots" @pick="onAttachPick" @retry="onAttachRetry" @remove="onAttachRemove"
+    />
+
+    <template v-if="createdDoc" #footer>
+      <el-button data-test="rd-att-skip" @click="finishCreated">{{ $t('reqdocAttach.stage_skip') }}</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!attachRetryable" data-test="rd-att-retry-all" @click="retryAttachments">{{ $t('reqdocAttach.stage_retry') }}</el-button>
+    </template>
+    <template v-else #footer>
       <el-button @click="emit('update:modelValue', false)">{{ $t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="saving" :disabled="!isEdit && (createBlocked || checking)" data-test="rd-form-submit" @click="submit">
         {{ isEdit ? $t('reqdoc.save') : $t('reqdoc.create_submit') }}
@@ -118,6 +135,8 @@ import { ACCEPT_ATTR, validateCreateForm, titleFromFilename, titleFromMarkdown, 
 import { DOC_TEMPLATE } from './reqDocTemplate.js'
 import { withBase } from '@/utils/base.js'
 import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
+import ReqDocAttachPicker from './ReqDocAttachPicker.vue'
+import { queueFrom, runQueue, requeue, remaining, retryable } from './reqDocAttach.js'
 import { localFileCheck, checkFromError, blocksCreate, SPEC_PATH } from './reqDocCheck.js'
 
 const props = defineProps({
@@ -149,6 +168,12 @@ const specHref = withBase(SPEC_PATH)
 const createBlocked = computed(() => blocksCreate(check.value, mode.value))
 let checkSeq = 0
 let checkTimer = null
+// 0.8.2 随文档一起提交的附件: 选好先排队(本地预检), 建好文档后逐个上传; 有失败就停在「附件」一步, 可重试或先去详情
+const attachQueue = reactive([])
+const createdDoc = ref(null)
+const attachSlots = computed(() => remaining(0, attachQueue.filter(q => q.status !== 'error').length))
+const attachFailed = computed(() => attachQueue.filter(q => q.status === 'error').length)
+const attachRetryable = computed(() => attachQueue.some(q => retryable(q) || q.status === 'pending'))
 // 0.7.0 P1-b2 标题优先取正文第一个「# 标题」, 取不到才用文件名:
 //   .md 在前端直接读出一级标题填进来; .docx / .pdf 前端读不了正文, 标题框留空(占位提示),
 //   提交时不带 title, 由后端按「转换后正文的一级标题 → 文件名」定
@@ -168,6 +193,8 @@ watch(() => form.contentMd, (md) => {
 
 function reset() {
   Object.keys(errors).forEach(k => delete errors[k])
+  attachQueue.splice(0)
+  createdDoc.value = null
   file.value = null
   check.value = null
   checking.value = false
@@ -331,9 +358,9 @@ async function submit() {
       fd.append('projectId', form.projectId)
       if (form.title.trim()) fd.append('title', form.title.trim())
       fd.append('file', file.value)
-      emit('created', await fde.requirementDocs.create(fd))
+      if (!(await afterCreate(await fde.requirementDocs.create(fd)))) return
     } else {
-      emit('created', await fde.requirementDocs.create({ projectId: form.projectId, title: form.title.trim(), contentMd: form.contentMd, docType: 'MD' }))
+      if (!(await afterCreate(await fde.requirementDocs.create({ projectId: form.projectId, title: form.title.trim(), contentMd: form.contentMd, docType: 'MD' })))) return
     }
     emit('update:modelValue', false)
   } catch (e) {
@@ -353,9 +380,59 @@ async function submit() {
     saving.value = false
   }
 }
+
+// ---------------- 0.8.2 附件 ----------------
+function onAttachPick(files) {
+  attachQueue.push(...queueFrom(files, attachSlots.value))
+  if (createdDoc.value) uploadAttachments()   // 文档已建好(重试那一步)再加的, 直接传
+}
+function onAttachRetry(it) {
+  requeue(it)
+  if (createdDoc.value) uploadAttachments()
+}
+function onAttachRemove(it) {
+  const i = attachQueue.indexOf(it)
+  if (i >= 0) attachQueue.splice(i, 1)
+}
+async function uploadAttachments() {
+  saving.value = true
+  try {
+    await runQueue(createdDoc.value.id, attachQueue)
+  } finally {
+    saving.value = false
+  }
+  return !attachQueue.some(q => q.status === 'error' || q.status === 'pending')
+}
+/** 文档建好后: 有排队的附件就传; 全成功返回 true(照常关弹窗跳详情), 有失败停在附件一步返回 false */
+async function afterCreate(data) {
+  // 本地预检就没过的(类型 / 大小 / 超数量)不传, 也不拦建文档
+  for (let i = attachQueue.length - 1; i >= 0; i--) if (attachQueue[i].status === 'error') attachQueue.splice(i, 1)
+  if (!attachQueue.length) { emit('created', data); return true }
+  createdDoc.value = data
+  if (await uploadAttachments()) { emit('created', data); return true }
+  ElMessage.warning($t('reqdocAttach.stage_toast', { n: attachFailed.value }))
+  return false
+}
+async function retryAttachments() {
+  for (const q of attachQueue) if (retryable(q)) requeue(q)
+  if (await uploadAttachments()) finishCreated()
+}
+function finishCreated() {
+  const d = createdDoc.value
+  createdDoc.value = null
+  emit('created', d)
+  emit('update:modelValue', false)
+}
+/** 关弹窗: 文档已建好(附件那一步)也算建成, 照样通知页面去详情 */
+function onToggle(v) {
+  if (!v && createdDoc.value) return finishCreated()
+  emit('update:modelValue', v)
+}
 </script>
 
 <style scoped>
+.rd-att-stage { font-size: 13px; line-height: 1.55; color: #7a2e0e; background: #fdf1ee; border-radius: 8px; padding: 10px 12px; margin: -6px 0 12px; }
+.rd-att-item :deep(.el-form-item__content) { display: block; }
 .rd-mode { margin-bottom: 14px; }
 .rd-spec-hint { font-size: 13px; color: #5c574f; background: #f6f5f2; border-radius: 8px; padding: 8px 12px; margin: -6px 0 12px; line-height: 1.5; }
 .rd-spec-hint a { color: #d2521e; font-weight: 600; }
