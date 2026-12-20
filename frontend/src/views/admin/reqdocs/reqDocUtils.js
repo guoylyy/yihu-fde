@@ -160,15 +160,22 @@ export function docActions(doc, { userId, role, managerId, can = () => false, ca
     selfApprove: pending && reviewer && isSubmitter,
     // 提交人看到待评审时, 给一句「等谁审」的提示而不是空白(能自批的人改看自批说明)
     waitingReview: pending && isSubmitter && !reviewer,
-    // 0.8.3 Word 原件重新解析(补图片): docx 且原件在、未作废, 要 task.edit; 任何状态都给(只补图, 不改文字 / 状态 / 版本)
-    reparseDocx: canReparseDocx(doc, can)
+    // 0.8.3 Word 原件重新解析(补图片): docx 且原件在、未作废、未批准, 要 task.edit(只补图, 不改文字 / 状态 / 版本)
+    reparseDocx: canReparseDocx(doc, can),
+    // 0.8.4 已批准文档「重新解析（补图）」: 只给 ADMIN / 本项目负责人(后端 POST /:id/reparse-images 同口径)
+    reparseImages: canReparseImages(doc, { isAdmin, isManager })
   }
 }
 
 // ---------------- 0.8.3 Word 图片: 重新解析 ----------------
-/** 顶部「重新解析」按钮: docx 上传、原件还在、未作废, 且有 task.edit(后端 POST /:id/reparse-docx 同口径) */
+const hasDocxSource = doc => !!doc && doc.docType === 'DOCX' && !!doc.originalUrl && doc.status !== 'VOIDED' && !doc.voided && !doc.deleted
+/** 顶部「重新解析」按钮: docx 上传、原件还在、未作废、未批准, 且有 task.edit(后端 POST /:id/reparse-docx 同口径; 0.8.4 已批准的改走补图) */
 export function canReparseDocx(doc, can = () => false) {
-  return !!doc && doc.docType === 'DOCX' && !!doc.originalUrl && doc.status !== 'VOIDED' && !doc.voided && can('task.edit')
+  return hasDocxSource(doc) && doc.status !== 'APPROVED' && can('task.edit')
+}
+/** 0.8.4 已批准文档的「重新解析（补图）」: docx、原件在、未作废 / 未删除, 且是 ADMIN 或本项目负责人 */
+export function canReparseImages(doc, { isAdmin = false, isManager = false } = {}) {
+  return hasDocxSource(doc) && doc.status === 'APPROVED' && (isAdmin || isManager)
 }
 /** 重新解析结果 → 提示文案 {key, params}: 补了几张 / 没有变化 */
 export function reparseDocxMessage(r) {

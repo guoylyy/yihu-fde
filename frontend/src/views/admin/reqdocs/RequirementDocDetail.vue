@@ -71,6 +71,9 @@
           <el-tooltip v-if="acts.reparseDocx" :content="$t('reqdoc.reparse_docx_tip')" placement="bottom">
             <el-button :icon="Refresh" data-test="rdd-reparse-docx" :loading="busy === 'reparse-docx'" @click="doReparseDocx">{{ $t('reqdoc.btn_reparse_docx') }}</el-button>
           </el-tooltip>
+          <el-tooltip v-if="acts.reparseImages" :content="$t('reqdoc.reparse_images_tip')" placement="bottom">
+            <el-button :icon="Refresh" data-test="rdd-reparse-images" :loading="busy === 'reparse-images'" @click="doReparseImages">{{ $t('reqdoc.btn_reparse_images') }}</el-button>
+          </el-tooltip>
           <a v-if="acts.download" :href="doc.originalUrl" target="_blank" rel="noopener" :download="doc.originalName || ''" class="rdd-link-btn" data-test="rdd-download">
             <el-button :icon="Download">{{ $t('reqdoc.btn_download') }}</el-button>
           </a>
@@ -1304,6 +1307,25 @@ async function doReparseDocx() {
   busy.value = 'reparse-docx'
   try {
     const r = await fde.requirementDocs.reparseDocx(doc.value.id)
+    const m = reparseDocxMessage(r)
+    if (r.changed) await reload()
+    ElMessage[r.changed ? 'success' : 'info']($t(m.key, m.params))
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = ''
+  }
+}
+// 0.8.4 已批准文档「重新解析（补图）」(ADMIN / 项目负责人): 二次确认写清只更新正文里的图片, 状态 / 审批 / 功能 / 评论都不动
+async function doReparseImages() {
+  try {
+    await ElMessageBox.confirm($t('reqdoc.reparse_images_confirm'), $t('reqdoc.reparse_images_confirm_title'), {
+      type: 'warning', confirmButtonText: $t('reqdoc.reparse_images_ok'), cancelButtonText: $t('common.cancel')
+    })
+  } catch { return }
+  busy.value = 'reparse-images'
+  try {
+    const r = await fde.requirementDocs.reparseImages(doc.value.id)
     const m = reparseDocxMessage(r)
     if (r.changed) await reload()
     ElMessage[r.changed ? 'success' : 'info']($t(m.key, m.params))

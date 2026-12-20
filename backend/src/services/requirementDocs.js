@@ -34,7 +34,9 @@ export const ERR = {
   TOO_MANY_ATTACHMENTS:    { status: 422, code: 8342, error: 'TOO_MANY_ATTACHMENTS' },
   ATTACHMENT_DUPLICATE:    { status: 409, code: 8343, error: 'ATTACHMENT_DUPLICATE' },
   // 0.8.3 重新解析 docx 图片: 不是 docx / 原件已不在
-  DOCX_SOURCE_MISSING:     { status: 409, code: 8350, error: 'DOCX_SOURCE_MISSING' }
+  DOCX_SOURCE_MISSING:     { status: 409, code: 8350, error: 'DOCX_SOURCE_MISSING' },
+  // 0.8.4 重新解析(补图): 已软删的文档 → 409(不是 404, 让管理员知道文档还在回收站)
+  DOC_DELETED:             { status: 409, code: 8351, error: 'DOC_DELETED' }
 }
 
 export class DocError extends Error {

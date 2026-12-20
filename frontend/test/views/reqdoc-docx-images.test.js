@@ -1,5 +1,5 @@
 // 0.8.3 Word(.docx) 需求文档里的图片(前端)
-//   ① 纯函数: 「重新解析」按钮口径(docx + 原件在 + 未作废 + task.edit) / 结果提示 / 点图放大的列表与下标
+//   ① 纯函数: 「重新解析」按钮口径(docx + 原件在 + 未作废 + 未批准(0.8.4 已批准改走补图) + task.edit) / 结果提示 / 点图放大的列表与下标
 //   ② 接线: 详情页顶部按钮调 POST /:id/reparse-docx, 成功后重拉详情; 正文图片点击 → el-image-viewer
 //   ③ 渲染: Markdown 图片地址补部署前缀(withBase), 懒加载; 样式 max-width:100% + height:auto(375 不溢出)
 //   ④ 文案中英齐全
@@ -14,11 +14,12 @@ const zh = load('zh-CN.json')
 const en = load('en.json')
 const canAll = () => true
 const canNone = () => false
-const DOCX = { id: 1, docType: 'DOCX', originalUrl: '/uploads/fde/2026-12-20/a.docx', status: 'APPROVED', createdBy: 9 }
+const DOCX = { id: 1, docType: 'DOCX', originalUrl: '/uploads/fde/2026-12-20/a.docx', status: 'DRAFT', createdBy: 9 }
 
 describe('① 纯函数', () => {
-  test('canReparseDocx: docx + 原件在 + 未作废 + task.edit 才给; 任何状态(含已批准)都给', () => {
-    for (const status of ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY']) assert.equal(canReparseDocx({ ...DOCX, status }, canAll), true, status)
+  test('canReparseDocx: docx + 原件在 + 未作废 + task.edit 才给; 已批准不给(0.8.4 走「重新解析（补图）」)', () => {
+    for (const status of ['DRAFT', 'PENDING_REVIEW', 'REJECTED', 'LEGACY']) assert.equal(canReparseDocx({ ...DOCX, status }, canAll), true, status)
+    assert.equal(canReparseDocx({ ...DOCX, status: 'APPROVED' }, canAll), false, '已批准')
     assert.equal(canReparseDocx({ ...DOCX, status: 'VOIDED' }, canAll), false, '已作废')
     assert.equal(canReparseDocx({ ...DOCX, voided: true }, canAll), false)
     assert.equal(canReparseDocx({ ...DOCX, docType: 'MD' }, canAll), false, 'md')

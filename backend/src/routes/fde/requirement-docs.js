@@ -1044,16 +1044,15 @@ router.post('/:id/functions/confirm', requirePermission('task.create'), wrap('co
   })
 }))
 
+const IMG_REF_RE = /!\[[^\]]*\]\(([^)\s]+)\)/g
+const imageRefCount = md => [...String(md || '').matchAll(IMG_REF_RE)].length
+
 /**
- * 0.8.3 POST /:id/reparse-docx 用新逻辑重新转换 docx 原件, 把图片补进正文(老文档上传时图片被丢了):
- *   只补图片, 不动现有文字(在线改过的内容也保留); 图片按内容寻址落 UPLOAD_DIR/fde/docx/<sha1 前 12 位>/, 重复执行不产生新文件、不重复插图(幂等)。
- *   要 task.edit + 项目数据范围; 不是 docx 或原件不在 → 409 DOCX_SOURCE_MISSING(8350); 已作废 409 DOC_VOIDED。
- *   不改状态 / 版本(已批准的也能补: 文字不变, 只是把原件里本来就有的图显示出来); 有变化写 audit REQDOC_REPARSE_DOCX。
- * 返回 {changed, added(新补进正文的图片数), images(原件里的图片总数), written, reused, contentMd}
+ * 0.8.3 / 0.8.4 共用: 用 Word 原件重新转换(新逻辑, 图片落盘), 只把图片补进现有正文 —— 不动文字 / 状态 / 版本 / 审批 / 功能 / 评论 / 标注。
+ *   图片按内容寻址落 UPLOAD_DIR/fde/docx/<sha1 前 12 位>/, 重复执行不产生新文件、不重复插图(幂等); 正文 CAS 写回(读后被改 → 400 让用户刷新)。
+ *   有变化才写 audit(action 由调用方给)。返回 {docId, changed, added, images, written, reused, imageRefsBefore, imageRefs, contentMd}
  */
-router.post('/:id/reparse-docx', requirePermission('task.edit'), wrap('reparseDocx', async (req, res) => {
-  const doc = await loadDoc(req)
-  assertNotVoided(doc, '重新解析')
+async function reparseDocxImages(req, doc, action) {
   if (doc.docType !== 'DOCX' || !doc.originalFile) throw new DocError('DOCX_SOURCE_MISSING', '这份文档不是从 Word(.docx) 上传的, 没有可重新解析的原件')
   let buffer
   try { buffer = await fs.promises.readFile(storedFilePath(doc.originalFile)) } catch {
@@ -1064,18 +1063,57 @@ router.post('/:id/reparse-docx', requirePermission('task.edit'), wrap('reparseDo
     throw new DocError('VALIDATION', `docx 解析失败: ${e.message}`)
   }
   const saved = await saveDocxImages(converted.images)
-  const { markdown, added } = mergeDocxImages(doc.contentMd || '', converted.markdown)
-  const changed = markdown !== (doc.contentMd || '')
+  const before = doc.contentMd || ''
+  const { markdown, added } = mergeDocxImages(before, converted.markdown)
+  const changed = markdown !== before
   if (changed) {
-    // CAS: 读后正文被别人改了就不覆盖(让用户刷新再点)
+    // CAS: 读后正文被别人改了就不覆盖(让用户刷新再点); 只写 contentMd, 状态 / 版本 / 审批 / 功能都不碰
     const r = await prisma.requirementDoc.updateMany({ where: { id: doc.id, deletedAt: null, contentMd: doc.contentMd }, data: { contentMd: markdown } })
     if (!r.count) throw new DocError('STATE_INVALID', '文档正文刚被修改, 请刷新后再重新解析')
-    await logInternalAction(req, 'REQDOC_REPARSE_DOCX', {
+    await logInternalAction(req, action, {
       resourceType: 'requirement_doc', resourceId: doc.id,
-      details: { version: doc.version, status: doc.status, added, images: converted.images.length, written: saved.written, lengthBefore: (doc.contentMd || '').length, lengthAfter: markdown.length }
+      details: {
+        version: doc.version, status: doc.status, added, images: converted.images.length, written: saved.written,
+        imageRefsBefore: imageRefCount(before), imageRefsAfter: imageRefCount(markdown), lengthBefore: before.length, lengthAfter: markdown.length
+      }
     })
   }
-  res.json({ code: 0, data: { docId: doc.id, changed, added, images: converted.images.length, written: saved.written, reused: saved.reused, contentMd: changed ? markdown : doc.contentMd } })
+  const contentMd = changed ? markdown : doc.contentMd
+  return {
+    docId: doc.id, changed, added, images: converted.images.length, written: saved.written, reused: saved.reused,
+    imageRefsBefore: imageRefCount(before), imageRefs: imageRefCount(contentMd), contentMd
+  }
+}
+
+/**
+ * 0.8.3 POST /:id/reparse-docx 用新逻辑重新转换 docx 原件, 把图片补进正文(老文档上传时图片被丢了):
+ *   要 task.edit + 项目数据范围; 不是 docx 或原件不在 → 409 DOCX_SOURCE_MISSING(8350); 已作废 409 DOC_VOIDED。
+ *   0.8.4: 已批准的文档不走这里(409 DOC_NOT_EDITABLE) —— 改已批准文档的正文只给 ADMIN / 项目负责人, 走 POST /:id/reparse-images
+ */
+router.post('/:id/reparse-docx', requirePermission('task.edit'), wrap('reparseDocx', async (req, res) => {
+  const doc = await loadDoc(req)
+  assertNotVoided(doc, '重新解析')
+  if (doc.status === 'APPROVED') {
+    throw new DocError('DOC_NOT_EDITABLE', '已批准的文档只读; 补图请由管理员或项目负责人使用「重新解析（补图）」', { status: doc.status, use: 'reparse-images' })
+  }
+  res.json({ code: 0, data: await reparseDocxImages(req, doc, 'REQDOC_REPARSE_DOCX') })
+}))
+
+/**
+ * 0.8.4 POST /:id/reparse-images 已上传的 Word 文档「重新解析（补图）」—— 给已批准 / 已拆解的老文档补回图片:
+ *   仅 ADMIN 或本项目负责人(project.managerId), 其余 403 FORBIDDEN; 不在数据范围 404;
+ *   已软删 → 409 DOC_DELETED(8351); 已作废 → 409 DOC_VOIDED; 不是 docx / 原件不在 → 409 DOCX_SOURCE_MISSING。
+ *   任何状态都可以(含 APPROVED): 只更新 contentMd 里的图片引用, 不动 status / version / approvals / 已生成功能 / comments / annotations。
+ *   幂等: 再调一次 changed=false、不写新文件。有变化写 audit REQDOC_REPARSE_IMAGES。
+ */
+router.post('/:id/reparse-images', requirePermission('project.view'), wrap('reparseImages', async (req, res) => {
+  const doc = await loadDoc(req, req.params.id, { withDeleted: true })
+  const project = await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+  const isManager = project?.managerId != null && String(project.managerId) === String(uid(req))
+  if (!isAdmin(req) && !isManager) throw new DocError('FORBIDDEN', '只有管理员(ADMIN)或本项目负责人可以重新解析(补图)')
+  if (doc.deletedAt) throw new DocError('DOC_DELETED', '文档已删除, 不能重新解析(补图)', { deleted: true })
+  assertNotVoided(doc, '重新解析(补图)')
+  res.json({ code: 0, data: await reparseDocxImages(req, doc, 'REQDOC_REPARSE_IMAGES') })
 }))
 
 /**
