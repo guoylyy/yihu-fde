@@ -1,3 +1,18 @@
+## 0.8.4
+
+### 需求文档：已上传的 Word 文档「重新解析（补图）」
+- **起因**：0.8.3 之后新上传的 docx 能显示图片，但平台上已经批准、已经拆出功能的老文档（如 RD-0001 华丰健康生产需求文档 V1.1，原件里有 9 张图），正文里仍然没有图。
+- **新接口** `POST /api/fde/requirement-docs/:id/reparse-images`：
+  - 用 Word 原件按 0.8.3 的新逻辑重新转换（图片落盘），只把图片补进正文。只更新 `contentMd` 里的图片引用；文档状态、版本、审批记录、已生成的功能、评论和标注都不动。文字一个字不改。
+  - 任何状态都可以，包括「已批准、已有功能」。
+  - 权限：只有 ADMIN 或本项目负责人（`project.managerId`）。其他人返回 403 `FORBIDDEN`；看不到这个项目的人返回 404。
+  - 已删除：409 `DOC_DELETED`（新增，8351）。已作废：409 `DOC_VOIDED`。不是 docx，或原件不在：409 `DOCX_SOURCE_MISSING`。
+  - 幂等：再调一次 `changed=false`，不写新图片文件，正文不变，也不写审计。有变化时写审计 `REQDOC_REPARSE_IMAGES`（带补图前后的图片引用数）。
+  - 返回 `{changed, added, images, written, reused, imageRefsBefore, imageRefs, contentMd}`。
+- **收紧 0.8.3 的 `reparse-docx`**：已批准的文档不再走这个口子（以前只要有 `task.edit` 就能改已批准文档的正文），返回 409 `DOC_NOT_EDITABLE`，提示改用「重新解析（补图）」。草稿、评审中、已驳回和 LEGACY 不受影响。
+- **界面**：已批准的 Word 文档，ADMIN 或本项目负责人在详情页顶部能看到「重新解析（补图）」按钮。点击后先二次确认，写明「只把图片补进正文，不改文字、状态、审批记录、功能、评论和标注」。确认后提示「已补回 n 张图片」或「图片已齐全，正文没有变化」。原来的「重新解析」只在未批准的文档上出现。
+- **测试**：后端 integration 4（`reqdoc-reparse-images`：8 功能已批准文档补图前后对比、幂等、越权、边界），前端 8（`reqdoc-reparse-images`）。0.8.3 的前端用例按新口径调整。
+
 ## 0.8.3
 
 ### 需求文档：Word（.docx）里的图片能显示了
