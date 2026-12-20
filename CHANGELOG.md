@@ -1,3 +1,33 @@
+## 0.8.2
+
+### 需求文档：可以上传辅助附件（html / pdf / excel 等）
+- **起因**：老板 12-20 提出，每个需求文档还可能要带一些辅助附件，比如 html 原型、pdf、excel，需要支持。
+- **能传什么**：pdf、doc、docx、xls、xlsx、ppt、pptx、csv、html、htm、md、txt、png、jpg、jpeg、gif、webp、zip。单个不超过 20 MB，每个文档最多 20 个（已删除的不算）。类型只看扩展名，存库和下载用的 Content-Type 也按扩展名定，不信浏览器报的类型。
+- **接口**：
+  - `POST /api/fde/requirement-docs/:id/attachments`：multipart，字段名 `files`，一次可以传多个。整批全部合格才入库，有一个不合格就整批拒绝，`data.rejected` 逐个写明原因。
+  - `GET /api/fde/requirement-docs/:id/attachments`：返回列表（文件名、类型、大小、sha256、上传人、上传时间、能否删除），已删除的不列。另外带上上限、白名单和当前用户能否上传。
+  - `GET /api/fde/attachments/:aid/download`：鉴权后下载。pdf / html / htm 以 `inline` 返回（新窗口预览），其余以 `attachment` 返回；中文文件名按 RFC 5987 编码。
+  - `POST /api/fde/attachments/:aid/ticket`：换一个 2 分钟有效、只对这一个附件有用的下载地址。浏览器新开窗口时带不了登录头，所以页面先换票再打开。
+  - `DELETE /api/fde/attachments/:aid`：软删除。上传人、ADMIN、项目负责人可以删，其他人 403。
+- **错误码**：
+  - 类型不支持：422 `ATTACHMENT_TYPE`（8340）
+  - 超过 20 MB：422 `ATTACHMENT_TOO_LARGE`（8341）
+  - 超过 20 个：422 `TOO_MANY_ATTACHMENTS`（8342），文案写明还能传几个
+  - 和本文档已有附件内容相同（sha256 一样，同一批里重复也算）：409 `ATTACHMENT_DUPLICATE`（8343），文案写出和哪个附件重复
+  - 看不到这份文档所在的项目：403；附件或文档不存在、已删除：404
+  - 已作废的文档：仍然可以看、可以下载；上传和删除返回 409 `DOC_VOIDED`
+- **存储与安全**：
+  - 文件存在 `UPLOAD_DIR/private/reqdoc-attachments/<文档id>/` 下。`/uploads` 静态托管对 `private/` 一律返回 404（解码、大小写、`./` 绕过都拦住），附件只能通过下载接口拿到。
+  - 下载响应都带 `Content-Security-Policy: sandbox …`（不含 allow-same-origin）、`nosniff` 和 `no-store`。html 原型里的脚本照常能跑，但运行在不透明源里，读不到本站的登录态。
+  - 数量和去重的判断在同一个事务里，事务开始时锁住文档行，并发上传也不会超限。上传和删除都写审计：`REQDOC_ATTACHMENT_UPLOAD` / `REQDOC_ATTACHMENT_DELETE`。
+- **界面**：
+  - **需求文档详情**：右栏功能清单上方新增「附件」区块，标题旁显示「n/20」。
+    - 上传支持多选和拖拽，逐个上传，每个文件有进度条。失败的逐条写明原因（类型、大小、重复、超数量）。断网或服务出错的可以点「重试」；文件本身的问题不给重试。
+    - 列表每行有：类型色块、文件名、大小、上传人、时间、删除。点文件名时，pdf / html 新窗口预览，其余直接下载。
+    - 没有附件时显示「这个文档还没有附件」。超过 6 个时折叠，可以展开全部。已作废的文档只能看和下载，不显示上传和删除。
+  - **新建弹窗**（上传或在线写）：可以先选好附件，随文档一起提交。先建文档，再逐个传附件。有附件没传上去时，弹窗停在附件这一步，提示「文档 RD-xxxx 已经建好」，可以逐个或一键重试，也可以「先去文档详情」再传。这时关掉弹窗也算文档已建成，会跳到详情页。
+- **迁移** `20261221000000_requirement_doc_attachment`：新表 `requirement_doc_attachment`（doc_id 外键指向 requirement_doc，ON DELETE CASCADE；file_name / mime / size_bytes / sha256 / storage_key / uploaded_by / uploaded_at / deleted_at / deleted_by），并建 `(doc_id)` 索引。文档软删除时附件保留，接口按「文档已删除」返回 404，文档恢复后附件也跟着回来；文档硬删除时附件行级联删除。
+
 ## 0.8.1
 
 ### 需求文档：每个功能必须写「交互要求」
