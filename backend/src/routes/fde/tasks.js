@@ -12,7 +12,7 @@ import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../
 import { isArchivedStatus } from '../../services/projectArchive.js'
 import { parseActualHours, hoursOut, taskOut, INVALID, ACTUAL_HOURS_MSG } from '../../lib/taskHours.js'
 import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 交付流水
-import { locateFunction, INTERACTION_MAX } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位; 0.8.1 交互要求上限
+import { locateFunction, INTERACTION_MAX, timelineSummary } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位; 0.8.1 交互要求上限
 import { logInternalAction } from '../../lib/audit.js'
 import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
 
@@ -410,7 +410,8 @@ export function summarizeFilterDocs(items) {
 
 /**
  * GET /filters — 功能列表 / 看板 / 规划的筛选项。
- * requirementDocs: 当前可见范围内(未删除项目)的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count, doneCount, legacy, approvedAt}]
+ * requirementDocs: 当前可见范围内(未删除项目)的需求文档 [{id, docNo, title, status, projectId, projectCode, projectName, count, doneCount, legacy, approvedAt,
+ *   proposedAt, startedAt, launchAt, timeline}](0.8.6 带时间跨度)
  *   0.7.6: 全局看板 / 项目看板 / 规划页左侧 / 项目进展的文档泳道 都只用这一个接口(doneCount = 其中 DONE / VERIFIED 的条数)
  *   0.7.5: 状态 ∈ APPROVED / PENDING_REVIEW / DRAFT / LEGACY 的全部列出, **含 0 条功能的**(0.7.4 只列 count>0, 批准后未拆解的文档看不到);
  *   REJECTED 只在还挂着功能时列(否则那批功能没法筛); deleted 一律排除。
@@ -447,7 +448,7 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
     const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
     const doneCnt = new Map(doneGrouped.map(g => [String(g.requirementDocId), g._count._all]))
     const withTasks = grouped.map(g => g.requirementDocId)
-    const docSelect = { id: true, docNo: true, title: true, status: true, projectId: true }
+    const docSelect = { id: true, docNo: true, title: true, status: true, projectId: true, proposedAt: true, startedAt: true, launchAt: true }
     const docs = projects.length
       ? await prisma.requirementDoc.findMany({
           where: {
@@ -508,7 +509,10 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
       legacy: d.status === 'LEGACY',
       voided: d.status === 'VOIDED',
       byOwnership,
-      approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null
+      approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null,
+      // 0.8.6 时间跨度(筛选项 / 文档泳道显示上线时间与逾期)
+      proposedAt: dayStr(d.proposedAt), startedAt: dayStr(d.startedAt), launchAt: dayStr(d.launchAt),
+      timeline: timelineSummary(d)
     })))
 
     // 0.7.8 带 projectId 时: 「你名下可见的文档 N 份(其他项目)」—— 同一可见口径(scope + 自己提交的), 默认状态集, 不含已作废 / 已删

@@ -9,7 +9,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
@@ -97,7 +97,7 @@ describe('0.8.1 需求文档功能必须带交互要求', () => {
   test('② 六列文档上传 → 解析出 interaction → 生成功能 → 详情 / 功能清单看得到交互要求原文', async () => {
     const pre = await postForm(PM.token, `${R}/validate`, { projectId: P.id }, md(MD_SIX('B081 六列'), 'six.md'))
     assert.equal(pre.data.verdict, 'PASS', JSON.stringify(pre.data.warnings))
-    const c = await postForm(PM.token, R, { projectId: P.id }, md(MD_SIX('B081 六列'), 'six.md'))
+    const c = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, md(MD_SIX('B081 六列'), 'six.md'))
     assert.equal(c.status, 200, c.message)
     D.six = c.data
     const ex = await api(PM.token).post(`${R}/${D.six.id}/extract`)
@@ -133,7 +133,7 @@ describe('0.8.1 需求文档功能必须带交互要求', () => {
     assert.equal(w.data.noColumn, true)
     assert.equal(w.data.missing.length, 3)
     assert.equal(w.suggestions.length, 3)
-    const c = await postForm(PM.token, R, { projectId: P.id }, md(MD_FIVE('B081 五列'), 'five.md'))
+    const c = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, md(MD_FIVE('B081 五列'), 'five.md'))
     assert.equal(c.status, 200, '默认(非严格)只提示, 仍能建文档')
     D.five = c.data
     assert.ok(c.data.validation.warnings.some(x => x.code === 'W_NO_INTERACTION'))
@@ -153,7 +153,7 @@ describe('0.8.1 需求文档功能必须带交互要求', () => {
   })
 
   test('③b 个别行没写 → 422 指到那一条(第 2 条); 小节里的「交互：」也算写了', async () => {
-    const c = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B081 缺一行'), contentMd: MD_GAP('B081 缺一行'), docType: 'MD' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B081 缺一行'), contentMd: MD_GAP('B081 缺一行'), docType: 'MD' })
     assert.equal(c.status, 200, c.message)
     D.gap = c.data
     const v = await api(PM.token).post(`${R}/validate`, { contentMd: MD_GAP('B081 缺一行') })
@@ -208,7 +208,7 @@ describe('0.8.1 需求文档功能必须带交互要求', () => {
   })
 
   test('⑤ 老数据(无交互、未豁免) → 功能清单 / 详情 / 导出都不报错, 显示待补', async () => {
-    const c = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B081 老文档'), contentMd: MD_FIVE('B081 老文档'), docType: 'MD' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B081 老文档'), contentMd: MD_FIVE('B081 老文档'), docType: 'MD' })
     D.old = c.data
     // 模拟 0.8.0 之前入库的功能: 直接写库, 没有交互要求、也没豁免标记
     for (const [k, name] of ['装箱日报汇总', '箱号扫码录入'].entries()) {

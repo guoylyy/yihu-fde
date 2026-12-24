@@ -11,7 +11,7 @@ import prisma from '../../lib/prisma.js'
 import { internalAuth, requirePermission, requireRole, buildScopeWhere } from '../../lib/auth.js'
 import { buildScopedWhere } from '../../lib/scopedQuery.js'
 import { logInternalAction } from '../../lib/audit.js'
-import { createDoc, acceptanceToText, planText } from '../../services/requirementDocs.js'
+import { createDoc, acceptanceToText, planText, dayStr } from '../../services/requirementDocs.js'
 import {
   COMPLETE_STATUSES, PeriodError, parseDay, parseWeek, parseMonth, bucketsInPeriod,
   cstDateStr, dueDateEnd
@@ -95,7 +95,7 @@ export async function decorate(tasks) {
   const docIds = [...new Set(tasks.map(t => t.requirementDocId).filter(Boolean).map(String))]
   const engIds = [...new Set(tasks.map(t => t.assigneeId).filter(Boolean).map(String))]
   const [docs, engs] = await Promise.all([
-    docIds.length ? prisma.requirementDoc.findMany({ where: { id: { in: docIds.map(BigInt) } }, select: { id: true, docNo: true, title: true, status: true } }) : [],
+    docIds.length ? prisma.requirementDoc.findMany({ where: { id: { in: docIds.map(BigInt) } }, select: { id: true, docNo: true, title: true, status: true, proposedAt: true, startedAt: true, launchAt: true } }) : [],
     engIds.length ? prisma.engineer.findMany({ where: { id: { in: engIds.map(BigInt) } }, select: { id: true, user: { select: { id: true, name: true } } } }) : []
   ])
   const docMap = new Map(docs.map(d => [String(d.id), d]))
@@ -256,7 +256,12 @@ router.get('/month', requirePermission('project.view'), wrap('month', async (req
   const docAgg = new Map()
   for (const t of related.values()) {
     const k = t._doc ? String(t._doc.id) : ''
-    const cur = docAgg.get(k) || { docId: t._doc ? sid(t._doc.id) : null, docNo: t._doc?.docNo || null, title: t._doc?.title || null, docStatus: t._doc?.status || null, projectName: t.project?.name || null, total: 0, done: 0 }
+    const cur = docAgg.get(k) || {
+      docId: t._doc ? sid(t._doc.id) : null, docNo: t._doc?.docNo || null, title: t._doc?.title || null, docStatus: t._doc?.status || null, projectName: t.project?.name || null,
+      // 0.8.6 按文档聚合带时间跨度
+      proposedAt: dayStr(t._doc?.proposedAt), startedAt: dayStr(t._doc?.startedAt), launchAt: dayStr(t._doc?.launchAt),
+      total: 0, done: 0
+    }
     cur.total++
     if (doneIds.has(String(t.id))) cur.done++
     docAgg.set(k, cur)
@@ -315,7 +320,8 @@ function csvCell(v) {
 const mdCell = s => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
 // 0.7.0 P2-a: 补「项目名称」「计划」两列; CSV 首行就是表头(口径不再写进表里)
 // 0.8.1: 补「交互要求」(在验收标准前; 空且入库时豁免的写「（交互待补）」)
-export const EXPORT_COLUMNS = ['项目名称', '需求文档编号', '需求文档标题', '功能编号', '功能名称', '交互要求', '验收标准', '计划', '状态', '负责人', '完成时间']
+// 0.8.6: 补「文档开始时间」「文档上线时间」(需求文档标题之后; 老文档没填留空)
+export const EXPORT_COLUMNS = ['项目名称', '需求文档编号', '需求文档标题', '文档开始时间', '文档上线时间', '功能编号', '功能名称', '交互要求', '验收标准', '计划', '状态', '负责人', '完成时间']
 
 /** RFC 5987 filename*: encodeURIComponent 之外再编码 ' ( ) * (它们不是 attr-char) */
 export function rfc5987(s) {
@@ -362,7 +368,7 @@ router.get('/export', requirePermission('project.view'), wrap('export', async (r
     (a.docItemNo || '~').localeCompare(b.docItemNo || '~', undefined, { numeric: true }) ||
     Number(a.id - b.id))
   const rows = tasks.map(t => [
-    t.project?.name || '', t._doc?.docNo || '', t._doc?.title || '（未关联需求文档）', t.docItemNo || `#${t.id}`, t.title,
+    t.project?.name || '', t._doc?.docNo || '', t._doc?.title || '（未关联需求文档）', dayStr(t._doc?.startedAt) || '', dayStr(t._doc?.launchAt) || '', t.docItemNo || `#${t.id}`, t.title,
     t.interactionRequirement || (t.interactionWaived ? '（交互待补）' : ''),
     acceptanceToText(t.acceptanceCriteria) || '', planText(t), STATUS_ZH[t.status] || t.status, t._assignee?.name || '',
     fmtCst(lastDone.get(String(t.id)))

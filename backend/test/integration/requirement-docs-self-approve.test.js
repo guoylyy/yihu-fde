@@ -12,7 +12,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const MD = '# 自批验证 需求文档\n\n## 四、功能清单\n\n| 优先级 | 编号 | 功能名称 | 验收标准 |\n|---|---|---|---|\n| P0 | F-01 | 自批验证功能 | 能批 |\n'
@@ -52,7 +52,7 @@ describe('0.7.3 需求文档自批', () => {
 
   /** who 新建并提交一份文档, 返回文档 */
   const submitted = async who => {
-    const r = await api(who.token).post(R, { projectId: String(P.id), title: uniqName('自批RD'), contentMd: MD, docType: 'MD' })
+    const r = await api(who.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('自批RD'), contentMd: MD, docType: 'MD' })
     assert.equal(r.status, 200, r.message)
     const s = await api(who.token).post(`${R}/${r.data.id}/submit`)
     assert.equal(s.status, 200, s.message)

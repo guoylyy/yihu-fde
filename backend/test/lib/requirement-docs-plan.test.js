@@ -78,6 +78,6 @@ describe('交付清单导出的文件名 / 列', () => {
   test('列: 项目名称打头, 含计划列', () => {
     assert.equal(EXPORT_COLUMNS[0], '项目名称')
     assert.ok(EXPORT_COLUMNS.indexOf('计划') > EXPORT_COLUMNS.indexOf('验收标准'))
-    assert.equal(EXPORT_COLUMNS.length, 11)
+    assert.equal(EXPORT_COLUMNS.length, 13)   // 0.8.6 +文档开始时间 / 文档上线时间
   })
 })

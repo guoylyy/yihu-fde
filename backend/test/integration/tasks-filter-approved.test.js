@@ -13,7 +13,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName } from './helpers.js'
+import { api, createTestUser, uniqName, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
@@ -43,7 +43,7 @@ describe('0.7.5 审批通过的 0 条功能文档出现在筛选里', () => {
     await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(ENG.id), engineerId: eng.id, roleInProject: 'DEV' } })
 
     const create = async (title, rows = [['F-01', '占位']], project = P) => {
-      const r = await api(PM.token).post(R, { projectId: String(project.id), title, contentMd: mdOf(title, rows), docType: 'MD' })
+      const r = await api(PM.token).post(R, { ...TIMELINE, projectId: String(project.id), title, contentMd: mdOf(title, rows), docType: 'MD' })
       assert.equal(r.status, 200, r.message)
       return r.data
     }
@@ -217,7 +217,7 @@ describe('0.7.5 审批通过的 0 条功能文档出现在筛选里', () => {
   // ⑥ 用: 拿 approvedEmpty 的同款流程再造一份「XXX 功能需求」(S2 两列表格), 批准后生成 3 条
   async function create3() {
     const title = uniqName('B075 三条功能需求')
-    const r = await api(PM.token).post(R, { projectId: String(P.id), title, contentMd: mdOf(title, [['F-01', '登录'], ['F-02', '列表'], ['F-03', '导出']]), docType: 'MD' })
+    const r = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title, contentMd: mdOf(title, [['F-01', '登录'], ['F-02', '列表'], ['F-03', '导出']]), docType: 'MD' })
     assert.equal(r.status, 200, r.message)
     assert.equal((await api(PM.token).post(`${R}/${r.data.id}/submit`)).status, 200)
     assert.equal((await api(PM.token).post(`${R}/${r.data.id}/approve`, {})).status, 200)

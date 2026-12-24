@@ -15,7 +15,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName } from './helpers.js'
+import { api, createTestUser, uniqName, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
@@ -64,7 +64,7 @@ describe('0.7.7 需求文档移除 / 作废 + 作废审批', () => {
   /** who 建一份草稿(带 n 个已确认功能), 返回 {id, docNo, taskIds} */
   const draft = async (who, n = 0) => {
     const title = uniqName('B077RD')
-    const r = await api(who.token).post(R, { projectId: String(P.id), title, contentMd: mdOf(title, Math.max(n, 1)), docType: 'MD' })
+    const r = await api(who.token).post(R, { ...TIMELINE, projectId: String(P.id), title, contentMd: mdOf(title, Math.max(n, 1)), docType: 'MD' })
     assert.equal(r.status, 200, r.message)
     let taskIds = []
     if (n) {

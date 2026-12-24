@@ -50,6 +50,17 @@
               <span v-if="lastDecision" data-test="rdd-decider">{{ $t(lastDecision.action === 'APPROVE' ? 'reqdoc.approved_by' : 'reqdoc.rejected_by', { name: lastDecision.operatorName, time: fmtTime(lastDecision.decidedAt) }) }}<template v-if="lastDecision.selfApproved">{{ $t('reqdoc.self_approved_suffix') }}</template></span>
             </span>
           </div>
+          <!-- 0.8.6 时间跨度: 提出 X · 开始 Y · 上线 Z(跨度 N 天 · 进行中 / 未开始 / 已逾期 N 天); 老文档「未填」+ 补录入口 -->
+          <div class="rdd-timeline" :class="{ unset: !tl.filled }" data-test="rdd-timeline">
+            <template v-if="tl.filled">
+              <span class="rdd-tl-dates" data-test="rdd-tl-dates">{{ $t('reqdocTime.head_line', { p: tl.proposedAt, s: tl.startedAt, l: tl.launchAt }) }}</span>
+              <span class="rdd-tl-span">（{{ $t('reqdocTime.head_span', { n: tl.spanDays }) }}<template v-if="tlBadge"> · <span :class="`rdd-tl-phase tone-${tlBadge.tone}`" data-test="rdd-tl-phase">{{ $t(tlBadge.key, tlBadge.params) }}</span></template>）</span>
+            </template>
+            <span v-else class="rdd-tl-unset" data-test="rdd-tl-unset">{{ $t('reqdocTime.head_unset') }}</span>
+            <el-button v-if="doc.viewer?.canEditTimeline" link type="primary" size="small" class="rdd-tl-edit" data-test="rdd-tl-edit" @click="timelineOpen = true">
+              {{ $t(tl.filled ? 'reqdocTime.btn_edit' : 'reqdocTime.btn_backfill') }}
+            </el-button>
+          </div>
           <div v-if="acts.waitingReview" class="rdd-wait">{{ $t('reqdoc.waiting_review') }}</div>
           <div v-if="acts.selfApprove" class="rdd-self-hint" data-test="rdd-self-hint">{{ $t('reqdoc.self_approve_hint') }}</div>
           <div v-if="doc.status === 'REJECTED' && lastDecision?.comment" class="rdd-reject-note">「{{ lastDecision.comment }}」</div>
@@ -363,6 +374,7 @@
       <!-- 0.8.3 正文图片点击放大 -->
       <el-image-viewer v-if="imgViewer" :url-list="imgViewer.urls" :initial-index="imgViewer.index" hide-on-click-modal teleported @close="imgViewer = null" />
       <VoidRequestDialog v-model="voidOpen" :doc="doc" :function-count="doc.functionCount || 0" @submitted="reload" />
+      <ReqDocTimelineDialog v-model="timelineOpen" :doc="doc" @saved="reload" />
       <!-- 0.7.6 功能详情弹窗(与项目规划 / 看板同一个组件); 弹窗里改了状态等 → 静默刷新清单 -->
       <TaskDetailDialog v-model="fnDialog.open" :task-id="fnDialog.id" @changed="onFunctionChanged" />
 
@@ -454,6 +466,8 @@ import { confirmDeleteDoc } from './reqDocRemove.js'
 import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
 import ReqDocAttachments from './ReqDocAttachments.vue'   // 0.8.2 辅助附件
+import ReqDocTimelineDialog from './ReqDocTimelineDialog.vue'   // 0.8.6 改时间 / 补录
+import { timelineOf, phaseBadge } from './reqDocTimeline.js'
 import { checkFromError, checkTone } from './reqDocCheck.js'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
 import { placeAnnotations, toSegments, visibleAnnotations, annotationStats, rangeOffsets, unwrapMarks, applyMarks } from './reqDocAnnotations.js'
@@ -468,6 +482,10 @@ import {
 const route = useRoute()
 const router = useRouter()
 const voidOpen = ref(false)
+// 0.8.6 时间跨度
+const timelineOpen = ref(false)
+const tl = computed(() => timelineOf(doc.value))
+const tlBadge = computed(() => phaseBadge(doc.value))
 const { width } = useResponsive()
 const me = (() => { try { return JSON.parse(localStorage.getItem('fde_internal_user') || 'null') } catch { return null } })()
 
@@ -1375,6 +1393,14 @@ onBeforeUnmount(() => {
 .rdd-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .rdd-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rdd-people { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 6px; font-size: 12px; color: #8a847a; }
+.rdd-timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 8px; font-size: 13px; color: #44403c; line-height: 1.5; }
+.rdd-tl-dates { font-variant-numeric: tabular-nums; }
+.rdd-tl-span { color: #5c574f; }
+.rdd-tl-phase.tone-danger { color: #fff; background: #c0392b; border-radius: 3px; padding: 0 5px; font-size: 12px; }
+.rdd-tl-phase.tone-primary { color: #2e7d4f; font-weight: 500; }
+.rdd-tl-phase.tone-info { color: #8a847a; }
+.rdd-tl-unset { color: #a8a29e; }
+.rdd-tl-edit { margin-left: 2px; }
 .rdd-wait { margin-top: 8px; font-size: 12px; color: #b3771e; }
 .rdd-self-hint { margin-top: 8px; font-size: 12px; color: #67708a; overflow-wrap: anywhere; }
 .rdd-self-tag { margin-left: 6px; vertical-align: 1px; }

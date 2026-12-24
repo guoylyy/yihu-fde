@@ -36,7 +36,10 @@ export const ERR = {
   // 0.8.3 重新解析 docx 图片: 不是 docx / 原件已不在
   DOCX_SOURCE_MISSING:     { status: 409, code: 8350, error: 'DOCX_SOURCE_MISSING' },
   // 0.8.4 重新解析(补图): 已软删的文档 → 409(不是 404, 让管理员知道文档还在回收站)
-  DOC_DELETED:             { status: 409, code: 8351, error: 'DOC_DELETED' }
+  DOC_DELETED:             { status: 409, code: 8351, error: 'DOC_DELETED' },
+  // 0.8.6 时间跨度: 新建缺提出 / 开始 / 上线时间 → 422(details.missing 指字段); 日期格式不对 / 上线早于开始 → 422(details.invalid)
+  TIMELINE_REQUIRED:       { status: 422, code: 8360, error: 'TIMELINE_REQUIRED' },
+  TIMELINE_INVALID:        { status: 422, code: 8361, error: 'TIMELINE_INVALID' }
 }
 
 export class DocError extends Error {
@@ -130,6 +133,110 @@ export function assertDeletable(status) {
 }
 
 const truthy = v => ['1', 'true', 'yes'].includes(String(v ?? '').toLowerCase())
+
+// ---------------- 0.8.6 时间跨度(提出 / 开始 / 上线) ----------------
+// 老板 12-24: 「需求文档多了, 没有时间跨度就无法排优先级」。只存日历日(@db.Date), 进出一律 'YYYY-MM-DD';
+// 「今天」按北京时间(与 fmtTime / planLabel 同口径)
+export const TIMELINE_FIELDS = ['proposedAt', 'startedAt', 'launchAt']
+export const TIMELINE_LABELS = { proposedAt: '提出时间', startedAt: '开始时间', launchAt: '上线时间' }
+const DAY_MS = 86400e3
+
+/** 'YYYY-MM-DD'(或以它开头的 ISO 串) → UTC 零点的 Date; 空 → null; 不是合法日历日 → undefined */
+export function parseDay(v) {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? undefined : new Date(Date.UTC(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate()))
+  const s = String(v ?? '').trim()
+  if (!s) return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(s)
+  if (!m) return undefined
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (y < 1970 || y > 2100) return undefined
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? dt : undefined
+}
+
+/** Date / 'YYYY-MM-DD' → 'YYYY-MM-DD'; 空 → null */
+export const dayStr = v => (v ? new Date(v).toISOString().slice(0, 10) : null)
+
+/** 北京时间的今天 'YYYY-MM-DD' */
+export const cstToday = (now = new Date()) => new Date(now.getTime() + 8 * 3600e3).toISOString().slice(0, 10)
+
+/** 两个日历日相差几天(b - a); 任一为空 → null */
+export function daysBetween(a, b) {
+  const x = parseDay(a); const y = parseDay(b)
+  if (!x || !y) return null
+  return Math.round((y - x) / DAY_MS)
+}
+
+/**
+ * 请求体 → { proposedAt, startedAt, launchAt }(Date)。三者都必填:
+ *   缺任一 → 422 TIMELINE_REQUIRED, details.missing = 缺的字段, message「请填写上线时间」;
+ *   不是合法日期 → 422 TIMELINE_INVALID(details.invalid, reason=FORMAT);
+ *   上线早于开始 → 422 TIMELINE_INVALID(details.invalid=['launchAt'], reason=LAUNCH_BEFORE_START)
+ */
+export function parseTimeline(body = {}) {
+  const out = {}
+  const missing = []
+  const invalid = []
+  for (const f of TIMELINE_FIELDS) {
+    const d = parseDay(body?.[f])
+    if (d === null) missing.push(f)
+    else if (d === undefined) invalid.push(f)
+    else out[f] = d
+  }
+  if (missing.length) {
+    throw new DocError('TIMELINE_REQUIRED', `请填写${missing.map(f => TIMELINE_LABELS[f]).join('/')}(提出时间 / 开始时间 / 上线时间都是必填)`,
+      null, { missing, fields: TIMELINE_FIELDS })
+  }
+  if (invalid.length) {
+    throw new DocError('TIMELINE_INVALID', `${invalid.map(f => TIMELINE_LABELS[f]).join('/')}不是合法日期(格式 YYYY-MM-DD)`,
+      null, { invalid, reason: 'FORMAT' })
+  }
+  if (out.launchAt < out.startedAt) {
+    throw new DocError('TIMELINE_INVALID', `上线时间不能早于开始时间(开始 ${dayStr(out.startedAt)}, 上线 ${dayStr(out.launchAt)})`,
+      null, { invalid: ['launchAt'], reason: 'LAUNCH_BEFORE_START' })
+  }
+  return out
+}
+
+/**
+ * 一份文档的时间跨度摘要(列表 / 详情 / 筛选项 / 导出共用):
+ *   filled      三个日期是否都填了(老文档 false → 前端显示「未填」)
+ *   spanDays    开始 → 上线 的天数(统一口径: 开始→上线; 提出时间只在详情单独显示)
+ *   phase       NOT_STARTED(今天 < 开始) / IN_PROGRESS / OVERDUE(今天 > 上线) / UNSET(缺开始或上线); 已作废 → null(不算逾期)
+ *   overdueDays 逾期天数(今天 - 上线), 不逾期 0
+ */
+export function timelineSummary(doc, now = new Date()) {
+  const proposedAt = dayStr(doc?.proposedAt)
+  const startedAt = dayStr(doc?.startedAt)
+  const launchAt = dayStr(doc?.launchAt)
+  const today = cstToday(now)
+  const spanDays = daysBetween(startedAt, launchAt)
+  let phase = 'UNSET'
+  let overdueDays = 0
+  if (doc?.status === 'VOIDED') phase = null
+  else if (launchAt && today > launchAt) { phase = 'OVERDUE'; overdueDays = daysBetween(launchAt, today) }
+  else if (startedAt && launchAt) phase = today < startedAt ? 'NOT_STARTED' : 'IN_PROGRESS'
+  return { proposedAt, startedAt, launchAt, filled: !!(proposedAt && startedAt && launchAt), spanDays, phase, overdueDays }
+}
+
+/** 0.8.6 列表排序(sort=): 默认上线时间最近优先; 没填的一律排最后, 同值按最近更新 */
+export const LIST_SORTS = ['launchAt_asc', 'launchAt_desc', 'startedAt_desc', 'updatedAt_desc']
+export const DEFAULT_LIST_SORT = 'launchAt_asc'
+export function sortDocs(list, sort = DEFAULT_LIST_SORT) {
+  const key = LIST_SORTS.includes(sort) ? sort : DEFAULT_LIST_SORT
+  const [field, dir] = key.split('_')
+  const sign = dir === 'asc' ? 1 : -1
+  const t = v => (v ? new Date(v).getTime() : null)
+  const recent = (a, b) => (t(b.updatedAt) || 0) - (t(a.updatedAt) || 0) || (Number(b.id) - Number(a.id))
+  return [...(list || [])].sort((a, b) => {
+    if (field === 'updatedAt') return recent(a, b)
+    const x = t(a[field]); const y = t(b[field])
+    if (x == null && y == null) return recent(a, b)
+    if (x == null) return 1
+    if (y == null) return -1
+    return (x - y) * sign || recent(a, b)
+  })
+}
 
 /**
  * 0.7.7 列表筛选 → where 片段:
@@ -934,6 +1041,11 @@ export function buildExportMarkdown(doc, { functions, approvals, comments }) {
   const out = []
   out.push(`<!-- ${doc.docNo || ''} v${doc.version} · ${STATUS_LABELS[doc.status] || doc.status} · 导出于 ${fmt(new Date())} -->`)
   out.push('')
+  // 0.8.6 时间跨度
+  const tl = timelineSummary(doc)
+  out.push(tl.filled
+    ? `> 提出 ${tl.proposedAt} · 开始 ${tl.startedAt} · 上线 ${tl.launchAt}（跨度 ${tl.spanDays} 天${tl.phase === 'OVERDUE' ? ` · 已逾期 ${tl.overdueDays} 天` : ''}）`
+    : '> 时间跨度：未填（提出时间 / 开始时间 / 上线时间）', '')
   if (doc.status === 'VOIDED') {
     // 0.7.7 已作废: 顶部一行写清原因 / 时间
     out.push(`> **已作废**（${fmt(doc.voidedAt)}）：${String(doc.voidReason || '').replace(/\s+/g, ' ')}`, '')

@@ -10,7 +10,7 @@ import path from 'node:path'
 import prisma from '../../src/lib/prisma.js'
 import { UPLOAD_DIR } from '../../src/lib/storage.js'
 import { createDoc, DocError } from '../../src/services/requirementDocs.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 import { makeDocx, makePdf } from '../helpers/reqdoc-fixtures.js'
 
 const R = '/api/fde/requirement-docs'
@@ -87,7 +87,7 @@ describe('需求文档 P1-a', () => {
   })
 
   const mkMd = async (who = PM, extra = {}) => {
-    const r = await api(who.token).post(R, { projectId: String(P.id), title: uniqName('RD'), contentMd: MD, docType: 'MD', ...extra })
+    const r = await api(who.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('RD'), contentMd: MD, docType: 'MD', ...extra })
     assert.equal(r.status, 200, r.message)
     docIds.push(r.data.id)
     return r.data
@@ -101,14 +101,14 @@ describe('需求文档 P1-a', () => {
     assert.equal(Number(b.docNo.slice(3)), Number(a.docNo.slice(3)) + 1)
     assert.equal(a.status, 'DRAFT')
     assert.equal(a.version, 1)
-    const c = await api(PM.token).post(R, { projectId: String(P2.id), title: 'P2 第一份', contentMd: '# x' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P2.id), title: 'P2 第一份', contentMd: '# x' })
     assert.equal(c.data.docNo, 'RD-0001')
     assert.equal((await auditsOf(a.id, 'REQDOC_CREATE')).length, 1)
 
     const noProject = await api(PM.token).post(R, { title: 'x', contentMd: '# x' })
     assert.equal(noProject.status, 400)
     assert.equal(noProject.raw.error, 'VALIDATION')
-    const badType = await api(PM.token).post(R, { projectId: String(P.id), title: 'x', docType: 'PDF' })
+    const badType = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: 'x', docType: 'PDF' })
     assert.equal(badType.status, 400)
   })
 
@@ -134,7 +134,7 @@ describe('需求文档 P1-a', () => {
   })
 
   test('上传 .md / .docx / .pdf: 原件都留存可下载; md 原文入库, docx 转 Markdown(表格保留), pdf 抽文本预览', async () => {
-    const md = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from(MD), name: '装箱需求.md' })
+    const md = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: Buffer.from(MD), name: '装箱需求.md' })
     assert.equal(md.status, 200, md.message)
     docIds.push(md.data.id)
     assert.equal(md.data.docType, 'MD')
@@ -151,7 +151,7 @@ describe('需求文档 P1-a', () => {
       { table: [['编号', '功能名称', '说明', '验收标准', '优先级'], ['W-1', '工段看板', '按工段展示', '数字与日报一致', 'P1'], ['W-2', '异常上报', '扫码上报', '主管收到', 'P2']] },
       { h2: '五、数据与接口影响' }, { p: '无' }
     ])
-    const dx = await postForm(PM.token, R, { projectId: P.id, title: 'Word 版' }, { buffer: docxBuf, name: 'word需求.docx' })
+    const dx = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id, title: 'Word 版' }, { buffer: docxBuf, name: 'word需求.docx' })
     assert.equal(dx.status, 200, dx.message)
     docIds.push(dx.data.id)
     assert.equal(dx.data.docType, 'DOCX')
@@ -163,7 +163,7 @@ describe('需求文档 P1-a', () => {
     const dxExtract = await api(PM.token).post(`${R}/${dx.data.id}/extract`)
     assert.equal(dxExtract.data.total, 2)
 
-    const pdf = await postForm(PM.token, R, { projectId: P.id }, { buffer: makePdf(['Packing requirement PDF', 'F-01 Daily report P0', 'F-02 Scan box P1', 'F-03 Export P2']), name: 'scan.pdf' })
+    const pdf = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: makePdf(['Packing requirement PDF', 'F-01 Daily report P0', 'F-02 Scan box P1', 'F-03 Export P2']), name: 'scan.pdf' })
     assert.equal(pdf.status, 200, pdf.message)
     docIds.push(pdf.data.id)
     assert.equal(pdf.data.docType, 'PDF')
@@ -174,7 +174,7 @@ describe('需求文档 P1-a', () => {
     assert.equal((await fetch(`${BASE}${pdfDetail.data.originalUrl}`)).status, 200)
 
     // 0.8.0 类型不对 → 422 REQDOC_FILE_TYPE(需求文档校验规则, 不再是 400 VALIDATION)
-    const bad = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('x'), name: 'a.txt' })
+    const bad = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: Buffer.from('x'), name: 'a.txt' })
     assert.equal(bad.status, 422)
     assert.equal(bad.error, 'REQDOC_FILE_TYPE')
   })
@@ -196,7 +196,7 @@ describe('需求文档 P1-a', () => {
     assert.deepEqual(r.data.tableHeader, ['优先级', '编号', '功能名称', '验收标准', '说明', '交互说明'])
     assert.deepEqual(r.data.skippedHeadings, [{ title: '## 一、背景', line: 3, reason: 'EXCLUDED' }])
 
-    const none = await api(PM.token).post(R, { projectId: String(P.id), title: '没有功能清单', contentMd: '# x\n\n## 一、背景\n\n随便写写\n' })
+    const none = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: '没有功能清单', contentMd: '# x\n\n## 一、背景\n\n随便写写\n' })
     docIds.push(none.data.id)
     const e = await api(PM.token).post(`${R}/${none.data.id}/extract`)
     assert.equal(e.status, 422)
@@ -211,7 +211,7 @@ describe('需求文档 P1-a', () => {
 
   test('0.7.2 「## 三、功能需求」写法: extract → S2 + 来源章节 → confirm 入库条数一致; LEGACY 仍不能解析', async () => {
     const md = '# 仓储升级需求说明书\n\n## 一、项目背景\n人工记账。\n\n## 三、功能需求\n\n| 序号 | 功能名称 | 描述 | 交互 |\n|---|---|---|---|\n| 1 | 入库扫码 | PDA 扫码 | 扫码后提示入库成功 |\n| 2 | 库位推荐 | 按品类 | 入库页带出推荐 |\n| 3 | 出库复核 | 二次扫码 | 扫错红字提示 |\n\n## 四、非功能需求\n\n| 编号 | 需求 |\n|---|---|\n| N1 | 性能 |\n'
-    const d = await api(PM.token).post(R, { projectId: String(P.id), title: '功能需求写法', contentMd: md })
+    const d = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: '功能需求写法', contentMd: md })
     assert.equal(d.status, 200, d.message)
     docIds.push(d.data.id)
     const r = await api(PM.token).post(`${R}/${d.data.id}/extract`)
@@ -487,7 +487,7 @@ describe('需求文档 P1-a', () => {
     assert.equal((await e.get(`${R}/${d.id}`)).status, 404)
     assert.equal((await e.get(`${R}?projectId=${P.id}`)).status, 404)
     assert.equal((await e.post(`${R}/${d.id}/comments`, { body: 'x' })).status, 404)
-    assert.equal((await e.post(R, { projectId: String(P.id), title: 'x', contentMd: '# x' })).status, 404)
+    assert.equal((await e.post(R, { ...TIMELINE, projectId: String(P.id), title: 'x', contentMd: '# x' })).status, 404)
     assert.equal((await api(PM.token).get(`${R}/999999999999`)).status, 404)
     assert.equal((await api(PM.token).get(`${R}/abc`)).status, 404)
     // 进了项目就能看、能评论
@@ -499,12 +499,12 @@ describe('需求文档 P1-a', () => {
   test('P1-b2 标题: 不带 title 时取正文第一个「# 标题」(跳过代码块、去收尾 #), 没有一级标题才用文件名', async () => {
     const TABLE = '\n\n## 功能清单\n\n| 编号 | 功能名称 | 验收标准 |\n|---|---|---|\n| F-1 | 甲 | a |\n| F-2 | 乙 | b |\n| F-3 | 丙 | c |\n'
     const fenced = '```\n# 代码里的井号不算\n```\n\n# 真正的标题 ##\n\n正文' + TABLE
-    const a = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from(fenced), name: 'rd.md' })
+    const a = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: Buffer.from(fenced), name: 'rd.md' })
     assert.equal(a.status, 200, a.message)
     assert.equal(a.data.title, '真正的标题')
-    const b = await postForm(PM.token, R, { projectId: P.id }, { buffer: Buffer.from('## 只有二级标题\n正文' + TABLE), name: 'rd.md' })
+    const b = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: Buffer.from('## 只有二级标题\n正文' + TABLE), name: 'rd.md' })
     assert.equal(b.data.title, 'rd', '没有一级标题 → 文件名')
-    const c = await api(PM.token).post(R, { projectId: String(P.id), title: '  ', contentMd: '# 在线写的标题\n\n正文' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: '  ', contentMd: '# 在线写的标题\n\n正文' })
     assert.equal(c.status, 200, c.message)
     assert.equal(c.data.title, '在线写的标题')
   })

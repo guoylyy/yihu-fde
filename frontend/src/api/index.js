@@ -740,6 +740,8 @@ export const fde = {
     validation: (id) => request(`/api/fde/requirement-docs/${id}/validation`),
     validationRules: () => request('/api/fde/requirement-docs/validation-rules'),
     update: (id, data) => request(`/api/fde/requirement-docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    // 0.8.6 改时间 / 老文档补录 {proposedAt, startedAt, launchAt}(ADMIN / 项目负责人; 创建人只能改自己的草稿) → 详情 + {changed, fields}
+    updateTimeline: (id, data) => request(`/api/fde/requirement-docs/${id}/timeline`, { method: 'PATCH', body: JSON.stringify(data) }),
     submit: (id, comment) => request(`/api/fde/requirement-docs/${id}/submit`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     approve: (id, comment) => request(`/api/fde/requirement-docs/${id}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     reject: (id, comment) => request(`/api/fde/requirement-docs/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),

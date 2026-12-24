@@ -1899,12 +1899,18 @@ model RequirementDoc {
   voidedBy     BigInt?   @map("voided_by")   // 批准作废的人
   voidReason   String?   @map("void_reason") @db.Text
   voidHandleFunctions String? @map("void_handle_functions") @db.VarChar(10) // DETACH / ARCHIVE
+  // 0.8.6 时间跨度(老板 12-24: 没有时间跨度就没法排优先级): 新建时三者必填(接口层校验, 422 TIMELINE_REQUIRED),
+  // 列可空是为了老文档; 只存日历日。上线时间不能早于开始时间(422 TIMELINE_INVALID)
+  proposedAt   DateTime? @map("proposed_at") @db.Date // 提出时间
+  startedAt    DateTime? @map("started_at") @db.Date  // 开始时间
+  launchAt     DateTime? @map("launch_at") @db.Date   // (目标)上线时间
   attachments  RequirementDocAttachment[] // 0.8.2 辅助附件(html / pdf / excel 等)
 
   @@unique([projectId, docNo])
   @@unique([projectId, legacySlot])
   @@index([projectId])
   @@index([status])
+  @@index([projectId, launchAt])
   @@map("requirement_doc")
 }
 

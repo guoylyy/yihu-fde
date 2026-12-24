@@ -46,6 +46,9 @@
         </el-form-item>
       </div>
 
+      <!-- 0.8.6 时间跨度(必填): 提出 / 开始默认今天, 上线自己选; 实时显示跨度, 上线早于开始当场红字 -->
+      <ReqDocTimelineFields v-if="!isEdit" v-model="timeline" :errors="tlErrors" @clear-error="k => delete tlErrors[k]" />
+
       <!-- 方式一: 上传 -->
       <el-form-item v-if="mode === 'upload'" :error="errText('file')" class="rd-file-item">
         <div
@@ -136,6 +139,8 @@ import { DOC_TEMPLATE } from './reqDocTemplate.js'
 import { withBase } from '@/utils/base.js'
 import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
 import ReqDocAttachPicker from './ReqDocAttachPicker.vue'
+import ReqDocTimelineFields from './ReqDocTimelineFields.vue'
+import { defaultTimeline, validateTimeline, timelineErrorsFromApi, TIMELINE_FIELDS } from './reqDocTimeline.js'
 import { queueFrom, runQueue, requeue, remaining, retryable } from './reqDocAttach.js'
 import { localFileCheck, checkFromError, blocksCreate, SPEC_PATH } from './reqDocCheck.js'
 
@@ -159,6 +164,9 @@ const textareaRef = ref(null)
 const dragOver = ref(false)
 const errors = reactive({})
 const saving = ref(false)
+// 0.8.6 时间跨度: 三个日期 + 各自的红字(提交校验 / 后端 422); 提交失败不清空
+const timeline = ref(defaultTimeline())
+const tlErrors = reactive({})
 // 用户手改过标题就不再被自动标题覆盖
 let titleTouched = false
 // 0.8.0 校验结果(服务端 /validate 或新建被 422 拒绝时的 details; 类型 / 大小本地快拦, code 与服务端一致)
@@ -193,6 +201,8 @@ watch(() => form.contentMd, (md) => {
 
 function reset() {
   Object.keys(errors).forEach(k => delete errors[k])
+  Object.keys(tlErrors).forEach(k => delete tlErrors[k])
+  timeline.value = defaultTimeline()
   attachQueue.splice(0)
   createdDoc.value = null
   file.value = null
@@ -343,9 +353,12 @@ async function submit() {
     if (!form.title.trim()) errors.title = 'reqdoc.err_title'
     if (Object.keys(errors).length) return
   } else {
+    Object.keys(tlErrors).forEach(k => delete tlErrors[k])
     const errs = validateCreateForm({ mode: mode.value, projectId: form.projectId, title: form.title, file: file.value, contentMd: form.contentMd })
+    const tlErrs = validateTimeline(timeline.value)
     Object.assign(errors, errs)
-    if (Object.keys(errs).length) return
+    Object.assign(tlErrors, tlErrs)
+    if (Object.keys(errs).length || Object.keys(tlErrs).length) return
   }
   saving.value = true
   try {
@@ -357,13 +370,17 @@ async function submit() {
       const fd = new FormData()
       fd.append('projectId', form.projectId)
       if (form.title.trim()) fd.append('title', form.title.trim())
+      for (const f of TIMELINE_FIELDS) fd.append(f, timeline.value[f])
       fd.append('file', file.value)
       if (!(await afterCreate(await fde.requirementDocs.create(fd)))) return
     } else {
-      if (!(await afterCreate(await fde.requirementDocs.create({ projectId: form.projectId, title: form.title.trim(), contentMd: form.contentMd, docType: 'MD' })))) return
+      if (!(await afterCreate(await fde.requirementDocs.create({ projectId: form.projectId, title: form.title.trim(), contentMd: form.contentMd, docType: 'MD', ...timeline.value })))) return
     }
     emit('update:modelValue', false)
   } catch (e) {
+    // 0.8.6 时间跨度被后端拦(422 TIMELINE_REQUIRED / TIMELINE_INVALID): 红字放到对应日期下, 弹窗不关、已填的不清
+    const tl = timelineErrorsFromApi(e)
+    if (tl) { Object.assign(tlErrors, tl); return }
     // 0.8.0 服务端二次校验拒绝(422 + details): 红条 + 原因 + 建议, 提交按钮随之禁用
     const rejected = checkFromError(e)
     if (rejected) {

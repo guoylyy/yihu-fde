@@ -11,7 +11,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName } from './helpers.js'
+import { api, createTestUser, uniqName, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
@@ -84,7 +84,7 @@ describe('0.7.9 功能字段 + 回填 + 快速指派 / 批量', () => {
     data: { code: `B079-${tag}-${process.pid}-${Date.now()}`.slice(0, 50), name: uniqName(`B079 ${tag}`), customerId: CUSTOMER.id, status: 'IN_PROGRESS', managerId: BigInt(PM.id), createdBy: BigInt(PM.id) }
   })
   const createDoc = async (title, md) => {
-    const r = await api(PM.token).post(R, { projectId: String(P.id), title, contentMd: md, docType: 'MD' })
+    const r = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title, contentMd: md, docType: 'MD' })
     assert.equal(r.status, 200, r.message)
     return r.data
   }

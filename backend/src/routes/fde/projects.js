@@ -16,6 +16,7 @@ import { loadProjectRoadmap } from '../../services/roadmap.js'   // v2.8.0(#1143
 import { runsForProject, cancelOpenWork } from '../../services/devDispatch.js'   // v2.9.0(#1162) 派工运行态
 import { buildActiveWorkMap, fallbackActiveWork, redactActiveWork } from '../../services/activeWork.js'   // v2.12.0(#1254)
 import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
+import { dayStr } from '../../services/requirementDocs.js'   // 0.8.6 文档时间跨度
 
 const router = express.Router()
 router.use(internalAuth)
@@ -916,7 +917,7 @@ router.get('/:projectId/roadmap', requirePermission('task.view'), async (req, re
     let requirementDoc = null
     if (rawDoc && rawDoc !== 'none') {
       if (!/^\d{1,19}$/.test(rawDoc)) return res.status(400).json({ code: 1001, message: 'requirementDocId 必须是文档 id 或 none' })
-      requirementDoc = await prisma.requirementDoc.findFirst({ where: { id: BigInt(rawDoc), projectId, deletedAt: null }, select: { id: true, docNo: true, title: true, status: true } })
+      requirementDoc = await prisma.requirementDoc.findFirst({ where: { id: BigInt(rawDoc), projectId, deletedAt: null }, select: { id: true, docNo: true, title: true, status: true, startedAt: true, launchAt: true } })
       if (!requirementDoc) return res.status(404).json({ code: 2004, message: '需求文档不存在' })
     }
     const [data, dev] = await Promise.all([
@@ -928,7 +929,7 @@ router.get('/:projectId/roadmap', requirePermission('task.view'), async (req, re
       code: 0,
       data: {
         project: { id: String(project.id), code: project.code, name: project.name }, ...data, ...dev,
-        requirementDoc: requirementDoc ? { id: String(requirementDoc.id), docNo: requirementDoc.docNo, title: requirementDoc.title, status: requirementDoc.status } : null
+        requirementDoc: requirementDoc ? { id: String(requirementDoc.id), docNo: requirementDoc.docNo, title: requirementDoc.title, status: requirementDoc.status, startedAt: dayStr(requirementDoc.startedAt), launchAt: dayStr(requirementDoc.launchAt) } : null
       }
     })
   } catch (e) {

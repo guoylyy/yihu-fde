@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
 import { createDoc } from '../../src/services/requirementDocs.js'
 import { parseWeek, parseMonth, parseDay, bucketsInPeriod } from '../../src/services/deliveryLog.js'
-import { api, createTestUser, uniqName, seedMilestone, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, seedMilestone, BASE, TIMELINE } from './helpers.js'
 
 const D = '/api/fde/delivery'
 const R = '/api/fde/requirement-docs'
@@ -40,7 +40,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(ENG.id), engineerId: eng.id, roleInProject: 'DEV' } })
 
     // 需求文档 + 五个功能(粗排档各不相同)
-    const c = await pm.post(R, { projectId: String(P.id), title: uniqName('交付RD'), contentMd: '# 交付RD\n', docType: 'MD' })
+    const c = await pm.post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('交付RD'), contentMd: '# 交付RD\n', docType: 'MD' })
     assert.equal(c.status, 200, c.message)
     doc = c.data
     const items = [
@@ -238,7 +238,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     const buf = Buffer.from(await res.arrayBuffer())
     assert.deepEqual([...buf.subarray(0, 3)], [0xEF, 0xBB, 0xBF], 'UTF-8 BOM')
     const lines = buf.toString('utf8').slice(1).trimEnd().split('\r\n')
-    assert.equal(lines[0], '项目名称,需求文档编号,需求文档标题,功能编号,功能名称,交互要求,验收标准,计划,状态,负责人,完成时间', '首行就是表头')
+    assert.equal(lines[0], '项目名称,需求文档编号,需求文档标题,文档开始时间,文档上线时间,功能编号,功能名称,交互要求,验收标准,计划,状态,负责人,完成时间', '首行就是表头')
     assert.ok(recs0(lines).find(l => l.includes(',F-01,')).includes(',点开弹窗，保存成功提示,'), '0.8.1 交互要求列')
     assert.ok(!buf.toString('utf8').includes('# 交付清单'), 'CSV 里不再有口径注释行')
     assert.equal(Number(res.headers.get('x-export-rows')), 2)
@@ -246,6 +246,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.equal(recs.length, 2, '2025-03 有流水的只有 F-01 / F-08')
     const f1 = recs.find(l => l.includes(',F-01,'))
     assert.ok(f1.startsWith(`${P.name},${doc.docNo},`), f1)
+    assert.ok(f1.includes(`,${TIMELINE.startedAt},${TIMELINE.launchAt},F-01,`), `0.8.6 文档开始 / 上线时间列: ${f1}`)
     assert.ok(f1.includes('"合计正确\n导出一致"') || f1.includes('合计正确'), f1)
     assert.ok(f1.includes(',本周,已验收,') && f1.includes(ENG.name) && f1.endsWith('2025-03-05 10:00'), `计划列 = 粗排档: ${f1}`)
     const f8 = recs.find(l => l.includes(',F-08,'))
@@ -279,7 +280,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     const mdLines = mdText.replace(/^\uFEFF/, '').split('\n')
     assert.match(mdLines[0], /^# 交付清单 2025-03 · /)
     assert.match(mdLines[2], /^> 口径：该月有交付流水/)
-    assert.match(mdText, /\| 项目名称 \| 需求文档编号 \| 需求文档标题 \| 功能编号 \| 功能名称 \| 交互要求 \| 验收标准 \| 计划 \| 状态 \| 负责人 \| 完成时间 \|/)
+    assert.match(mdText, /\| 项目名称 \| 需求文档编号 \| 需求文档标题 \| 文档开始时间 \| 文档上线时间 \| 功能编号 \| 功能名称 \| 交互要求 \| 验收标准 \| 计划 \| 状态 \| 负责人 \| 完成时间 \|/)
     assert.equal((await pm.get(`${D}/export?month=2025-03&projectId=${P.id}&format=xlsx`)).status, 400)
   })
 

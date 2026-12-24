@@ -10,7 +10,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { api, createTestUser, uniqName } from './helpers.js'
+import { api, createTestUser, uniqName, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const T = '/api/fde/tasks'
@@ -34,7 +34,7 @@ describe('0.7.4 功能 ↔ 需求文档 绑定可见 + 按文档筛选', () => {
     await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(ENG.id), engineerId: eng.id, roleInProject: 'DEV' } })
 
     const mk = async (title, rows) => {
-      const r = await api(PM.token).post(R, { projectId: String(P.id), title, contentMd: mdOf(title, rows), docType: 'MD' })
+      const r = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title, contentMd: mdOf(title, rows), docType: 'MD' })
       assert.equal(r.status, 200, r.message)
       const ex = await api(PM.token).post(`${R}/${r.data.id}/extract`)
       assert.equal(ex.status, 200, ex.message)

@@ -13,7 +13,7 @@ import prisma from '../../src/lib/prisma.js'
 import { UPLOAD_DIR } from '../../src/lib/storage.js'
 import { stripImages, docxImageDir } from '../../src/services/docxMarkdown.js'
 import { makeDocx, TINY_PNG, TINY_JPG } from '../helpers/reqdoc-fixtures.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const sha = buf => crypto.createHash('sha256').update(buf).digest('hex')
@@ -77,7 +77,7 @@ describe('0.8.3 docx 图片显示', () => {
 
   const upload = async (buf, title) => {
     dirs.add(docxImageDir(buf))
-    const r = await postForm(PM.token, R, { projectId: P.id, title }, { buffer: buf, name: `${title}.docx` })
+    const r = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id, title }, { buffer: buf, name: `${title}.docx` })
     assert.equal(r.status, 200, r.message)
     const d = await api(PM.token).get(`${R}/${r.data.id}`)
     return d.data
@@ -154,7 +154,7 @@ describe('0.8.3 docx 图片显示', () => {
   })
 
   test('重新解析的边界: md 文档 / 原件不在 → 409 DOCX_SOURCE_MISSING; 局外人 404; 已作废 409', async () => {
-    const md = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B083 md'), contentMd: '# x\n\n正文', docType: 'MD' })
+    const md = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B083 md'), contentMd: '# x\n\n正文', docType: 'MD' })
     assert.equal(md.code, 0, md.message)
     const a = await api(PM.token).post(`${R}/${md.data.id}/reparse-docx`, {})
     assert.equal(a.status, 409)
@@ -186,7 +186,7 @@ describe('0.8.3 docx 图片显示', () => {
 
     const bad = await makeDocx([{ h1: uniqName('B083 没功能') }, { p: salt() }, { img: { data: TINY_PNG, ext: 'png' } }])
     dirs.add(docxImageDir(bad))
-    const r = await postForm(PM.token, R, { projectId: P.id }, { buffer: bad, name: 'B083 没功能.docx' })
+    const r = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id }, { buffer: bad, name: 'B083 没功能.docx' })
     assert.equal(r.status, 422)
     assert.ok(!fs.existsSync(path.join(UPLOAD_DIR, docxImageDir(bad))), '校验不过不落盘')
   })

@@ -22,7 +22,8 @@ import {
   selfApproveBasis, selfApproveSummary,
   listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch,
   matchFunctions, planBackfill, parseWarnings,
-  interactionGaps, interactionGapMessage, INTERACTION_HINT, INTERACTION_MAX
+  interactionGaps, interactionGapMessage, INTERACTION_HINT, INTERACTION_MAX,
+  parseTimeline, timelineSummary, dayStr, sortDocs, LIST_SORTS, DEFAULT_LIST_SORT, TIMELINE_FIELDS
 } from '../../services/requirementDocs.js'
 import { logStatusChange } from '../../services/deliveryLog.js'
 import {
@@ -105,7 +106,10 @@ function docView(doc, names = new Map()) {
     deleted: !!doc.deletedAt, deletedAt: doc.deletedAt || null, deletedBy: doc.deletedBy ?? null, deletedByName: nm(doc.deletedBy),
     voided: doc.status === 'VOIDED',
     voidedAt: doc.voidedAt || null, voidedBy: doc.voidedBy ?? null, voidedByName: nm(doc.voidedBy),
-    voidReason: doc.voidReason ?? null, voidHandleFunctions: doc.voidHandleFunctions ?? null
+    voidReason: doc.voidReason ?? null, voidHandleFunctions: doc.voidHandleFunctions ?? null,
+    // 0.8.6 时间跨度: 三个日历日('YYYY-MM-DD' / null) + 摘要 {filled, spanDays(开始→上线), phase, overdueDays}
+    proposedAt: dayStr(doc.proposedAt), startedAt: dayStr(doc.startedAt), launchAt: dayStr(doc.launchAt),
+    timeline: timelineSummary(doc)
   }
 }
 
@@ -138,8 +142,18 @@ function viewerDocActions(req, doc, { managerId, basis, pending }) {
     canRequestVoid: !doc.deletedAt && doc.status === 'APPROVED' && !pending && hasPerm(req, 'milestone.manage'),
     canDecideVoid: !!pending && doc.status === 'APPROVED' && basis.length > 0 && hasPerm(req, 'milestone.manage'),
     selfDecideVoid: !!pending && basis.length > 0 && String(pending.requestedBy) === String(me),
-    canRestore: !!doc.deletedAt && isAdmin(req)
+    canRestore: !!doc.deletedAt && isAdmin(req),
+    // 0.8.6 改时间(只改三个日期): ADMIN / 本项目负责人(任何未作废、未删除的状态); 创建人只能改自己的草稿 / 已驳回
+    canEditTimeline: canEditTimeline(req, doc, managerId)
   }
+}
+
+/** 0.8.6 谁能改时间跨度(PATCH /:id/timeline 同口径) */
+function canEditTimeline(req, doc, managerId) {
+  if (doc.deletedAt || doc.status === 'VOIDED') return false
+  const me = String(uid(req))
+  if (isAdmin(req) || (managerId != null && String(managerId) === me)) return true
+  return EDITABLE_STATUSES.includes(doc.status) && String(doc.createdBy) === me
 }
 
 function functionView(t) {
@@ -305,17 +319,21 @@ const fileTitle = (file, contentMd, given) =>
 // ---------------- 列表 / 新建 ----------------
 
 /**
- * GET /?projectId=&status=&includeVoided=&includeDeleted= 列表: 标题/版本/状态/功能数(含完成数 doneCount)/最近审批结论/更新时间
+ * GET /?projectId=&status=&includeVoided=&includeDeleted=&sort= 列表: 标题/版本/状态/功能数(含完成数 doneCount)/最近审批结论/更新时间
+ * 0.8.6 每行带 proposedAt / startedAt / launchAt + timeline 摘要; sort = launchAt_asc(默认, 上线时间最近优先) | launchAt_desc |
+ *   startedAt_desc | updatedAt_desc, 没填日期的排最后
  * 0.7.7 每行另带 删除 / 作废信息、在途作废申请 voidRequest、当前用户可做的操作 viewer{canDelete, canRequestVoid, canDecideVoid, canRestore}
  */
 router.get('/', requirePermission('project.view'), wrap('list', async (req, res) => {
   if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
   const project = await scopedProject(req.user, req.query.projectId)
   if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
-  const docs = await prisma.requirementDoc.findMany({
+  const sort = req.query.sort ? String(req.query.sort) : DEFAULT_LIST_SORT
+  if (!LIST_SORTS.includes(sort)) throw new DocError('VALIDATION', `sort 只能是 ${LIST_SORTS.join(' / ')}`)
+  const docs = sortDocs(await prisma.requirementDoc.findMany({
     where: { projectId: project.id, ...listFilterWhere(req.query) },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
-  })
+  }), sort)
   const ids = docs.map(d => d.id)
   const [counts, doneCounts, decisions] = await Promise.all([
     ids.length ? prisma.task.groupBy({ by: ['requirementDocId'], where: { requirementDocId: { in: ids }, deletedAt: null }, _count: { _all: true } }) : [],
@@ -349,14 +367,17 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
           viewer: viewerDocActions(req, d, { managerId: mgr?.managerId, basis, pending })
         }
       }),
-      total: docs.length
+      total: docs.length,
+      sort
     }
   })
 }))
 
 /**
  * POST / 新建: multipart(file + projectId [+ title]) 或 JSON {projectId, title, contentMd, docType:"MD"}
- * 返回 {id, docNo, version, status}
+ * 0.8.6 两种方式都必须带 proposedAt / startedAt / launchAt('YYYY-MM-DD'): 缺 → 422 TIMELINE_REQUIRED(details.missing),
+ *   格式不对 / 上线早于开始 → 422 TIMELINE_INVALID; 先于文件解析校验(不白解析一遍)
+ * 返回 {id, docNo, version, status, proposedAt, startedAt, launchAt}
  */
 router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', async (req, res) => {
   try {
@@ -364,6 +385,7 @@ router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', 
     if (!body.projectId) throw new DocError('VALIDATION', 'projectId 必填')
     const project = await scopedProject(req.user, body.projectId)
     if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
+    const timeline = parseTimeline(body)
 
     let data
     let validation
@@ -389,12 +411,22 @@ router.post('/', requirePermission('task.create'), uploadSingle, wrap('create', 
     }
     if (!DOC_TYPES.includes(data.docType)) throw new DocError('VALIDATION', `docType 只能是 ${DOC_TYPES.join('/')}`)
 
-    const doc = await createDoc(prisma, { projectId: project.id, status: 'DRAFT', createdBy: uid(req), ...data })
+    const doc = await createDoc(prisma, { projectId: project.id, status: 'DRAFT', createdBy: uid(req), ...data, ...timeline })
     await logInternalAction(req, 'REQDOC_CREATE', {
       resourceType: 'requirement_doc', resourceId: doc.id,
-      details: { projectId: String(project.id), docNo: doc.docNo, title: doc.title, docType: doc.docType, status: doc.status }
+      details: {
+        projectId: String(project.id), docNo: doc.docNo, title: doc.title, docType: doc.docType, status: doc.status,
+        proposedAt: dayStr(doc.proposedAt), startedAt: dayStr(doc.startedAt), launchAt: dayStr(doc.launchAt)
+      }
     })
-    res.json({ code: 0, data: { id: doc.id, docNo: doc.docNo, version: doc.version, status: doc.status, docType: doc.docType, title: doc.title, ...(validation ? { validation } : {}) } })
+    res.json({
+      code: 0,
+      data: {
+        id: doc.id, docNo: doc.docNo, version: doc.version, status: doc.status, docType: doc.docType, title: doc.title,
+        proposedAt: dayStr(doc.proposedAt), startedAt: dayStr(doc.startedAt), launchAt: dayStr(doc.launchAt), timeline: timelineSummary(doc),
+        ...(validation ? { validation } : {})
+      }
+    })
   } finally {
     if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {})
   }
@@ -606,6 +638,36 @@ router.put('/:id', requirePermission('task.edit'), wrap('update', async (req, re
   const fresh = await prisma.requirementDoc.findUnique({ where: { id: doc.id } })
   const names = await userNames([fresh.createdBy, fresh.submittedBy])
   res.json({ code: 0, data: { ...docView(fresh, names), contentMd: fresh.contentMd } })
+}))
+
+/**
+ * 0.8.6 PATCH /:id/timeline {proposedAt, startedAt, launchAt} 改时间 / 老文档补录 —— 只改三个日期, 不动正文 / 状态 / 版本 / 审批:
+ *   ADMIN / 本项目负责人: 任何状态(含已批准、LEGACY); 创建人: 仅自己的草稿 / 已驳回; 其余 403 FORBIDDEN。
+ *   三者必填, 校验同新建(422 TIMELINE_REQUIRED / TIMELINE_INVALID); 已作废 409 DOC_VOIDED; 不在范围 / 已删 404。
+ *   有变化写审计 REQDOC_TIME_EDIT(before / after); 没变化 changed=false 不写
+ */
+router.patch('/:id/timeline', requirePermission('project.view'), wrap('timeline', async (req, res) => {
+  const doc = await loadDoc(req)
+  const project = await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+  assertNotVoided(doc, '修改时间')
+  if (!canEditTimeline(req, doc, project?.managerId)) {
+    throw new DocError('FORBIDDEN', '只有管理员(ADMIN)或本项目负责人可以修改需求文档的时间(创建人只能改自己的草稿 / 已驳回文档)')
+  }
+  const next = parseTimeline(req.body || {})
+  const before = Object.fromEntries(TIMELINE_FIELDS.map(f => [f, dayStr(doc[f])]))
+  const after = Object.fromEntries(TIMELINE_FIELDS.map(f => [f, dayStr(next[f])]))
+  const changedFields = TIMELINE_FIELDS.filter(f => before[f] !== after[f])
+  let fresh = doc
+  if (changedFields.length) {
+    // 只写三个日期列; updatedAt 跟着变(列表「最近更新」)
+    fresh = await prisma.requirementDoc.update({ where: { id: doc.id }, data: next })
+    await logInternalAction(req, 'REQDOC_TIME_EDIT', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: { docNo: doc.docNo, status: doc.status, version: doc.version, fields: changedFields, before, after, backfill: !before.launchAt }
+    })
+  }
+  const names = await userNames(docPeople(fresh))
+  res.json({ code: 0, data: { ...docView(fresh, names), changed: changedFields.length > 0, fields: changedFields } })
 }))
 
 // ---------------- 状态机 ----------------

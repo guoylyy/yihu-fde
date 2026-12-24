@@ -180,6 +180,9 @@ export { BASE }
  * 0.8.0 起提交评审 / 上传会按需求文档规范校验(0 功能 → 422): 测试里要「一份合格的需求文档」时用这个,
  * 五列功能表、n 行(默认 3, 不触发「少于 3 条」建议)
  */
+/** 0.8.6 新建需求文档必须带的时间跨度(提出 / 开始 / 上线, 'YYYY-MM-DD'); 缺任一 → 422 TIMELINE_REQUIRED */
+export const TIMELINE = Object.freeze({ proposedAt: '2026-12-01', startedAt: '2026-12-02', launchAt: '2027-03-31' })
+
 export function reqdocMd(title = '需求文档', n = 3) {
   // 0.8.1 六列: 每个功能必须带交互要求(缺了 confirm 会 422 INTERACTION_REQUIRED)
   const rows = Array.from({ length: n }, (_, i) => `| F-0${i + 1} | ${title} 功能${i + 1} | 说明${i + 1} | 交互${i + 1}：点按钮弹窗，成功提示 | 验收${i + 1} | P1 |`)

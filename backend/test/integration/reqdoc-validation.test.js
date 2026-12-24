@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import prisma from '../../src/lib/prisma.js'
 import { UPLOAD_DIR } from '../../src/lib/storage.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 import { makeDocx } from '../helpers/reqdoc-fixtures.js'
 
 const R = '/api/fde/requirement-docs'
@@ -137,10 +137,10 @@ describe('0.8.0 需求文档校验', () => {
   })
 
   test('新建 POST /: 服务端按收到的文件二次校验, 不合格 422 + code 分细 + details 带完整反馈; 合格的带 validation', async () => {
-    const ok = await form(R, { projectId: P.id }, md(FIVE('B080 正常五列'), 'ok.md'))
+    const ok = await form(R, { ...TIMELINE, projectId: P.id }, md(FIVE('B080 正常五列'), 'ok.md'))
     assert.equal(ok.status, 200, ok.message)
     assert.equal(ok.data.validation.verdict, 'PASS')
-    const two = await form(R, { projectId: P.id }, md(TWO_COL('B080 两列'), 'two.md'))
+    const two = await form(R, { ...TIMELINE, projectId: P.id }, md(TWO_COL('B080 两列'), 'two.md'))
     assert.equal(two.status, 200, '有建议仍可提交')
     assert.equal(two.data.validation.warnings.length, 3)
 
@@ -151,7 +151,7 @@ describe('0.8.0 需求文档校验', () => {
       [md('x', 'a.wps'), 'REQDOC_FILE_TYPE', 8320]
     ]
     for (const [file, error, code] of cases) {
-      const r = await form(R, { projectId: P.id }, file)
+      const r = await form(R, { ...TIMELINE, projectId: P.id }, file)
       assert.equal(r.status, 422, `${file.name}: ${r.message}`)
       assert.equal(r.error, error)
       assert.equal(r.code, code)
@@ -160,7 +160,7 @@ describe('0.8.0 需求文档校验', () => {
       assert.equal(r.details.blocking[0].suggestions.length, 3)
       assert.equal(r.details.specUrl, '/admin/docs/reqdoc-spec')
     }
-    const prose = await form(R, { projectId: P.id }, md(PROSE('B080 散文'), 'prose.md'))
+    const prose = await form(R, { ...TIMELINE, projectId: P.id }, md(PROSE('B080 散文'), 'prose.md'))
     assert.match(prose.message, /没有找到能拆成功能的表格或列表（文档里有 4 个标题、1 张表格）/)
     assert.equal(prose.details.blocking[0].data.skippedHeadings.length, 4)
     assert.equal(await prisma.requirementDoc.count({ where: { projectId: P.id, title: { startsWith: 'B080 散文' } } }), 0, '拒绝的不建文档')
@@ -171,23 +171,23 @@ describe('0.8.0 需求文档校验', () => {
     const dup = dupCheck.data.blocking.find(x => x.code === 'REQDOC_DUPLICATE_TITLE')
     assert.equal(dup.data.url, `/admin/requirement-docs/${ok.data.id}`)
     assert.equal(dup.data.docNo, ok.data.docNo)
-    const dupCreate = await form(R, { projectId: P.id }, md(FIVE('B080 正常五列'), 'again.md'))
+    const dupCreate = await form(R, { ...TIMELINE, projectId: P.id }, md(FIVE('B080 正常五列'), 'again.md'))
     assert.equal(dupCreate.status, 422)
     assert.equal(dupCreate.error, 'REQDOC_DUPLICATE_TITLE')
     assert.equal(dupCreate.code, 8324)
     assert.match(dupCreate.message, /本项目已有同名文档「B080 正常五列」（RD-\d{4} v1，草稿）/)
-    const dupJson = await api(PM.token).post(R, { projectId: String(P.id), title: 'B080 正常五列', contentMd: '# x' })
+    const dupJson = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: 'B080 正常五列', contentMd: '# x' })
     assert.equal(dupJson.status, 422)
     assert.equal(dupJson.raw.error, 'REQDOC_DUPLICATE_TITLE')
     // 另起标题就能建; 删掉的同名文档不算
-    const renamed = await form(R, { projectId: P.id, title: 'B080 正常五列（二期）' }, md(FIVE('B080 正常五列'), 'again.md'))
+    const renamed = await form(R, { ...TIMELINE, projectId: P.id, title: 'B080 正常五列（二期）' }, md(FIVE('B080 正常五列'), 'again.md'))
     assert.equal(renamed.status, 200, renamed.message)
     assert.equal((await api(PM.token).del(`${R}/${renamed.data.id}`)).status, 200)
-    assert.equal((await form(R, { projectId: P.id, title: 'B080 正常五列（二期）' }, md(FIVE('x'), 'x.md'))).status, 200)
+    assert.equal((await form(R, { ...TIMELINE, projectId: P.id, title: 'B080 正常五列（二期）' }, md(FIVE('x'), 'x.md'))).status, 200)
   })
 
   test('提交评审时再校验: 上传后把内容换成散文 → GET /:id/validation 红, 提交 422, 状态仍是草稿; 改回来就能提交', async () => {
-    const c = await form(R, { projectId: P.id }, md(FIVE('B080 二次校验'), 'second.md'))
+    const c = await form(R, { ...TIMELINE, projectId: P.id }, md(FIVE('B080 二次校验'), 'second.md'))
     assert.equal(c.status, 200, c.message)
     const id = c.data.id
     assert.equal((await api(PM.token).get(`${R}/${id}/validation`)).data.verdict, 'PASS')
@@ -208,7 +208,7 @@ describe('0.8.0 需求文档校验', () => {
   })
 
   test('extract 带同一套 validation(warnings[] / blocking[]); 规则清单接口; 模板能下载且本身合格', async () => {
-    const c = await form(R, { projectId: P.id }, md(TWO_COL('B080 抽取'), 'ex.md'))
+    const c = await form(R, { ...TIMELINE, projectId: P.id }, md(TWO_COL('B080 抽取'), 'ex.md'))
     const ex = await api(PM.token).post(`${R}/${c.data.id}/extract`)
     assert.equal(ex.status, 200, ex.message)
     assert.equal(ex.data.validation.verdict, 'WARN')
@@ -299,7 +299,7 @@ describe('0.8.0 严格模式(独立后端进程, 不影响共用测试后端)', 
     assert.equal((await call(PM, 'PUT', '/api/fde/system-settings', { values: { 'reqdoc.strictValidation': true } })).status, 403, '非 ADMIN 不能开')
 
     // 默认关: 先建一份两列表格的草稿(稍后用来验证「提交」也被拦)
-    const draft = await postForm(base, PM.token, R, { projectId: P.id }, md(TWO_COL('B080 严格草稿'), 'draft.md'))
+    const draft = await postForm(base, PM.token, R, { ...TIMELINE, projectId: P.id }, md(TWO_COL('B080 严格草稿'), 'draft.md'))
     assert.equal(draft.status, 200, draft.message)
 
     const on = await setStrict(true)
@@ -315,7 +315,7 @@ describe('0.8.0 严格模式(独立后端进程, 不影响共用测试后端)', 
     assert.deepEqual(pre.data.blocking, [])
     assert.equal(pre.data.warnings.length, 3)
     assert.match(pre.data.summary, /严格校验已开启/)
-    const blocked = await postForm(base, PM.token, R, { projectId: P.id }, md(TWO_COL('B080 严格两列'), 'two.md'))
+    const blocked = await postForm(base, PM.token, R, { ...TIMELINE, projectId: P.id }, md(TWO_COL('B080 严格两列'), 'two.md'))
     assert.equal(blocked.status, 422)
     assert.equal(blocked.error, 'REQDOC_STRICT')
     assert.equal(blocked.code, 8325)
@@ -323,12 +323,12 @@ describe('0.8.0 严格模式(独立后端进程, 不影响共用测试后端)', 
     assert.equal(sub.status, 422)
     assert.equal(sub.error, 'REQDOC_STRICT')
     // 合格的五列不受影响
-    assert.equal((await postForm(base, PM.token, R, { projectId: P.id }, md(FIVE('B080 严格五列'), 'five.md'))).status, 200)
+    assert.equal((await postForm(base, PM.token, R, { ...TIMELINE, projectId: P.id }, md(FIVE('B080 严格五列'), 'five.md'))).status, 200)
 
     const off = await setStrict(null)
     assert.equal(off.data.settings.find(s => s.key === 'reqdoc.strictValidation').value, false)
     assert.equal(await prisma.appSetting.count({ where: { key: KEY } }), 0, '关掉 = 删行恢复默认')
-    const again = await postForm(base, PM.token, R, { projectId: P.id }, md(TWO_COL('B080 严格两列'), 'two.md'))
+    const again = await postForm(base, PM.token, R, { ...TIMELINE, projectId: P.id }, md(TWO_COL('B080 严格两列'), 'two.md'))
     assert.equal(again.status, 200, again.message)
     assert.equal((await call(PM, 'POST', `${R}/${draft.data.id}/submit`)).status, 200)
   })

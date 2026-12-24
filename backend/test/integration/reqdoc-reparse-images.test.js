@@ -14,7 +14,7 @@ import prisma from '../../src/lib/prisma.js'
 import { UPLOAD_DIR } from '../../src/lib/storage.js'
 import { stripImages, docxImageDir } from '../../src/services/docxMarkdown.js'
 import { makeDocx, TINY_JPG } from '../helpers/reqdoc-fixtures.js'
-import { api, createTestUser, uniqName, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, BASE, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const IMG_RE = /!\[[^\]]*\]\((\/uploads\/[^)]+)\)/g
@@ -108,7 +108,7 @@ describe('0.8.4 已批准 Word 文档 重新解析（补图）', () => {
     const title = uniqName(`B084 ${label}`)
     const buf = await makeDocx(blocks(title))
     dirs.add(docxImageDir(buf))
-    const up = await postForm(PM.token, R, { projectId: P.id, title }, { buffer: buf, name: `${title}.docx` })
+    const up = await postForm(PM.token, R, { ...TIMELINE, projectId: P.id, title }, { buffer: buf, name: `${title}.docx` })
     assert.equal(up.status, 200, up.message)
     const id = up.data.id
     const fresh = (await api(PM.token).get(`${R}/${id}`)).data
@@ -204,7 +204,7 @@ describe('0.8.4 已批准 Word 文档 重新解析（补图）', () => {
   })
 
   test('边界: md 文档 → 409 DOCX_SOURCE_MISSING; 已作废 → 409 DOC_VOIDED; 已删除 → 409 DOC_DELETED', async () => {
-    const md = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B084 md'), contentMd: '# x\n\n正文', docType: 'MD' })
+    const md = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B084 md'), contentMd: '# x\n\n正文', docType: 'MD' })
     assert.equal(md.code, 0, md.message)
     const a = await api(ADMIN.token).post(`${R}/${md.data.id}/reparse-images`, {})
     assert.equal(a.status, 409)

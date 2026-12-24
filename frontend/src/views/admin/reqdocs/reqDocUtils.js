@@ -1,6 +1,7 @@
 // 0.7.0 P1-b1 需求文档前端的纯逻辑: 状态徽标 / 按钮权限 / 上传校验 / 列表筛选分页 / 目录。
 // 不依赖 Vue 与 DOM, 便于 node --test 直接测; 文案只给 i18n key, 由页面翻译。
 // 后端口径见 backend/src/routes/fde/requirement-docs.js 与 services/requirementDocs.js
+import { LIST_SORTS, DEFAULT_SORT, normalizeSort } from './reqDocTimeline.js'
 
 export const DOC_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY', 'VOIDED']
 /** 0.7.7 列表状态筛选的选项: 各状态 + 「已删除」(软删的文档只在这里看得到) */
@@ -269,15 +270,16 @@ export function paginate(list, page, size) {
   return list.slice((p - 1) * size, p * size)
 }
 
-/** 列表 URL query ⇄ 筛选状态 */
-export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page', 'voided']
-export function toListQuery({ projectId, status, keyword, page, showVoided }) {
+/** 列表 URL query ⇄ 筛选状态(0.8.6 + sort: 默认 launchAt_asc 不写进地址) */
+export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page', 'voided', 'sort']
+export function toListQuery({ projectId, status, keyword, page, showVoided, sort }) {
   const q = {}
   if (projectId) q.projectId = String(projectId)
   if (status) q.status = status
   if (keyword) q.keyword = keyword
   if (page > 1) q.page = String(page)
   if (showVoided) q.voided = '1'
+  if (sort && sort !== DEFAULT_SORT && LIST_SORTS.includes(sort)) q.sort = sort
   return q
 }
 export function fromListQuery(q = {}) {
@@ -286,7 +288,8 @@ export function fromListQuery(q = {}) {
     status: LIST_STATUS_OPTIONS.includes(q.status) ? q.status : '',
     keyword: q.keyword ? String(q.keyword) : '',
     page: Math.max(1, Number(q.page) || 1),
-    showVoided: q.voided === '1'
+    showVoided: q.voided === '1',
+    sort: normalizeSort(q.sort)
   }
 }
 

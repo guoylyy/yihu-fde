@@ -8,7 +8,7 @@ import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
 import { createDoc } from '../../src/services/requirementDocs.js'
-import { api, createTestUser, uniqName, reqdocMd } from './helpers.js'
+import { api, createTestUser, uniqName, reqdocMd, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 
@@ -39,7 +39,7 @@ describe('需求文档 P2-a 功能排序 / 粗排计划', () => {
     const eng = await prisma.engineer.findUnique({ where: { userId: BigInt(ENG.id) } })
     await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(ENG.id), engineerId: eng.id, roleInProject: 'DEV' } })
 
-    const c = await pm.post(R, { projectId: String(P.id), title: uniqName('排序RD'), contentMd: reqdocMd('排序RD'), docType: 'MD' })
+    const c = await pm.post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('排序RD'), contentMd: reqdocMd('排序RD'), docType: 'MD' })
     assert.equal(c.status, 200, c.message)
     doc = c.data
     const cf = await pm.post(`${R}/${doc.id}/functions/confirm`, {
@@ -48,7 +48,7 @@ describe('需求文档 P2-a 功能排序 / 粗排计划', () => {
     assert.equal(cf.status, 200, cf.message)
     for (const f of cf.data.functions) ids[f.itemNo] = String(f.id)
 
-    const c2 = await pm.post(R, { projectId: String(P.id), title: uniqName('另一份RD'), contentMd: reqdocMd('另一份'), docType: 'MD' })
+    const c2 = await pm.post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('另一份RD'), contentMd: reqdocMd('另一份'), docType: 'MD' })
     otherDoc = c2.data
     const cf2 = await pm.post(`${R}/${otherDoc.id}/functions/confirm`, { items: [{ itemNo: 'X-01', name: '别的文档的功能', interaction: '点开弹窗' }] })
     ids['X-01'] = String(cf2.data.functions[0].id)

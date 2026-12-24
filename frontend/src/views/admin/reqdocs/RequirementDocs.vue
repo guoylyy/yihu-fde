@@ -26,6 +26,11 @@
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
         <!-- 0.7.7 已作废默认不显示 -->
+        <!-- 0.8.6 排序(进 URL ?sort=): 默认上线时间最近优先, 没填时间的排最后 -->
+        <el-select v-model="filters.sort" class="rd-f-sort" data-test="rd-sort" :aria-label="$t('reqdocTime.sort_label')" @change="search">
+          <template #prefix><span class="rd-sort-prefix">{{ $t('reqdocTime.sort_label') }}</span></template>
+          <el-option v-for="s in LIST_SORTS" :key="s" :label="$t(`reqdocTime.sort.${s}`)" :value="s" :data-test="`rd-sort-opt-${s}`" />
+        </el-select>
         <el-checkbox v-if="!filters.status" v-model="filters.showVoided" class="rd-f-voided" data-test="rd-show-voided" @change="search">
           {{ $t('reqdoc.show_voided') }}<span v-if="voidedCount" class="rd-muted"> ({{ voidedCount }})</span>
         </el-checkbox>
@@ -51,7 +56,7 @@
           <el-table-column :label="$t('reqdoc.col_no')" width="100">
             <template #default="{ row }"><span class="rd-no">{{ row.docNo }}</span></template>
           </el-table-column>
-          <el-table-column :label="$t('reqdoc.col_title')" min-width="220">
+          <el-table-column :label="$t('reqdoc.col_title')" min-width="200">
             <template #default="{ row }">
               <router-link :to="`/admin/requirement-docs/${row.id}`" class="rd-title-link" @click.stop>{{ row.title }}</router-link>
               <span v-if="row.docType !== 'MD'" class="rd-type">{{ $t(`reqdoc.doc_type.${row.docType}`) }}</span>
@@ -67,11 +72,22 @@
               <div v-if="row.voidRequest" class="rd-void-pending" data-test="rd-void-pending">{{ $t('reqdoc.void_pending_short') }}</div>
             </template>
           </el-table-column>
+          <!-- 0.8.6 时间跨度: 开始 → 上线 · N 天; 逾期小红标; 未填灰 -->
+          <el-table-column width="180">
+            <template #header><span :title="$t('reqdocTime.col_hint')" data-test="rd-col-span">{{ $t('reqdocTime.col') }}</span></template>
+            <template #default="{ row }">
+              <div class="rd-span" data-test="rd-span">
+                <span v-if="spanOf(row).filled" class="rd-span-text" :title="spanTitle(row)">{{ $t(spanOf(row).key, spanOf(row).params) }}</span>
+                <span v-else class="rd-span-unset" :title="$t('reqdocTime.unset_hint')" data-test="rd-span-unset">{{ $t('reqdocTime.unset') }}</span>
+                <span v-if="overdueOf(row)" class="rd-overdue" data-test="rd-overdue">{{ $t(overdueOf(row).key, overdueOf(row).params) }}</span>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column width="90">
             <template #header><span :title="$t('reqdoc.col_functions_hint')">{{ $t('reqdoc.col_functions') }}</span></template>
             <template #default="{ row }"><span class="rd-fn" data-test="rd-fn-count">{{ functionCountText(row) }}</span></template>
           </el-table-column>
-          <el-table-column :label="$t('reqdoc.col_last_decision')" min-width="190">
+          <el-table-column :label="$t('reqdoc.col_last_decision')" min-width="170">
             <template #default="{ row }">
               <span v-if="row.lastDecision" class="rd-decision">
                 {{ row.lastDecision.operatorName }}
@@ -81,7 +97,7 @@
               <span v-else class="rd-muted">{{ $t('reqdoc.no_decision') }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('reqdoc.col_updated')" width="140">
+          <el-table-column :label="$t('reqdoc.col_updated')" width="150">
             <template #default="{ row }"><span class="rd-muted">{{ fmtTime(row.deleted ? row.deletedAt : row.updatedAt) }}</span></template>
           </el-table-column>
           <!-- 0.7.7 行操作: 按状态给一个按钮(草稿/已驳回 删除 · 审批中 撤回 · 已批准 申请作废 · 已删除 恢复) -->
@@ -108,6 +124,12 @@
               <el-tag v-if="row.deleted" size="small" type="info" effect="dark">{{ $t('reqdoc.status_deleted') }}</el-tag>
             </div>
             <div class="rd-card-title">{{ row.title }}</div>
+            <div class="rd-card-span" data-test="rd-span">
+              <span class="rd-muted">{{ $t('reqdocTime.col') }}</span>
+              <b v-if="spanOf(row).filled" class="rd-span-text">{{ $t(spanOf(row).key, spanOf(row).params) }}</b>
+              <span v-else class="rd-span-unset" data-test="rd-span-unset">{{ $t('reqdocTime.unset') }}</span>
+              <span v-if="overdueOf(row)" class="rd-overdue" data-test="rd-overdue">{{ $t(overdueOf(row).key, overdueOf(row).params) }}</span>
+            </div>
             <div class="rd-card-meta">
               <span>{{ $t('reqdoc.col_functions') }} <b data-test="rd-fn-count">{{ functionCountText(row) }}</b></span>
               <span v-if="row.lastDecision">{{ row.lastDecision.operatorName }} {{ $t(actionKey(row.lastDecision.action)) }} · {{ fmtTime(row.lastDecision.decidedAt) }}</span>
@@ -162,6 +184,7 @@ import {
   LIST_STATUS_OPTIONS, rowAction, statusKey, statusTag, actionKey, fmtTime, filterDocs, paginate,
   toListQuery, fromListQuery, functionCountText
 } from './reqDocUtils.js'
+import { LIST_SORTS, DEFAULT_SORT, sortDocs, spanCell, phaseBadge, timelineOf } from './reqDocTimeline.js'
 
 const PAGE_SIZE = 10
 const LAST_PROJECT_KEY = 'fde_reqdoc_project'
@@ -176,14 +199,19 @@ const projectsLoading = ref(true)
 const docs = ref([])
 const loading = ref(false)
 const loaded = ref(false)
-const filters = reactive({ projectId: '', status: '', keyword: '', page: 1, showVoided: false })
+const filters = reactive({ projectId: '', status: '', keyword: '', page: 1, showVoided: false, sort: DEFAULT_SORT })
 const me = (() => { try { return JSON.parse(localStorage.getItem('fde_internal_user') || 'null') } catch { return null } })()
 const actionOf = row => rowAction(row, { userId: me?.id })
 const voidedCount = computed(() => docs.value.filter(d => d.status === 'VOIDED' && !d.deleted).length)
 const createOpen = ref(false)
 const createMode = ref('upload')
 
-const filtered = computed(() => filterDocs(docs.value, filters))
+const filtered = computed(() => sortDocs(filterDocs(docs.value, filters), filters.sort))
+// 0.8.6 时间跨度: 列表一格 + 逾期小红标(只标逾期, 进行中 / 未开始在详情看)
+const now = new Date()
+const spanOf = row => spanCell(row, now)
+const overdueOf = row => { const b = phaseBadge(row, now); return b?.tone === 'danger' ? b : null }
+const spanTitle = row => { const t = timelineOf(row, now); return `${t.startedAt} → ${t.launchAt}` }
 const pageRows = computed(() => paginate(filtered.value, filters.page, PAGE_SIZE))
 
 const isNewRoute = () => route.name === 'AdminRequirementDocNew'
@@ -347,6 +375,14 @@ onMounted(async () => {
 .rd-card-meta b { color: #1c1917; font-weight: 500; }
 
 .rd-f-voided { align-self: center; }
+.rd-f-sort { width: 230px; }
+.rd-sort-prefix { color: #8a847a; font-size: 12px; }
+.rd-span { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; line-height: 1.4; }
+.rd-span-text { font-size: 13px; color: #1c1917; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-span-unset { font-size: 12px; color: #a8a29e; }
+.rd-overdue { display: inline-block; font-size: 11px; line-height: 16px; color: #fff; background: #c0392b; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+.rd-card-span { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 6px; font-size: 12px; }
+.rd-card-span b { font-weight: 500; }
 .rd-del-tag { margin-left: 4px; }
 .rd-void-pending { margin-top: 3px; font-size: 11px; color: #a16207; }
 .rd-card { cursor: pointer; }
@@ -357,6 +393,6 @@ onMounted(async () => {
 @media (max-width: 767px) {
   .rd-head { flex-wrap: wrap; }
   .rd-head .el-button { width: 100%; }
-  .rd-f-project, .rd-f-status, .rd-f-keyword { width: 100%; }
+  .rd-f-project, .rd-f-status, .rd-f-keyword, .rd-f-sort { width: 100%; }
 }
 </style>

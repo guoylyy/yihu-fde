@@ -55,9 +55,16 @@ export const LIMIT_DEFAULTS = {
 // 0.7.6 需求文档详情的功能弹窗: 缺省「没打开」
 export const FN_DIALOG_DEFAULTS = { fnDialog: { open: false, id: null }, openFunction() {}, onFunctionChanged() {} }
 
+// 0.8.6 需求文档时间跨度: 详情头部一行 + 改时间弹窗; 列表「时间跨度」一格。缺省「未填、没打开」
+export const TIMELINE_DEFAULTS = {
+  tl: { proposedAt: null, startedAt: null, launchAt: null, filled: false, spanDays: null, phase: 'UNSET', overdueDays: 0 },
+  tlBadge: null, timelineOpen: false,
+  spanOf: () => ({ filled: false, key: 'reqdocTime.unset', params: {} }), overdueOf: () => null, spanTitle: () => ''
+}
+
 /** 渲染; el-table 把 data 逐行喂给列的默认插槽, 列头插槽也渲染(看 tooltip 文案) */
 export async function renderView(render, state, extra = {}) {
-  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...state }) })
+  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...TIMELINE_DEFAULTS, ...state }) })
   app.use(i18n) // 测试环境语言为 en(Node 没有中文浏览器语言)
   for (const name of STUBS) app.component(name, passthrough)
   // extra: { 组件名: 组件 | true(透传 div) }, 给页面里自带的子组件(如 OkrWeekBar)用

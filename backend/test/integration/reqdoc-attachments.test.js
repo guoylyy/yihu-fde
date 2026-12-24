@@ -12,7 +12,7 @@ import prisma from '../../src/lib/prisma.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { removePrivateFile, privateFilePath, PRIVATE_PREFIX, UPLOAD_DIR } from '../../src/lib/storage.js'
-import { api, createTestUser, uniqName, reqdocMd, BASE } from './helpers.js'
+import { api, createTestUser, uniqName, reqdocMd, BASE, TIMELINE } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const A = '/api/fde/attachments'
@@ -55,7 +55,7 @@ describe('0.8.2 需求文档辅助附件', () => {
     })
     const eng = await prisma.engineer.findUnique({ where: { userId: BigInt(ENG.id) } })
     await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(ENG.id), engineerId: eng.id, roleInProject: 'DEV' } })
-    const c = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B082 文档'), contentMd: reqdocMd('B082 文档'), docType: 'MD' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B082 文档'), contentMd: reqdocMd('B082 文档'), docType: 'MD' })
     assert.equal(c.code, 0, c.message)
     DOC = c.data
   })
@@ -273,7 +273,7 @@ describe('0.8.2 需求文档辅助附件', () => {
     await prisma.requirementDoc.update({ where: { id: BigInt(DOC.id) }, data: { deletedAt: null, status: 'DRAFT' } })
 
     // 另建一份文档带附件, 硬删 → 附件行跟着没了
-    const c = await api(PM.token).post(R, { projectId: String(P.id), title: uniqName('B082 级联'), contentMd: reqdocMd('B082 级联'), docType: 'MD' })
+    const c = await api(PM.token).post(R, { ...TIMELINE, projectId: String(P.id), title: uniqName('B082 级联'), contentMd: reqdocMd('B082 级联'), docType: 'MD' })
     const up2 = await postFiles(PM.token, `${R}/${c.data.id}/attachments`, [{ buffer: Buffer.from('c' + Date.now()), name: 'c.md' }])
     assert.equal(up2.status, 200, up2.message)
     keys.add((await prisma.requirementDocAttachment.findUnique({ where: { id: BigInt(up2.data.list[0].id) } })).storageKey)
