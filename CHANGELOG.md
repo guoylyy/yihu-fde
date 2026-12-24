@@ -1,3 +1,26 @@
+## 0.8.6
+
+### 需求文档：必须填时间跨度（提出时间 / 开始时间 / 上线时间）+ 按时间排序
+- **起因**：老板 12-24：需求文档里没有提出时间、开始时间和上线时间，文档一多就没法排优先级，管理上已经出了问题。上传需求文档时要把时间跨度填上，而且必须填。
+- **数据**：migration `20261224000000_requirement_doc_timeline` 给 `requirement_doc` 加 `proposed_at / started_at / launch_at`（DATE，只存日历日）和索引 `(project_id, launch_at)`。三列都可空，兼容老文档。
+- **新建必填**（上传和在线写两条路都一样）：`POST /api/fde/requirement-docs` 必须带 `proposedAt / startedAt / launchAt`（`YYYY-MM-DD`）。
+  - 缺任一个 → 422 `TIMELINE_REQUIRED`（8360），`details.missing` 列出缺的字段，message 是「请填写上线时间」这类。
+  - 上线时间早于开始时间 → 422 `TIMELINE_INVALID`（8361，`details.reason=LAUNCH_BEFORE_START`）；日期不合法 → 422 `TIMELINE_INVALID`（`reason=FORMAT`）。
+  - 在解析文件之前先校验。被拦的请求不建文档，原件也不落存储。
+  - ⚠️ 调用这个接口的脚本 / 集成要补上这三个字段，否则会被 422 拦下。
+- **上传 / 新建弹窗**：项目、标题下面加三个必填日期（红星）。提出、开始默认今天，上线留空；实时显示「跨度 N 天」，上线早于开始当场红字。提交时缺字段，红字显示在对应日期下方；弹窗不关，已填的内容和已选的文件都保留。
+- **列表**：
+  - 新增「时间跨度」列，显示「开始 → 上线 · N 天」（统一按开始→上线算；离今天 300 天内写 MM-DD，更远写全年份）。老文档显示灰色「未填」。
+  - 今天晚于上线时间、且文档没有作废时，显示「已逾期 N 天」小红标。375 卡片也显示同样内容。
+  - 新增排序：上线时间 最近→最远（默认）/ 最远→最近 / 开始时间 最新优先 / 最近更新。排序写进 URL `?sort=`（默认值不写）；没填时间的文档总排在最后。后端 `GET /requirement-docs?sort=` 用同一套排序，非法值返回 400。
+- **详情页头部**：「提出 X · 开始 Y · 上线 Z（跨度 N 天 · 进行中 / 未开始 / 已逾期 N 天）」。老文档显示「时间跨度未填」。
+- **改时间 / 补录**：`PATCH /api/fde/requirement-docs/:id/timeline {proposedAt, startedAt, launchAt}` 只改这三个日期，正文、状态、版本、审批记录都不动。
+  - ADMIN 和本项目负责人可以改任何未作废的文档（含已批准、LEGACY）。创建人只能改自己的草稿 / 已驳回文档。其他人返回 403；已作废返回 409。
+  - 有变化时写审计 `REQDOC_TIME_EDIT`（before / after；补录时 `backfill=true`），没变化不写。
+  - 详情页按 `viewer.canEditTimeline` 显示「改时间」或「补录时间」入口。
+- **其它出口**：列表和详情返回三个日期以及 `timeline {filled, spanDays, phase, overdueDays}`；`/tasks/filters` 的文档归集带日期和 timeline；规划页 `requirementDoc` 带开始 / 上线时间；交付三视图按文档聚合时带三个日期；交付清单 CSV / md 在「需求文档标题」后加「文档开始时间」「文档上线时间」两列；需求文档导出 md 顶部加一行时间跨度。
+- **测试**：后端 integration 6（`reqdoc-timeline`，B086）+ lib 5；前端 14（`reqdoc-timeline`）。已有 15 个会新建文档的后端测试改为带 `TIMELINE`（helpers.js）；交付导出列断言、`reqdoc` 的 URL query 断言、SSR 缺省值相应调整。
+
 ## 0.8.5
 
 ### 工时：审批模式（按人按天逐条审，能看全信息、能回复）
