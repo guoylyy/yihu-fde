@@ -1,3 +1,26 @@
+## 0.8.5
+
+### 工时：审批模式（按人按天逐条审，能看全信息、能回复）
+- **起因**：老板 12-23 希望工时有审批模式：审批时要看这个人当天的全部报工（关联了什么项目、做什么功能），要有一条条审批的界面，每天审完还能回复。
+- **新页面「工时审批」** `/admin/timesheet-approvals`：菜单在「工时」下面，需要 `timesheet.approve` 权限（ADMIN / MANAGER）。
+  - 一张卡是「一个人 · 一天」。卡里列出这个人当天的全部报工：项目、功能（有来源需求文档的显示「RD-xxxx 第 N 条」）、工时、工作内容、分类、地点；还有当天合计和提交时间。之前被驳回过的条目显示上次驳回原因和驳回人。
+  - 每条可以单独通过或驳回（驳回原因必填，最多 500 字），也可以「本卡全通过」。底部回复框把说明发给这个人当前选中的那条工时。
+  - 工具条：日期（默认是最近一个有待审条目的日子，可选任意一天或「全部日期」）、状态（待审 / 已通过 / 已驳回 / 全部）、搜索（人 / 项目 / 功能 / 内容）。统计显示「N 条待审 · N 人 · M 条已审（通过 x · 驳回 y）」，与队列同一口径。
+  - 键盘：A 通过当前条、Shift+A 本卡全通过、R 驳回、Enter 或 → 下一张、Shift+Enter 或 ← 上一张、↑ ↓ 切换条目、C 写回复。在输入框里打字时快捷键不生效。审完一条后自动跳到下一条待审，整张卡审完后自动翻到下一张。
+  - 375 宽度下左侧队列收起，改用上一张 / 下一张，按钮占满一行，没有横向溢出。
+- **接口**：
+  - `GET /api/fde/timesheets/approval-queue?date=&status=&q=&cursor=&limit=`：按「人 + 日」聚合，每张卡带当天全部条目明细（含回复）与合计。`date` 可以是 `YYYY-MM-DD`、`all` 或不传（取最近有待审的一天）。
+  - `GET /api/fde/timesheets/approval-queue/summary?date=&q=`：待审条目数 / 待审人数 / 待审工时 / 已通过 / 已驳回 / 已审。
+  - `POST /api/fde/timesheets/:id/reject {reason}`：新增，原因必填，最多 500 字。老的 `approve {approved:false}` 保持兼容。
+  - `GET|POST /api/fde/timesheets/:id/comments`：回复。审批人（有审批权且项目在范围内）和报工人本人都能看、能回；其他人返回 404。每条回复写审计 `TIMESHEET_COMMENT`。
+  - `GET /api/fde/timesheets/:id`：单条详情，带驳回人和回复。
+  - 范围：只看审批人项目范围内的工时；非 ADMIN 看不到自己的工时（自己的本来就不能审）；草稿不进审批台。
+  - 审批改成条件更新：两个审批人同时点同一条时，后到的返回 400「已被审批，请刷新」。
+- **数据**：migration `20261222000000_timesheet_approval` 新建 `timesheet_comment` 表（id, timesheet_id, author_id, content, created_at, deleted_at），`timesheets` 加 `last_reject_reason / last_rejected_by / last_rejected_at`（改完重新提交后仍保留，审批人能看到「上次驳回」）和 `submitted_at`。
+- **通知**：驳回通知带原因，点开直接打开那条工时的详情。回复用新类型 `TIMESHEET_COMMENT`（必看）：审批人回复通知报工人；报工人回复通知之前参与过的审批人。「有工时待你审批」通知和工作台待办改为直接打开审批台。
+- **工程师侧**：「工时」列表的状态列显示回复数（💬 N），驳回原因悬停可见；更多菜单里新增「详情 / 回复」抽屉，可以看驳回原因、上次驳回和全部回复，也能直接回复。
+- **测试**：后端 integration 6（`timesheet-approval`：3 人 × 2 天 7 条待审 → 3 张卡，统计 7 / 3 人，通过 / 驳回 / 留痕 / 回复 / 范围）+ lib 5；前端 15（`timesheet-approval`）。`nav-menu` 按新菜单调整。
+
 ## 0.8.4
 
 ### 需求文档：已上传的 Word 文档「重新解析（补图）」
