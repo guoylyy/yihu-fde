@@ -611,7 +611,7 @@ router.get('/approvals', async (req, res) => {
       ...sheets.map(t => ({
         kind: 'TIMESHEET', id: String(t.id), at: t.updatedAt,
         title: `${t.engineer?.user?.name || ''} ${Number(t.hours)}h · ${String(t.workContent || '').slice(0, 40)}`.trim(),
-        project: t.project, link: '/admin/timesheets?status=SUBMITTED'
+        project: t.project, link: '/admin/timesheet-approvals'
       })),
       ...tasks.map(t => ({
         kind: 'TASK_VERIFY', id: String(t.id), at: t.completedAt || t.updatedAt,
@@ -716,7 +716,7 @@ router.get('/todos', async (req, res) => {
 
     // ---- 待我审批(经理) ----
     const APPROVE_META = {
-      timesheets: { title: '条工时待审批', link: '/admin/timesheets?status=SUBMITTED', label: '去审批', type: 'APPROVE_TIMESHEET' },
+      timesheets: { title: '条工时待审批', link: '/admin/timesheet-approvals', label: '去审批', type: 'APPROVE_TIMESHEET' },
       tasksToVerify: { title: '个任务待验收', link: '/admin/tasks?status=DONE', label: '去验收', type: 'VERIFY_TASK' }
     }
     if (approvals) {

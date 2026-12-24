@@ -56,6 +56,7 @@ export const NOTIFICATION_CATALOG = {
   TIMESHEET_PENDING:    M('工时待我审批', '审批', '经理需要决策'),
   TIMESHEET_REJECTED:   M('我的工时被驳回', '审批', '要改要重提'),
   TIMESHEET_APPROVED:   N('我的工时已批准', '审批', '天天填天天批, 逐条推是最大噪音源之一, 进每日摘要'),
+  TIMESHEET_COMMENT:    M('工时有新回复(审批人 ↔ 报工人)', '审批', '0.8.5 审批台: 审批人对某条工时的说明要报工人看到, 报工人回复也要审批人看到; 每条回复一条'),
   // ===== 客户 / 交付 =====
   CUSTOMER_CREATED:     N('新客户创建', '客户交付', '群发动态, 进摘要'),
   // ===== 销售 =====

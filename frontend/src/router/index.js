@@ -88,6 +88,9 @@ const routes = [
       // 工时: 0.7.1 放回菜单(项目交付组, 功能之后) —— 我的报工; 功能详情里的「实际工时」照旧
       { path: 'timesheets', name: 'AdminTimesheets', component: () => import('@/views/admin/Timesheets.vue'),
         meta: { requiredPerm: 'timesheet.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
+      // 0.8.5 工时审批台(按人按天逐条审 + 回复)
+      { path: 'timesheet-approvals', name: 'AdminTimesheetApprovals', component: () => import('@/views/admin/TimesheetApprovals.vue'),
+        meta: { requiredPerm: 'timesheet.approve', requiredRoles: ['ADMIN', 'MANAGER'] } },
       // 交付物模块已下线, 旧入口跳项目列表
       { path: 'deliverables', redirect: '/admin/projects' },
       { path: 'knowledge', name: 'AdminKnowledge', component: () => import('@/views/admin/Knowledge.vue'),

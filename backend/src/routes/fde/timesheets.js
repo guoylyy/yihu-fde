@@ -2,11 +2,12 @@
 import express from 'express'
 import prisma from '../../lib/prisma.js'
 import { logInternalAction } from '../../lib/audit.js'  // v2.1.7(#495) 强制开关切换/豁免留痕
-import { internalAuth, requireRole, requirePermission, buildScopeWhere } from '../../lib/auth.js'
+import { internalAuth, requireRole, requirePermission, buildScopeWhere, hasPermission } from '../../lib/auth.js'
 import { notifyChat } from '../../lib/chatNotify.js'
 import { pushNotification } from '../../lib/notify.js'
 import { recordActivity } from '../../lib/activity.js'
 import { checkEntry, checkDayTotal, projectOpenForHours, canManageTimesheet, approvalBlocked, notifyPending, parseWorkDate } from '../../services/timesheetRules.js'
+import { approvalQueue, approvalSummary, checkRejectReason, checkCommentContent, canTalkOnTimesheet, commentRecipients, commentsFor, ymd } from '../../services/timesheetApproval.js'
 
 const userName = async (id) => (await prisma.user.findUnique({ where: { id: BigInt(id) }, select: { name: true } }))?.name || ''
 // 录入 / 修改时只能存草稿或提交审批; 批准 / 驳回只走审批接口
@@ -107,13 +108,16 @@ router.get('/', async (req, res) => {
           project: { select: { id: true, code: true, name: true } },
           engineer: { include: { user: { select: { id: true, name: true } } } },
           task: { select: { id: true, title: true } },   // v2.1.7(#492) 报工关联任务
-          milestone: { select: { id: true, name: true } }   // v1.9.3
+          milestone: { select: { id: true, name: true } },   // v1.9.3
+          _count: { select: { comments: { where: { deletedAt: null } } } }   // 0.8.5 回复数徽标
         }
       }),
       prisma.timesheet.count({ where }),
       prisma.timesheet.aggregate({ where, _sum: { hours: true } })
     ])
 
+    // 0.8.5: 回复数摊平成 commentCount(前端列表徽标)
+    for (const row of list) { row.commentCount = row._count?.comments || 0; delete row._count }
     res.json({
       code: 0, message: 'ok',
       data: {
@@ -391,6 +395,7 @@ router.post('/', requirePermission('timesheet.create'), async (req, res) => {
 
     // 2026-07-11: 新建工时默认直接进入待审批(SUBMITTED), 不再落草稿; 不能直接建成已批准 / 已驳回
     data.status = writableStatus(data.status) || 'SUBMITTED'
+    if (data.status === 'SUBMITTED') data.submittedAt = new Date()   // 0.8.5 审批台「提交时间」
 
     const timesheet = await prisma.timesheet.create({ data, include: { project: { select: { name: true } } } })
     if (timesheet.status === 'SUBMITTED') notifyPending([timesheet], req.user.id, await userName(req.user.id)).catch(() => {})
@@ -418,7 +423,9 @@ router.put('/:id', requirePermission('timesheet.edit'), async (req, res) => {
     data.status = writableStatus(data.status)
     if (data.status === undefined) delete data.status
     // 被驳回的改完自动重新提交审批
+    // 0.8.5: lastReject* 不清(审批台显示「上次驳回」), 只清本轮审批结果
     if (existing.status === 'REJECTED') Object.assign(data, { status: data.status || 'SUBMITTED', approvedBy: null, approvedAt: null, rejectReason: null })
+    if (existing.status !== 'SUBMITTED' && data.status === 'SUBMITTED') data.submittedAt = new Date()
     if ((data.engineerId || req.body.engineerUserId) && !isManagerRole(req.user)) return res.status(403).json({ code: 1003, message: '不能把工时改到别人名下' })
     const bad = checkEntry({ workDate: data.workDate, hours: data.hours })
     if (bad) return res.status(400).json({ code: 1004, message: bad })
@@ -495,9 +502,24 @@ router.delete('/:id', requirePermission('timesheet.delete'), async (req, res) =>
  * 审批人就是当前操作人(不收 approvedBy, 防冒名); 只能审批自己范围内项目的工时, 不能审批自己的(管理员除外)
  * 状态必须是 SUBMITTED 或 DRAFT（向后兼容）；APPROVED/REJECTED 不可重复审批
  */
-router.post('/:id/approve', requirePermission('timesheet.approve'), async (req, res) => {
+router.post('/:id/approve', requirePermission('timesheet.approve'), (req, res) => {
+  const approved = req.body.approved !== false
+  // 老接口 approved:false 驳回时原因可选(兼容老客户端); 新的 /:id/reject 原因必填
+  return decideTimesheet(req, res, approved, approved ? null : (String(req.body.reason || '').trim().slice(0, 500) || null))
+})
+
+/**
+ * POST /api/fde/timesheets/:id/reject   { reason }
+ * 0.8.5 审批台驳回: 原因必填(≤500 字), 其余同 approve(approved:false)
+ */
+router.post('/:id/reject', requirePermission('timesheet.approve'), (req, res) => {
+  const bad = checkRejectReason(req.body?.reason)
+  if (bad) return res.status(400).json({ code: 1002, message: bad })
+  return decideTimesheet(req, res, false, String(req.body.reason).trim())
+})
+
+async function decideTimesheet(req, res, approved, reason) {
   try {
-    const approved = req.body.approved !== false
     const id = BigInt(req.params.id)
 
     // 查出工时 + 项目 manager
@@ -505,17 +527,22 @@ router.post('/:id/approve', requirePermission('timesheet.approve'), async (req, 
     if (!ts) return res.status(404).json({ code: 2004, message: '工时不存在' })
     const blocked = await approvalBlocked(req.user, ts)
     if (blocked) return res.status(blocked.status).json({ code: blocked.status === 400 ? 1007 : blocked.status === 403 ? 1003 : 2004, message: blocked.message })
-    const reason = approved ? null : (String(req.body.reason || '').trim().slice(0, 500) || null)
 
-    const timesheet = await prisma.timesheet.update({
-      where: { id },
+    const now = new Date()
+    // 条件更新防并发重复审批(两个审批人同时点): 只有仍是待审的才改
+    const upd = await prisma.timesheet.updateMany({
+      where: { id, deletedAt: null, status: { in: ['SUBMITTED', 'DRAFT'] } },
       data: {
         status: approved ? 'APPROVED' : 'REJECTED',
         approvedBy: BigInt(req.user.id),
-        approvedAt: new Date(),
-        rejectReason: reason
+        approvedAt: now,
+        rejectReason: reason,
+        // 0.8.5 驳回留痕: 改完重提后仍能看到上次驳回原因与驳回人
+        ...(approved ? {} : { lastRejectReason: reason, lastRejectedBy: BigInt(req.user.id), lastRejectedAt: now })
       }
     })
+    if (!upd.count) return res.status(400).json({ code: 1007, message: '这条工时已被审批，请刷新' })
+    const timesheet = await prisma.timesheet.findUnique({ where: { id } })
 
     // 群通知：工时审批
     const full = await prisma.timesheet.findUnique({
@@ -536,23 +563,24 @@ router.post('/:id/approve', requirePermission('timesheet.approve'), async (req, 
       }
     }).catch(e => console.error('[chat]', e.message))
 
-    // 站内通知：给工程师
+    // 站内通知：给工程师(驳回必看; 等待落库, 调用方 / 测试立刻能查到)
     if (full.engineer?.user) {
-      pushNotification({
+      await pushNotification({
         userId: full.engineer.user.id,
         actorId: req.user.id,
         // v2.5.5(#912): 批准进每日摘要(噪音档), 驳回必看即时 —— 两种类型早在通道矩阵里, 不算新增
         type: approved ? 'TIMESHEET_APPROVED' : 'TIMESHEET_REJECTED',
         title: approved ? '✅ 工时已批准' : '❌ 工时被驳回',
         body: `${full.project?.name || ''} · ${new Date(full.workDate).toISOString().slice(0,10)} · ${full.hours}h${reason ? `\n驳回原因：${reason}` : ''}`,
-        link: '/admin/timesheets?status=' + (approved ? 'APPROVED' : 'REJECTED'),
+        // 0.8.5: 直接打开这条工时的详情(看原因 / 回复)
+        link: `/admin/timesheets?status=${approved ? 'APPROVED' : 'REJECTED'}&detail=${id}`,
         data: {
           engineerName: full.engineer.user.name,
           date: new Date(full.workDate).toISOString().slice(0, 10),
           hours: Number(full.hours),
           result: approved ? 'APPROVED' : 'REJECTED',
           project: full.project?.name,
-          reason: req.body.reason || null
+          reason: reason || null
         }
       }).catch(e => console.error('[notify]', e.message))
     }
@@ -569,7 +597,107 @@ router.post('/:id/approve', requirePermission('timesheet.approve'), async (req, 
     res.json({ code: 0, message: 'ok', data: timesheet })
   } catch (e) {
     if (e.code === 'P2025') return res.status(404).json({ code: 2004, message: '工时不存在' })
-    console.error('[fde/timesheets POST /:id/approve]', e)
+    console.error('[fde/timesheets decide]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+}
+
+// ============ 0.8.5 审批台: 按「人 + 日」聚合的审批队列 / 统计 ============
+/**
+ * GET /api/fde/timesheets/approval-queue?date=&status=&q=&cursor=&limit=
+ * date: YYYY-MM-DD | all | 不传(=最近有待审的一天); status: PENDING(默认) / APPROVED / REJECTED / ALL
+ */
+router.get('/approval-queue', requirePermission('timesheet.approve'), async (req, res) => {
+  try {
+    const data = await approvalQueue(req.user, req.query)
+    res.json({ code: 0, message: 'ok', data })
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ code: 1002, message: e.message })
+    console.error('[fde/timesheets approval-queue]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+/** GET /api/fde/timesheets/approval-queue/summary?date=&q=  待审条目 / 人数 / 已审 —— 与队列同口径 */
+router.get('/approval-queue/summary', requirePermission('timesheet.approve'), async (req, res) => {
+  try {
+    const data = await approvalSummary(req.user, req.query)
+    res.json({ code: 0, message: 'ok', data })
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ code: 1002, message: e.message })
+    console.error('[fde/timesheets approval-queue/summary]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+// ============ 0.8.5 回复: 审批人 ↔ 报工人 ============
+async function loadTalkable(req, res) {
+  let id
+  try { id = BigInt(req.params.id) } catch { res.status(400).json({ code: 1002, message: 'id 需为数字' }); return null }
+  const ts = await prisma.timesheet.findFirst({ where: { id, deletedAt: null } })
+  if (!ts) { res.status(404).json({ code: 2004, message: '工时不存在' }); return null }
+  const role = await canTalkOnTimesheet(req.user, ts, hasPermission(req.user, 'timesheet.approve'))
+  // 不在范围内一律当不存在(不暴露别人的工时)
+  if (!role) { res.status(404).json({ code: 2004, message: '工时不存在' }); return null }
+  return { ts, role }
+}
+
+/** GET /api/fde/timesheets/:id/comments */
+router.get('/:id/comments', async (req, res) => {
+  try {
+    const got = await loadTalkable(req, res)
+    if (!got) return
+    const by = await commentsFor([got.ts.id])
+    res.json({ code: 0, message: 'ok', data: { list: by[String(got.ts.id)] || [] } })
+  } catch (e) {
+    console.error('[fde/timesheets GET comments]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+/**
+ * POST /api/fde/timesheets/:id/comments   { content }
+ * 审批人(审批权 + 项目在范围内)或报工人本人; 写审计; 通知对方(必看 TIMESHEET_COMMENT)
+ */
+router.post('/:id/comments', async (req, res) => {
+  try {
+    const got = await loadTalkable(req, res)
+    if (!got) return
+    const bad = checkCommentContent(req.body?.content)
+    if (bad) return res.status(400).json({ code: 1002, message: bad })
+    const { ts, role } = got
+    const authorId = BigInt(req.user.userId ?? req.user.id)
+    const content = String(req.body.content).trim()
+    const row = await prisma.timesheetComment.create({ data: { timesheetId: ts.id, authorId, content } })
+    await logInternalAction(req, 'TIMESHEET_COMMENT', { resourceType: 'timesheet', resourceId: ts.id, details: { commentId: String(row.id), role, length: [...content].length } })
+
+    const [author, project] = await Promise.all([
+      prisma.user.findUnique({ where: { id: authorId }, select: { name: true } }),
+      prisma.project.findUnique({ where: { id: ts.projectId }, select: { name: true } })
+    ])
+    const recipients = await commentRecipients(ts, authorId, role)
+    for (const uid of recipients) {
+      await pushNotification({
+        userId: uid,
+        actorId: authorId,
+        type: 'TIMESHEET_COMMENT',
+        title: `💬 ${author?.name || ''} 回复了工时`,
+        body: `${project?.name || ''} · ${ymd(ts.workDate)} · ${Number(ts.hours)}h\n${content.slice(0, 200)}`,
+        link: role === 'APPROVER' ? `/admin/timesheets?detail=${ts.id}` : `/admin/timesheet-approvals?date=${ymd(ts.workDate)}&status=ALL`,
+        data: { timesheetId: String(ts.id), commentId: String(row.id) }
+      }).catch(e => console.error('[notify]', e.message))
+    }
+    recordActivity({
+      actorId: authorId, entity: 'timesheet', entityId: ts.id, action: 'commented',
+      summary: `💬 ${author?.name || ''} 回复工时 · ${project?.name || ''} · ${ymd(ts.workDate)}`
+    }).catch(e => console.error('[activity]', e.message))
+
+    res.json({
+      code: 0, message: 'ok',
+      data: { id: String(row.id), timesheetId: String(ts.id), authorId: String(authorId), authorName: author?.name || null, content, createdAt: row.createdAt }
+    })
+  } catch (e) {
+    console.error('[fde/timesheets POST comments]', e)
     res.status(500).json({ code: 9001, message: e.message })
   }
 })
@@ -610,7 +738,7 @@ router.post('/submit-batch', requirePermission('timesheet.submit'), async (req, 
 
     await prisma.timesheet.updateMany({
       where: { id: { in: rows.map(r => r.id) } },
-      data: { status: 'SUBMITTED' }
+      data: { status: 'SUBMITTED', submittedAt: new Date() }
     })
 
     const hours = Number(rows.reduce((s, r) => s + Number(r.hours || 0), 0).toFixed(1))
@@ -647,7 +775,7 @@ router.post('/:id/submit', requirePermission('timesheet.submit'), async (req, re
     }
     const timesheet = await prisma.timesheet.update({
       where: { id },
-      data: { status: 'SUBMITTED' }
+      data: { status: 'SUBMITTED', submittedAt: new Date() }
     })
 
     // 群通知：工时待审批
@@ -711,6 +839,37 @@ router.get('/_meta/pending', async (req, res) => {
     res.json({ code: 0, message: 'ok', data: { list, total } })
   } catch (e) {
     console.error('[fde/timesheets /_meta/pending]', e)
+    res.status(500).json({ code: 9001, message: e.message })
+  }
+})
+
+/**
+ * GET /api/fde/timesheets/:id
+ * 0.8.5 工时详情(报工人看驳回原因与回复; 审批人看全信息): 本人或审批范围内的审批人, 其余 404
+ */
+router.get('/:id', async (req, res) => {
+  try {
+    const got = await loadTalkable(req, res)
+    if (!got) return
+    const t = await prisma.timesheet.findUnique({
+      where: { id: got.ts.id },
+      include: {
+        project: { select: { id: true, code: true, name: true } },
+        engineer: { include: { user: { select: { id: true, name: true } } } },
+        task: { select: { id: true, title: true } },
+        milestone: { select: { id: true, name: true } }
+      }
+    })
+    const ids = [t.approvedBy, t.lastRejectedBy].filter(x => x != null)
+    const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : []
+    const nameOf = id => (id == null ? null : users.find(u => String(u.id) === String(id))?.name || null)
+    const by = await commentsFor([t.id])
+    res.json({
+      code: 0, message: 'ok',
+      data: { ...t, approvedByName: nameOf(t.approvedBy), lastRejectedByName: nameOf(t.lastRejectedBy), comments: by[String(t.id)] || [], viewerRole: got.role }
+    })
+  } catch (e) {
+    console.error('[fde/timesheets GET /:id]', e)
     res.status(500).json({ code: 9001, message: e.message })
   }
 })

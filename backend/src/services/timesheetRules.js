@@ -124,7 +124,7 @@ export async function notifyPending(rows, submitterUserId, submitterName = '') {
         userId, actorId: submitterUserId, type: 'TIMESHEET_PENDING',
         title: '⏳ 有工时待你审批',
         body: `${submitterName} · ${g.name} · ${g.count} 条共 ${Number(g.hours.toFixed(1))}h`,
-        link: '/admin/timesheets?status=SUBMITTED'
+        link: '/admin/timesheet-approvals'   // 0.8.5 直达审批台
       }).catch(e => console.error('[timesheet pending notify]', e.message))
     }
   }

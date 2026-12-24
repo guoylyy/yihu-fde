@@ -841,6 +841,12 @@ model Timesheet {
   approvedAt   DateTime? @map("approved_at")
   // 驳回原因(驳回时填, 通知给工程师; 重新提交后清空)
   rejectReason String?   @map("reject_reason") @db.VarChar(500)
+  // 0.8.5 审批台: 最近一次驳回留痕(改完重提后 rejectReason/approvedBy 会清空, 这三列不清, 审批人能看到「上次被驳回」);
+  // submittedAt = 最近一次进入待审批的时间(老数据为空, 展示时回落 createdAt)
+  lastRejectReason String?   @map("last_reject_reason") @db.VarChar(500)
+  lastRejectedBy   BigInt?   @map("last_rejected_by")
+  lastRejectedAt   DateTime? @map("last_rejected_at")
+  submittedAt      DateTime? @map("submitted_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
   deletedAt    DateTime? @map("deleted_at")
@@ -849,12 +855,29 @@ model Timesheet {
   engineer  Engineer   @relation(fields: [engineerId], references: [id])
   milestone Milestone? @relation("TimesheetMilestone", fields: [milestoneId], references: [id])
   task      Task?      @relation("TimesheetTask", fields: [taskId], references: [id])
+  comments  TimesheetComment[]
 
   @@index([projectId, workDate])
   @@index([engineerId, workDate])
   @@index([milestoneId])
   @@index([taskId])
   @@map("timesheets")
+  @@index([status, workDate])
+}
+
+// 0.8.5 工时审批台的回复: 审批人回给报工人的说明(报工人也能回); 双方都能看, 写 audit_logs; 软删
+model TimesheetComment {
+  id          BigInt    @id @default(autoincrement())
+  timesheetId BigInt    @map("timesheet_id")
+  authorId    BigInt    @map("author_id")
+  content     String    @db.VarChar(1000)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+
+  @@index([timesheetId, createdAt])
+  @@map("timesheet_comment")
 }
 
 // =====================================================

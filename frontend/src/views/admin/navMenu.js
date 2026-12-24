@@ -2,7 +2,7 @@
 // 纯函数: 传入权限判断, 返回过滤后的分组, 方便单测; 图标用名字, 由 AdminLayout 映射成组件。
 //
 // 0.7.0 P2-b 导航最终形态(需求第八节, 写进 docs/UI-MAP.md, nav-menu.test.js 断言菜单项集合):
-//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
+//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批(0.8.5) · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
 // 只摘入口, 路由全部保留:
 //   - 下线模块(资产 / 技能 / 派工 / 通知)直连落提示页「已并入 XX」, 见 retired/retiredModules.js
 //   - 工时: 0.7.1 放回菜单(功能之后), 大家要在里面看自己的报工; 功能详情里的「实际工时」照旧, 两个入口并存
@@ -40,6 +40,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         { path: '/admin/tasks', title: 'nav.functions', icon: 'List', show: can('project.view') || role === 'FDE_ENGINEER' },
         // 0.7.1 工时放回菜单: 我的报工(按周看自己填的), 单条工时也可在功能详情里填「实际工时」
         { path: '/admin/timesheets', title: 'common.hours', icon: 'Timer', show: can('timesheet.view') },
+        // 0.8.5 工时审批台: 按人按天逐条审(在「工时」下面, 只给有审批权的)
+        { path: '/admin/timesheet-approvals', title: 'nav.timesheet_approvals', icon: 'Stamp', show: can('timesheet.approve') },
         { path: '/admin/customers', title: 'common.customers', icon: 'User', show: can('customers') },
         { path: '/admin/knowledge', title: 'common.knowledge_base', icon: 'Reading', show: can('knowledge') },
         { path: '/admin/onboarding', title: 'common.developer_onboarding', icon: 'Guide', show: true }

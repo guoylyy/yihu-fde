@@ -59,7 +59,7 @@
             <router-link v-if="approvals.counts.tasksToVerify" to="/admin/tasks?status=DONE" class="pill">
               {{ $t('today.tasks_to_verify', { n: approvals.counts.tasksToVerify }) }}
             </router-link>
-            <router-link v-if="approvals.counts.timesheets" to="/admin/timesheets?status=SUBMITTED" class="pill">
+            <router-link v-if="approvals.counts.timesheets" to="/admin/timesheet-approvals" class="pill">
               {{ $t('today.timesheets_to_approve', { n: approvals.counts.timesheets }) }}
             </router-link>
           </div>

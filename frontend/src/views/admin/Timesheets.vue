@@ -86,9 +86,14 @@
           <template #default="{ row }"><strong>{{ row.hours }}</strong> h</template>
         </el-table-column>
         <el-table-column prop="location" :label="$t('timesheets.location')" width="120" />
-        <el-table-column :label="$t('common.status')" width="100">
+        <el-table-column :label="$t('common.status')" width="130">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)" effect="light" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <!-- 0.8.5: 驳回原因悬停可见; 有回复显示条数, 点开详情 -->
+            <el-tooltip v-if="row.status === 'REJECTED' && row.rejectReason" :content="$t('tsDetail.reject_reason_tip', { r: row.rejectReason })" placement="top">
+              <el-tag :type="statusType(row.status)" effect="light" size="small" class="ts-status-tag" data-test="ts-row-rejected" @click="openDetail(row)">{{ statusLabel(row.status) }}</el-tag>
+            </el-tooltip>
+            <el-tag v-else :type="statusType(row.status)" effect="light" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <el-button v-if="row.commentCount" link type="primary" size="small" class="ts-cmt-badge" data-test="ts-row-comments" @click="openDetail(row)">💬 {{ row.commentCount }}</el-button>
           </template>
         </el-table-column>
         <el-table-column prop="workContent" :label="$t('common.work_done')" show-overflow-tooltip min-width="240" />
@@ -99,6 +104,7 @@
               <el-button size="small" link type="primary">{{ $t('timesheets.more') }}<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item command="detail">{{ $t('tsDetail.open') }}</el-dropdown-item>
                   <el-dropdown-item v-if="can('timesheet.submit') && row.status === 'DRAFT'" command="submit">{{ $t('common.submit') }}</el-dropdown-item>
                   <el-dropdown-item v-if="can('timesheet.approve') && row.status === 'SUBMITTED'" command="approve">{{ $t('timesheets.approve') }}</el-dropdown-item>
                   <el-dropdown-item v-if="can('timesheet.approve') && row.status === 'SUBMITTED'" command="reject">{{ $t('common.reject') }}</el-dropdown-item>
@@ -122,6 +128,9 @@
         style="margin-top: 16px; justify-content: flex-end;"
       />
     </el-card>
+
+    <!-- 0.8.5 工时详情: 驳回原因 + 回复 -->
+    <TimesheetDetailDrawer v-model="detail.visible" :id="detail.id" @commented="onCommented" />
 
     <!-- 新建/编辑弹窗 -->
     <el-dialog v-model="formVisible" :title="formMode === 'create' ? $t('timesheets.log_hours') : $t('timesheets.edit_hours')" width="560px" @closed="resetForm">
@@ -250,6 +259,7 @@ import { Plus, Download, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fde, formatDate } from '@/api/index.js'
 import { can } from '@/api/permissions.js'
+import TimesheetDetailDrawer from '@/components/admin/TimesheetDetailDrawer.vue'
 
 const route = useRoute()
 
@@ -603,7 +613,16 @@ async function handleReject(row) {
 }
 
 // v1.2.8: 操作下拉分发; 删除挪进下拉后用确认框替代原 popconfirm
+// 0.8.5 详情抽屉(通知链接 ?detail=<id> 直接打开)
+const detail = reactive({ visible: false, id: null })
+function openDetail(row) { detail.id = String(row.id); detail.visible = true }
+function onCommented({ id, count }) {
+  const row = list.value.find(r => String(r.id) === id)
+  if (row) row.commentCount = count
+}
+
 async function onRowCmd(cmd, row) {
+  if (cmd === 'detail') return openDetail(row)
   if (cmd === 'submit') return handleSubmitTimesheet(row)
   if (cmd === 'approve') return handleApprove(row)
   if (cmd === 'reject') return handleReject(row)
@@ -641,6 +660,7 @@ onMounted(() => {
   }
   loadList()
   loadOptions()
+  if (route.query.detail) openDetail({ id: route.query.detail })
 })
 </script>
 
@@ -654,6 +674,8 @@ onMounted(() => {
 .filter-card, .table-card { background: white; border: 1px solid rgba(28, 25, 23, 0.1); margin-bottom: 16px; }
 .batch-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .batch-hint { font-size: 12px; color: #909399; }
+.ts-status-tag { cursor: pointer; }
+.ts-cmt-badge { margin-left: 4px; }
 /* 0.7.1 工时回到菜单, 手机上常用: 标题不折成竖排, 按钮换行; 日期范围不超出筛选卡 */
 @media (max-width: 768px) {
   .page-header { flex-wrap: wrap; align-items: center; }

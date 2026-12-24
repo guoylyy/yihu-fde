@@ -203,7 +203,20 @@ export const fde = {
     pending: (params = {}) => {
       const q = new URLSearchParams(params).toString()
       return request('/api/fde/timesheets/_meta/pending' + (q ? '?' + q : ''))
-    }
+    },
+    // 0.8.5 审批台: 按「人 + 日」聚合的队列 / 统计; 驳回(原因必填); 回复; 单条详情
+    approvalQueue: (params = {}) => {
+      const q = new URLSearchParams(params).toString()
+      return request('/api/fde/timesheets/approval-queue' + (q ? '?' + q : ''))
+    },
+    approvalSummary: (params = {}) => {
+      const q = new URLSearchParams(params).toString()
+      return request('/api/fde/timesheets/approval-queue/summary' + (q ? '?' + q : ''))
+    },
+    reject: (id, reason) => request(`/api/fde/timesheets/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    detail: (id) => request(`/api/fde/timesheets/${id}`),
+    comments: (id) => request(`/api/fde/timesheets/${id}/comments`),
+    addComment: (id, content) => request(`/api/fde/timesheets/${id}/comments`, { method: 'POST', body: JSON.stringify({ content }) })
   },
 
 

@@ -44,6 +44,7 @@ export const DEFAULT_CHANNELS_BY_TYPE = {
   TIMESHEET_APPROVED:  ['site', 'chat', 'platform'],
   TIMESHEET_REJECTED:  ['site', 'platform'],
   TIMESHEET_PENDING:   ['site', 'chat', 'platform'],
+  TIMESHEET_COMMENT:   ['site', 'platform'],   // 0.8.5 审批台回复(点对点, 不进群)
   // 评论
   COMMENT_MENTION:     ['site', 'platform'],
   COMMENT_REPLY:       ['site'],
@@ -65,6 +66,7 @@ const CHAT_EVENT_BY_TYPE = {
   TIMESHEET_APPROVED: 'timesheet.approved',
   TIMESHEET_REJECTED: 'timesheet.approved',
   TIMESHEET_PENDING: 'timesheet.pending',
+  TIMESHEET_COMMENT: null,
   COMMENT_MENTION: null,
   COMMENT_REPLY: null,
   SYSTEM: null
