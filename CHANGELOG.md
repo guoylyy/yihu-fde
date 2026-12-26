@@ -1,3 +1,24 @@
+## 0.8.8
+
+### 需求文档：执行状态管起来（待开始 / 进行中 / 已上线）+ 提交人 / 批准人 / 负责人
+- **起因**：老板 12-26：需求文档原来只管评审状态，执行状态没人管。文档一多就很难筛，已经上线的还会显示「已逾期」。列表里也要看得到是谁提的。谁提的、谁批的、谁来执行，都要记下来。
+- **数据**：migration `20261228000000_reqdoc_exec_status`：`requirement_doc` 加 `exec_status VARCHAR(20) DEFAULT 'NOT_STARTED'`（`NOT_STARTED` 待开始 / `IN_PROGRESS` 进行中 / `LAUNCHED` 已上线）、`launched_at DATE`（实际上线日期）、`owner_id BIGINT`（执行负责人），索引 `(project_id, exec_status)`。存量数据：已批准的文档改为进行中，负责人取项目负责人。
+- **状态机**：
+  - 审批通过时，待开始的文档自动变为进行中；负责人为空时取项目负责人，项目没有负责人就留空。
+  - 「标记已上线」→ `LAUNCHED` + `launchedAt`（默认今天，不能晚于今天）。「撤回上线」→ 回到 `IN_PROGRESS`，`launchedAt` 清空。
+  - 只有已批准的文档和历史（LEGACY）文档能改执行状态，其他状态返回 409 `EXEC_NOT_ALLOWED`（8380）。已作废返回 409 `DOC_VOIDED`，已删除返回 409 `DOC_DELETED`。
+- **逾期口径**：只有「已批准 且 未上线 且 上线时间早于今天」才算逾期。已上线的永远不算逾期（`timeline.phase=LAUNCHED`）；草稿、待评审、已驳回过了上线时间也不标逾期。已验收但没标上线的仍按这个口径算，界面只提示「已验收，可标记上线」。
+- **接口**：
+  - `POST /requirement-docs/:id/exec-status {execStatus: 'IN_PROGRESS'|'LAUNCHED', launchedAt?}`，ADMIN / 项目负责人可调，其他人 403。写审计 `REQDOC_EXEC_STATUS`，返回最新文档和 `changed`。
+  - `POST /requirement-docs/:id/owner {ownerId}`，`null` 表示清空。负责人必须是项目负责人或在册成员，否则 422 `OWNER_INVALID`（8381）。权限同上，写审计 `REQDOC_OWNER`。
+  - `GET /requirement-docs?execStatus=IN_PROGRESS,LAUNCHED`：支持单个或多个值，可与 `status` 叠加。每条带 `execStatus / launchedAt / ownerId / ownerName / submittedByName / createdByName / approvedBy / approvedByName / approvedAt / isOverdue`。批准人取该文档最近一条 `action=APPROVE` 的记录。
+  - `GET /requirement-docs/filters?projectId=`：返回评审状态、执行状态、排序选项，以及 `owners`（项目成员，给负责人下拉用）。
+  - `viewer` 加 `canManageExec / canEditOwner`；任务筛选项里的文档也带 `execStatus / launchedAt`。
+- **界面**：
+  - 文档列表：筛选区加「执行」chips（全部 / 待开始 / 进行中 / 已上线，带条数），可与评审状态叠加，写进 URL `?exec=`，刷新保留。每行显示「提交人 XX」（草稿显示创建人）。已上线的文档标题旁出绿标「已上线 · 12-26」，不再出红色「已逾期」。关键字也能搜提交人和负责人。
+  - 文档详情：头部加一行信息「提交人 · 批准人（日期）· 负责人 · 执行状态」。ADMIN / 项目负责人可以点负责人，从项目成员下拉里改派。未上线的文档有「标记已上线」（弹小窗选实际上线日期，默认今天，未来日期不能选）；已上线的文档有「撤回上线」（二次确认）。已验收但没上线时提示「已验收，可标记上线」。创建人和提交人是同一个人时不再重复显示。
+- **测试**：后端 integration 5（`reqdoc-exec`，B088）+ lib 6；前端 14（`reqdoc-exec`）。0.8.6 时间跨度测试按新的逾期口径调整：草稿不算逾期，已批准的才算。
+
 ## 0.8.7
 
 ### 需求文档：自动生成「验收清单」→ 下载签字 → 回传归档（验收材料）
