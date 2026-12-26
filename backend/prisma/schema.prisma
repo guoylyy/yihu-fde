@@ -1907,6 +1907,11 @@ model RequirementDoc {
   // 0.8.7 验收(老板 12-25: 生成验收清单 → 客户 / 负责人签字 → 回传归档): 有签字件(附件 kind=ACCEPTANCE)才能标记; 取消验收清空
   acceptedAt   DateTime? @map("accepted_at")
   acceptedBy   BigInt?   @map("accepted_by")
+  // 0.8.8 执行状态(老板 12-26): NOT_STARTED 待开始 / IN_PROGRESS 进行中(批准时自动) / LAUNCHED 已上线(手动标, 记实际上线日期);
+  // 逾期只看 已批准 且 未上线 且 上线时间 < 今天。ownerId = 执行负责人(users.id), 批准时为空则取项目负责人
+  execStatus   String    @default("NOT_STARTED") @map("exec_status") @db.VarChar(20)
+  launchedAt   DateTime? @map("launched_at") @db.Date
+  ownerId      BigInt?   @map("owner_id")
   attachments  RequirementDocAttachment[] // 0.8.2 辅助附件(html / pdf / excel 等)
 
   @@unique([projectId, docNo])
@@ -1914,6 +1919,7 @@ model RequirementDoc {
   @@index([projectId])
   @@index([status])
   @@index([projectId, launchAt])
+  @@index([projectId, execStatus])
   @@map("requirement_doc")
 }
 

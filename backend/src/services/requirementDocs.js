@@ -41,7 +41,10 @@ export const ERR = {
   TIMELINE_REQUIRED:       { status: 422, code: 8360, error: 'TIMELINE_REQUIRED' },
   TIMELINE_INVALID:        { status: 422, code: 8361, error: 'TIMELINE_INVALID' },
   // 0.8.7 验收: 没有签字件(附件 kind=ACCEPTANCE)就标记验收 / 已验收时删掉最后一份签字件 → 409
-  ACCEPTANCE_FILE_REQUIRED: { status: 409, code: 8370, error: 'ACCEPTANCE_FILE_REQUIRED' }
+  ACCEPTANCE_FILE_REQUIRED: { status: 409, code: 8370, error: 'ACCEPTANCE_FILE_REQUIRED' },
+  // 0.8.8 执行状态 / 负责人
+  EXEC_NOT_ALLOWED:        { status: 409, code: 8380, error: 'EXEC_NOT_ALLOWED' },
+  OWNER_INVALID:           { status: 422, code: 8381, error: 'OWNER_INVALID' }
 }
 
 export class DocError extends Error {
@@ -204,8 +207,10 @@ export function parseTimeline(body = {}) {
  * 一份文档的时间跨度摘要(列表 / 详情 / 筛选项 / 导出共用):
  *   filled      三个日期是否都填了(老文档 false → 前端显示「未填」)
  *   spanDays    开始 → 上线 的天数(统一口径: 开始→上线; 提出时间只在详情单独显示)
- *   phase       NOT_STARTED(今天 < 开始) / IN_PROGRESS / OVERDUE(今天 > 上线) / UNSET(缺开始或上线); 已作废 → null(不算逾期)
+ *   phase       NOT_STARTED(今天 < 开始) / IN_PROGRESS / OVERDUE / LAUNCHED(已上线) / UNSET(缺开始或上线); 已作废 → null(不算逾期)
  *   overdueDays 逾期天数(今天 - 上线), 不逾期 0
+ * 0.8.8 逾期口径: 只有 已批准(APPROVED) 且 执行状态不是已上线 且 上线时间 < 今天 才算逾期;
+ *   已上线(execStatus=LAUNCHED)永不逾期(phase=LAUNCHED); 草稿 / 待评审 / 已驳回 过了上线时间也不标逾期(还没批, 谈不上逾期)
  */
 export function timelineSummary(doc, now = new Date()) {
   const proposedAt = dayStr(doc?.proposedAt)
@@ -216,7 +221,8 @@ export function timelineSummary(doc, now = new Date()) {
   let phase = 'UNSET'
   let overdueDays = 0
   if (doc?.status === 'VOIDED') phase = null
-  else if (launchAt && today > launchAt) { phase = 'OVERDUE'; overdueDays = daysBetween(launchAt, today) }
+  else if (doc?.execStatus === 'LAUNCHED') phase = 'LAUNCHED'
+  else if (launchAt && today > launchAt && doc?.status === 'APPROVED') { phase = 'OVERDUE'; overdueDays = daysBetween(launchAt, today) }
   else if (startedAt && launchAt) phase = today < startedAt ? 'NOT_STARTED' : 'IN_PROGRESS'
   return { proposedAt, startedAt, launchAt, filled: !!(proposedAt && startedAt && launchAt), spanDays, phase, overdueDays }
 }
@@ -245,7 +251,9 @@ export function sortDocs(list, sort = DEFAULT_LIST_SORT) {
  *   默认: 不含已作废(VOIDED)、不含已删除
  *   includeVoided=1 带上已作废; includeDeleted=1 带上已删除(任何状态)
  *   status=A,B 只看这些状态; 状态里写 VOIDED 等同 includeVoided; 写 DELETED = 只看已删除
+ *   0.8.8 execStatus=A,B(NOT_STARTED / IN_PROGRESS / LAUNCHED) 再按执行状态筛, 与 status 叠加
  */
+export const EXEC_STATUSES = ['NOT_STARTED', 'IN_PROGRESS', 'LAUNCHED']
 export function listFilterWhere(q = {}) {
   const parts = String(q.status ?? '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
   const bad = parts.find(s => s !== 'DELETED' && !DOC_STATUSES.includes(s))
@@ -260,6 +268,11 @@ export function listFilterWhere(q = {}) {
   if (statuses.length) where.status = { in: statuses }
   else if (!includeVoided && !onlyDeleted) where.status = { not: 'VOIDED' }
   if (onlyDeleted && statuses.length) where.deletedAt = { not: null }
+  const execs = [...new Set((Array.isArray(q.execStatus) ? q.execStatus.join(',') : String(q.execStatus ?? ''))
+    .split(',').map(s => s.trim().toUpperCase()).filter(Boolean))]
+  const badExec = execs.find(s => !EXEC_STATUSES.includes(s))
+  if (badExec) throw new DocError('VALIDATION', `execStatus 只能是 ${EXEC_STATUSES.join('/')}`)
+  if (execs.length) where.execStatus = { in: execs }
   return where
 }
 

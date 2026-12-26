@@ -3812,5 +3812,40 @@
     "edit_lead": "Only the proposed / start / launch dates change. Content, status and approvals stay as they are; the change is audited.",
     "saved": "Dates updated",
     "nochange": "No change to the dates"
+  },
+  "reqdocExec": {
+    "label": "Execution",
+    "filter_label": "Execution",
+    "filter_all": "All",
+    "status": {
+      "NOT_STARTED": "Not started",
+      "IN_PROGRESS": "In progress",
+      "LAUNCHED": "Launched"
+    },
+    "launched_on": "Launched · {d}",
+    "proposer": "Submitted by {name}",
+    "submitter": "Submitted by",
+    "approver": "Approved by",
+    "owner": "Owner",
+    "owner_none": "Unassigned",
+    "owner_change": "Reassign owner",
+    "owner_loading": "Loading project members…",
+    "owner_empty": "This project has no members yet",
+    "owner_clear": "Clear owner",
+    "owner_saved": "Owner changed to {name}",
+    "owner_cleared": "Owner cleared",
+    "not_approved": "Not approved",
+    "btn_launch": "Mark as launched",
+    "btn_unlaunch": "Undo launch",
+    "launch_title": "Mark as launched",
+    "launch_lead": "Confirm this requirement doc has gone live. The list will show it as launched and it no longer counts as overdue. The change is audited.",
+    "launch_date": "Actual launch date",
+    "launch_date_ph": "Pick the launch date",
+    "launch_ok": "Marked as launched ({d})",
+    "unlaunch_confirm": "Undoing moves the doc back to In progress and clears the actual launch date. If the launch date has passed, it shows as overdue again. Undo?",
+    "unlaunch_ok": "Launch undone, back to In progress",
+    "accepted_hint": "Accepted. You can mark it as launched.",
+    "confirm": "OK",
+    "cancel": "Cancel"
   }
 }

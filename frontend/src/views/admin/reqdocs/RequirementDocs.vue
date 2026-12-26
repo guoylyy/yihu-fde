@@ -35,6 +35,15 @@
           {{ $t('reqdoc.show_voided') }}<span v-if="voidedCount" class="rd-muted"> ({{ voidedCount }})</span>
         </el-checkbox>
       </div>
+      <!-- 0.8.8 执行状态 chips(进 URL ?exec=): 全部 / 待开始 / 进行中 / 已上线, 与评审状态叠加; 数字 = 叠加其余筛选后的条数 -->
+      <div class="rd-exec-chips" role="radiogroup" :aria-label="$t('reqdocExec.label')" data-test="rd-exec-chips">
+        <span class="rd-exec-label">{{ $t('reqdocExec.filter_label') }}</span>
+        <button
+          v-for="x in EXEC_FILTERS" :key="x || 'all'" type="button" role="radio" :aria-checked="filters.exec === x"
+          class="rd-exec-chip" :class="[{ on: filters.exec === x }, x ? `ex-${x}` : 'ex-all']" :data-test="`rd-exec-${x || 'ALL'}`"
+          @click="setExec(x)"
+        >{{ x ? $t(`reqdocExec.status.${x}`) : $t('reqdocExec.filter_all') }}<span class="rd-exec-n">{{ execCounts[x || 'ALL'] }}</span></button>
+      </div>
     </el-card>
 
     <div v-loading="loading" class="rd-body">
@@ -59,8 +68,10 @@
           <el-table-column :label="$t('reqdoc.col_title')" min-width="200">
             <template #default="{ row }">
               <router-link :to="`/admin/requirement-docs/${row.id}`" class="rd-title-link" @click.stop>{{ row.title }}</router-link>
+              <span v-if="launchedOf(row)" class="rd-launched" data-test="rd-launched">{{ $t(launchedOf(row).key, launchedOf(row).params) }}</span>
               <span v-if="row.accepted" class="rd-accepted" data-test="rd-accepted">{{ $t('reqdocAccept.accepted') }}</span>
               <span v-if="row.docType !== 'MD'" class="rd-type">{{ $t(`reqdoc.doc_type.${row.docType}`) }}</span>
+              <div v-if="proposerName(row)" class="rd-proposer" data-test="rd-proposer">{{ $t('reqdocExec.proposer', { name: proposerName(row) }) }}</div>
             </template>
           </el-table-column>
           <el-table-column :label="$t('reqdoc.col_version')" width="70">
@@ -124,7 +135,7 @@
               <el-tag size="small" :type="statusTag(row.status)" effect="light" class="rd-card-tag">{{ $t(statusKey(row.status)) }}</el-tag>
               <el-tag v-if="row.deleted" size="small" type="info" effect="dark">{{ $t('reqdoc.status_deleted') }}</el-tag>
             </div>
-            <div class="rd-card-title">{{ row.title }}<span v-if="row.accepted" class="rd-accepted" data-test="rd-accepted">{{ $t('reqdocAccept.accepted') }}</span></div>
+            <div class="rd-card-title">{{ row.title }}<span v-if="launchedOf(row)" class="rd-launched" data-test="rd-launched">{{ $t(launchedOf(row).key, launchedOf(row).params) }}</span><span v-if="row.accepted" class="rd-accepted" data-test="rd-accepted">{{ $t('reqdocAccept.accepted') }}</span></div>
             <div class="rd-card-span" data-test="rd-span">
               <span class="rd-muted">{{ $t('reqdocTime.col') }}</span>
               <b v-if="spanOf(row).filled" class="rd-span-text">{{ $t(spanOf(row).key, spanOf(row).params) }}</b>
@@ -132,6 +143,7 @@
               <span v-if="overdueOf(row)" class="rd-overdue" data-test="rd-overdue">{{ $t(overdueOf(row).key, overdueOf(row).params) }}</span>
             </div>
             <div class="rd-card-meta">
+              <span v-if="proposerName(row)" data-test="rd-proposer">{{ $t('reqdocExec.proposer', { name: proposerName(row) }) }}</span>
               <span>{{ $t('reqdoc.col_functions') }} <b data-test="rd-fn-count">{{ functionCountText(row) }}</b></span>
               <span v-if="row.lastDecision">{{ row.lastDecision.operatorName }} {{ $t(actionKey(row.lastDecision.action)) }} · {{ fmtTime(row.lastDecision.decidedAt) }}</span>
               <span v-else>{{ $t('reqdoc.no_decision') }}</span>
@@ -186,6 +198,7 @@ import {
   toListQuery, fromListQuery, functionCountText
 } from './reqDocUtils.js'
 import { LIST_SORTS, DEFAULT_SORT, sortDocs, spanCell, phaseBadge, timelineOf } from './reqDocTimeline.js'
+import { EXEC_FILTERS, launchedTag, proposerName, matchExec } from './reqDocExec.js'
 
 const PAGE_SIZE = 10
 const LAST_PROJECT_KEY = 'fde_reqdoc_project'
@@ -200,7 +213,7 @@ const projectsLoading = ref(true)
 const docs = ref([])
 const loading = ref(false)
 const loaded = ref(false)
-const filters = reactive({ projectId: '', status: '', keyword: '', page: 1, showVoided: false, sort: DEFAULT_SORT })
+const filters = reactive({ projectId: '', status: '', exec: '', keyword: '', page: 1, showVoided: false, sort: DEFAULT_SORT })
 const me = (() => { try { return JSON.parse(localStorage.getItem('fde_internal_user') || 'null') } catch { return null } })()
 const actionOf = row => rowAction(row, { userId: me?.id })
 const voidedCount = computed(() => docs.value.filter(d => d.status === 'VOIDED' && !d.deleted).length)
@@ -214,6 +227,13 @@ const spanOf = row => spanCell(row, now)
 const overdueOf = row => { const b = phaseBadge(row, now); return b?.tone === 'danger' ? b : null }
 const spanTitle = row => { const t = timelineOf(row, now); return `${t.startedAt} → ${t.launchAt}` }
 const pageRows = computed(() => paginate(filtered.value, filters.page, PAGE_SIZE))
+// 0.8.8 执行状态: 标题旁「已上线 · 12-26」绿标; chips 上的条数(叠加评审状态 / 关键字 / 已作废开关, 不叠加执行状态本身)
+const launchedOf = row => launchedTag(row, now)
+const execCounts = computed(() => {
+  const base = filterDocs(docs.value, { ...filters, exec: '' })
+  return Object.fromEntries(EXEC_FILTERS.map(x => [x || 'ALL', x ? base.filter(d => matchExec(d, x)).length : base.length]))
+})
+function setExec(x) { if (filters.exec === x) return; filters.exec = x; search() }
 
 const isNewRoute = () => route.name === 'AdminRequirementDocNew'
 
@@ -390,6 +410,18 @@ onMounted(async () => {
 .rd-void-pending { margin-top: 3px; font-size: 11px; color: #a16207; }
 .rd-card { cursor: pointer; }
 .rd-card-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
+
+/* 0.8.8 执行状态 chips / 已上线绿标 / 提交人小字 */
+.rd-exec-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.rd-exec-label { font-size: 12px; color: #8a847a; margin-right: 2px; }
+.rd-exec-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 1px solid rgba(28, 25, 23, .15); border-radius: 13px; background: #fff; color: #5c574f; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.rd-exec-chip:hover { border-color: rgba(28, 25, 23, .3); }
+.rd-exec-chip.on { background: #1c1917; border-color: #1c1917; color: #fff; }
+.rd-exec-chip.on.ex-LAUNCHED { background: #18794e; border-color: #18794e; }
+.rd-exec-chip.on.ex-IN_PROGRESS { background: #2563eb; border-color: #2563eb; }
+.rd-exec-n { font-variant-numeric: tabular-nums; opacity: .7; }
+.rd-launched { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #18794e; color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: 1px; white-space: nowrap; }
+.rd-proposer { margin-top: 2px; font-size: 12px; color: #8a847a; line-height: 1.4; }
 
 .rd-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 

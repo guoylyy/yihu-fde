@@ -742,6 +742,11 @@ export const fde = {
     update: (id, data) => request(`/api/fde/requirement-docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     // 0.8.6 改时间 / 老文档补录 {proposedAt, startedAt, launchAt}(ADMIN / 项目负责人; 创建人只能改自己的草稿) → 详情 + {changed, fields}
     updateTimeline: (id, data) => request(`/api/fde/requirement-docs/${id}/timeline`, { method: 'PATCH', body: JSON.stringify(data) }),
+    // 0.8.8 执行状态 {execStatus: 'IN_PROGRESS'|'LAUNCHED', launchedAt?} / 改派负责人 {ownerId}(ADMIN / 项目负责人) → 最新文档 + changed
+    setExecStatus: (id, data) => request(`/api/fde/requirement-docs/${id}/exec-status`, { method: 'POST', body: JSON.stringify(data) }),
+    setOwner: (id, ownerId) => request(`/api/fde/requirement-docs/${id}/owner`, { method: 'POST', body: JSON.stringify({ ownerId: ownerId ?? null }) }),
+    // 0.8.8 列表筛选项 + 负责人下拉 {statuses, execStatuses, sorts, owners[{id, name}]}
+    filters: (projectId) => request(`/api/fde/requirement-docs/filters?projectId=${encodeURIComponent(projectId)}`),
     submit: (id, comment) => request(`/api/fde/requirement-docs/${id}/submit`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     approve: (id, comment) => request(`/api/fde/requirement-docs/${id}/approve`, { method: 'POST', body: JSON.stringify({ comment: comment || undefined }) }),
     reject: (id, comment) => request(`/api/fde/requirement-docs/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),

@@ -64,7 +64,8 @@ export function timelineErrorsFromApi(err) {
 
 /**
  * 一份文档的时间跨度摘要(列表 / 详情显示用; 与后端 timelineSummary 同口径, 按本机「今天」重算, 跨午夜也准):
- *   { proposedAt, startedAt, launchAt, filled, spanDays(开始→上线), phase: NOT_STARTED|IN_PROGRESS|OVERDUE|UNSET|null(已作废), overdueDays }
+ *   { proposedAt, startedAt, launchAt, filled, spanDays(开始→上线), phase: NOT_STARTED|IN_PROGRESS|OVERDUE|LAUNCHED|UNSET|null(已作废), overdueDays }
+ * 0.8.8 逾期只看 已批准 且 未上线(execStatus≠LAUNCHED) 且 上线时间 < 今天; 已上线 → LAUNCHED(永不逾期)
  */
 export function timelineOf(doc, now = new Date()) {
   const proposedAt = dayOnly(doc?.proposedAt)
@@ -74,7 +75,8 @@ export function timelineOf(doc, now = new Date()) {
   let phase = 'UNSET'
   let overdueDays = 0
   if (doc?.status === 'VOIDED' || doc?.voided) phase = null
-  else if (launchAt && today > launchAt) { phase = 'OVERDUE'; overdueDays = daysBetween(launchAt, today) }
+  else if (doc?.execStatus === 'LAUNCHED') phase = 'LAUNCHED'
+  else if (launchAt && today > launchAt && doc?.status === 'APPROVED') { phase = 'OVERDUE'; overdueDays = daysBetween(launchAt, today) }
   else if (startedAt && launchAt) phase = today < startedAt ? 'NOT_STARTED' : 'IN_PROGRESS'
   return { proposedAt, startedAt, launchAt, filled: !!(proposedAt && startedAt && launchAt), spanDays: daysBetween(startedAt, launchAt), phase, overdueDays }
 }
@@ -96,7 +98,7 @@ export function spanCell(doc, now = new Date()) {
   return { filled: true, key: 'reqdocTime.span_cell', params: { from: shortDay(t.startedAt, now), to: shortDay(t.launchAt, now), n: t.spanDays } }
 }
 
-/** 阶段小标: 已逾期 N 天(红) / 进行中 / 未开始; 未填 / 已作废 → null */
+/** 阶段小标: 已逾期 N 天(红) / 进行中 / 未开始; 未填 / 已作废 / 已上线(执行状态那一格单独显示) → null */
 export function phaseBadge(doc, now = new Date()) {
   const t = timelineOf(doc, now)
   if (t.phase === 'OVERDUE') return { key: 'reqdocTime.overdue', params: { n: t.overdueDays }, tone: 'danger' }

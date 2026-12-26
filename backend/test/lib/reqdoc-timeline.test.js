@@ -51,6 +51,12 @@ test('timelineSummary: 跨度按 开始→上线; 未开始 / 进行中 / 已逾
   assert.equal(late.phase, 'OVERDUE')
   assert.equal(late.overdueDays, 1)
   assert.equal(timelineSummary({ ...base, launchAt: '2026-12-23', status: 'VOIDED' }, NOW).phase, null)
+  // 0.8.8: 已上线永不逾期; 没批准的过了上线时间也不算逾期
+  const launched = timelineSummary({ ...base, startedAt: '2026-12-01', launchAt: '2026-12-23', execStatus: 'LAUNCHED' }, NOW)
+  assert.deepEqual([launched.phase, launched.overdueDays], ['LAUNCHED', 0])
+  for (const status of ['DRAFT', 'PENDING_REVIEW', 'REJECTED', 'LEGACY']) {
+    assert.notEqual(timelineSummary({ ...base, startedAt: '2026-12-01', launchAt: '2026-12-23', status }, NOW).phase, 'OVERDUE', status)
+  }
   const old = timelineSummary({ status: 'APPROVED' }, NOW)
   assert.deepEqual(old, { proposedAt: null, startedAt: null, launchAt: null, filled: false, spanDays: null, phase: 'UNSET', overdueDays: 0 })
   // 北京时间跨日: UTC 12-23 17:00 = 北京 12-24 01:00

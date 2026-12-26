@@ -3,7 +3,7 @@
 //   ① 新建不带时间 → 422 TIMELINE_REQUIRED, details.missing 指字段(JSON 与上传两条路)
 //   ② 上线早于开始 → 422 TIMELINE_INVALID; 非法日期 → 422 TIMELINE_INVALID(FORMAT)
 //   ③ 带三个日期新建 → 详情 / 列表带日期 + 跨度; sort=launchAt_asc|launchAt_desc|startedAt_desc 排对, 没填的排最后; 非法 sort 400
-//   ④ 上线时间是昨天 → timeline.phase=OVERDUE, overdueDays=1(列表与详情)
+//   ④ 上线时间是昨天(已批准、未上线) → timeline.phase=OVERDUE, overdueDays=1(列表与详情); 0.8.8 起草稿不算逾期
 //   ⑤ 老文档(无日期, 已批准) → filled=false; 工程师 / 非负责人 403; ADMIN 补录 200, 状态 / 审批条数不变, 审计 REQDOC_TIME_EDIT;
 //      项目负责人也能改; 创建人只能改自己的草稿; 已作废 409
 //   ⑥ /tasks/filters 文档带 launchAt; 导出 md 带时间行
@@ -148,6 +148,9 @@ describe('0.8.6 需求文档时间跨度', () => {
     const r = await create(PM, uniqName('B086 逾期'), { proposedAt: shift(today, -9), startedAt: shift(today, -8), launchAt: shift(today, -1) })
     assert.equal(r.status, 200, r.message)
     made.LATE = r.data
+    // 0.8.8 逾期口径: 只有已批准且未上线的才算; 草稿过了上线时间不标逾期
+    assert.notEqual((await api(PM.token).get(`${R}/${r.data.id}`)).data.timeline.phase, 'OVERDUE', '草稿不算逾期')
+    await prisma.requirementDoc.update({ where: { id: BigInt(r.data.id) }, data: { status: 'APPROVED', execStatus: 'IN_PROGRESS' } })
     const d = await api(PM.token).get(`${R}/${r.data.id}`)
     assert.equal(d.data.timeline.phase, 'OVERDUE')
     assert.equal(d.data.timeline.overdueDays, 1)

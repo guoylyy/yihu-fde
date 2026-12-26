@@ -448,7 +448,7 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
     const cnt = new Map(grouped.map(g => [String(g.requirementDocId), g._count._all]))
     const doneCnt = new Map(doneGrouped.map(g => [String(g.requirementDocId), g._count._all]))
     const withTasks = grouped.map(g => g.requirementDocId)
-    const docSelect = { id: true, docNo: true, title: true, status: true, projectId: true, proposedAt: true, startedAt: true, launchAt: true }
+    const docSelect = { id: true, docNo: true, title: true, status: true, projectId: true, proposedAt: true, startedAt: true, launchAt: true, execStatus: true, launchedAt: true }
     const docs = projects.length
       ? await prisma.requirementDoc.findMany({
           where: {
@@ -512,7 +512,9 @@ router.get('/filters', requirePermission('task.view'), async (req, res) => {
       approvedAt: d.status === 'APPROVED' ? (approvedAtMap.get(String(d.id)) || null) : null,
       // 0.8.6 时间跨度(筛选项 / 文档泳道显示上线时间与逾期)
       proposedAt: dayStr(d.proposedAt), startedAt: dayStr(d.startedAt), launchAt: dayStr(d.launchAt),
-      timeline: timelineSummary(d)
+      timeline: timelineSummary(d),
+      // 0.8.8 执行状态(已上线的不算逾期)
+      execStatus: d.execStatus || 'NOT_STARTED', launchedAt: dayStr(d.launchedAt)
     })))
 
     // 0.7.8 带 projectId 时: 「你名下可见的文档 N 份(其他项目)」—— 同一可见口径(scope + 自己提交的), 默认状态集, 不含已作废 / 已删

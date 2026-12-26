@@ -3812,5 +3812,40 @@
     "edit_lead": "只改提出 / 开始 / 上线三个日期，不动正文、状态和审批记录；修改会写入审计。",
     "saved": "时间已更新",
     "nochange": "时间没有变化"
+  },
+  "reqdocExec": {
+    "label": "执行状态",
+    "filter_label": "执行",
+    "filter_all": "全部",
+    "status": {
+      "NOT_STARTED": "待开始",
+      "IN_PROGRESS": "进行中",
+      "LAUNCHED": "已上线"
+    },
+    "launched_on": "已上线 · {d}",
+    "proposer": "提交人 {name}",
+    "submitter": "提交人",
+    "approver": "批准人",
+    "owner": "负责人",
+    "owner_none": "未指定",
+    "owner_change": "改派负责人",
+    "owner_loading": "加载项目成员…",
+    "owner_empty": "项目里还没有成员",
+    "owner_clear": "清空负责人",
+    "owner_saved": "负责人已改为 {name}",
+    "owner_cleared": "已清空负责人",
+    "not_approved": "未批准",
+    "btn_launch": "标记已上线",
+    "btn_unlaunch": "撤回上线",
+    "launch_title": "标记已上线",
+    "launch_lead": "确认这份需求文档已经上线。标记后列表里显示「已上线」，不再算逾期；修改会写入审计。",
+    "launch_date": "实际上线日期",
+    "launch_date_ph": "选择上线日期",
+    "launch_ok": "已标记上线（{d}）",
+    "unlaunch_confirm": "撤回后执行状态回到「进行中」，实际上线日期清空；如果已经过了上线时间，会重新显示「已逾期」。确定撤回？",
+    "unlaunch_ok": "已撤回上线，回到进行中",
+    "accepted_hint": "已验收，可标记上线",
+    "confirm": "确定",
+    "cancel": "取消"
   }
 }

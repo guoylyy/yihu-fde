@@ -23,7 +23,7 @@ import {
   listFilterWhere, assertDeletable, canDeleteDoc, parseVoidRequestBody, voidTaskPatch,
   matchFunctions, planBackfill, parseWarnings,
   interactionGaps, interactionGapMessage, INTERACTION_HINT, INTERACTION_MAX,
-  parseTimeline, timelineSummary, dayStr, sortDocs, LIST_SORTS, DEFAULT_LIST_SORT, TIMELINE_FIELDS
+  parseTimeline, timelineSummary, dayStr, sortDocs, LIST_SORTS, DEFAULT_LIST_SORT, TIMELINE_FIELDS, DOC_STATUSES
 } from '../../services/requirementDocs.js'
 import { logStatusChange } from '../../services/deliveryLog.js'
 import {
@@ -33,6 +33,7 @@ import {
 import { getSetting } from '../../lib/settings.js'
 import { docAttachmentsRouter } from './reqdoc-attachments.js'
 import { acceptanceView, canAccept, canUploadAcceptance, acceptanceWritable } from '../../services/reqdocAcceptance.js'
+import { execView, canManageExec, execBlocker, execWritable, parseExecBody, parseOwnerBody, EXEC_STATUSES, EXEC_LABELS } from '../../services/reqdocExec.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -93,8 +94,10 @@ async function userNames(ids) {
   return new Map(users.map(u => [String(u.id), u.name]))
 }
 
-function docView(doc, names = new Map()) {
+/** approval = 这份文档最近一次 action=APPROVE 的 doc_approval(0.8.8 批准人); 不传则批准人为空 */
+function docView(doc, names = new Map(), approval = null) {
   const nm = v => (v != null ? names.get(String(v)) || null : null)
+  const timeline = timelineSummary(doc)
   return {
     id: doc.id, projectId: doc.projectId, docNo: doc.docNo, version: doc.version, title: doc.title,
     docType: doc.docType, status: doc.status,
@@ -110,14 +113,33 @@ function docView(doc, names = new Map()) {
     voidReason: doc.voidReason ?? null, voidHandleFunctions: doc.voidHandleFunctions ?? null,
     // 0.8.6 时间跨度: 三个日历日('YYYY-MM-DD' / null) + 摘要 {filled, spanDays(开始→上线), phase, overdueDays}
     proposedAt: dayStr(doc.proposedAt), startedAt: dayStr(doc.startedAt), launchAt: dayStr(doc.launchAt),
-    timeline: timelineSummary(doc),
+    timeline,
     // 0.8.7 验收: {accepted, acceptedAt, acceptedBy, acceptedByName}
-    ...acceptanceView(doc, names)
+    ...acceptanceView(doc, names),
+    // 0.8.8 执行状态 / 负责人 / 批准人 / isOverdue(只有已批准且未上线且过了上线时间才算)
+    ...execView(doc, { names, approval, timeline })
   }
 }
 
-/** 0.7.7 名字要查的人: 创建 / 提交 / 删除 / 作废 */
-const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy, d.acceptedBy]
+/** 0.8.8 每份文档最近一次「批准」: Map<docIdString, doc_approval> */
+async function latestApprovals(ids) {
+  if (!ids.length) return new Map()
+  const rows = await prisma.docApproval.findMany({ where: { docId: { in: ids }, action: 'APPROVE' }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }] })
+  const out = new Map()
+  for (const a of rows) if (!out.has(String(a.docId))) out.set(String(a.docId), a)
+  return out
+}
+
+/** 0.8.8 单份文档的完整视图(名字 + 批准人一起查), 写操作返回「最新文档」用 */
+async function freshDocView(id) {
+  const fresh = await prisma.requirementDoc.findUnique({ where: { id } })
+  const approval = (await latestApprovals([fresh.id])).get(String(fresh.id)) || null
+  const names = await userNames([...docPeople(fresh), approval?.operatorId])
+  return docView(fresh, names, approval)
+}
+
+/** 0.7.7 名字要查的人: 创建 / 提交 / 删除 / 作废 / 验收 / 0.8.8 执行负责人 */
+const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy, d.acceptedBy, d.ownerId]
 
 function voidRequestView(v, names = new Map()) {
   if (!v) return null
@@ -150,7 +172,10 @@ function viewerDocActions(req, doc, { managerId, basis, pending }) {
     canEditTimeline: canEditTimeline(req, doc, managerId),
     // 0.8.7 验收: 标记 / 取消 = ADMIN / 本项目负责人; 上传签字件另加有文档审批权(milestone.manage)的项目经理; 已作废 / 已删只读
     canAccept: acceptanceWritable(doc) && canAccept({ userId: me, role: req.user.role, managerId }),
-    canUploadAcceptance: acceptanceWritable(doc) && canUploadAcceptance({ userId: me, role: req.user.role, managerId, canManageDocs: hasPerm(req, 'milestone.manage') })
+    canUploadAcceptance: acceptanceWritable(doc) && canUploadAcceptance({ userId: me, role: req.user.role, managerId, canManageDocs: hasPerm(req, 'milestone.manage') }),
+    // 0.8.8 执行状态(标记已上线 / 撤回上线) = ADMIN / 本项目负责人, 仅已批准 / 历史; 改派负责人同权限, 不限评审状态; 已作废 / 已删只读
+    canManageExec: execWritable(doc) && canManageExec({ userId: me, role: req.user.role, managerId }),
+    canEditOwner: execWritable(doc, { forOwner: true }) && canManageExec({ userId: me, role: req.user.role, managerId })
   }
 }
 
@@ -329,6 +354,8 @@ const fileTitle = (file, contentMd, given) =>
  * 0.8.6 每行带 proposedAt / startedAt / launchAt + timeline 摘要; sort = launchAt_asc(默认, 上线时间最近优先) | launchAt_desc |
  *   startedAt_desc | updatedAt_desc, 没填日期的排最后
  * 0.7.7 每行另带 删除 / 作废信息、在途作废申请 voidRequest、当前用户可做的操作 viewer{canDelete, canRequestVoid, canDecideVoid, canRestore}
+ * 0.8.8 execStatus=IN_PROGRESS,LAUNCHED 按执行状态筛(与 status 叠加); 每行带 execStatus / launchedAt / ownerId / ownerName /
+ *   submittedByName / createdByName / approvedBy / approvedByName / approvedAt / isOverdue
  */
 router.get('/', requirePermission('project.view'), wrap('list', async (req, res) => {
   if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
@@ -356,8 +383,12 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
   const countMap = new Map(counts.map(c => [String(c.requirementDocId), c._count._all]))
   const doneMap = new Map(doneCounts.map(c => [String(c.requirementDocId), c._count._all]))
   const lastDecision = new Map()
-  for (const a of decisions) if (!lastDecision.has(String(a.docId))) lastDecision.set(String(a.docId), a)
-  const names = await userNames([...docs.flatMap(docPeople), ...pendings.map(v => v.requestedBy)])
+  const lastApprove = new Map()   // 0.8.8 批准人 = 最近一条 APPROVE
+  for (const a of decisions) {
+    if (!lastDecision.has(String(a.docId))) lastDecision.set(String(a.docId), a)
+    if (a.action === 'APPROVE' && !lastApprove.has(String(a.docId))) lastApprove.set(String(a.docId), a)
+  }
+  const names = await userNames([...docs.flatMap(docPeople), ...pendings.map(v => v.requestedBy), ...[...lastApprove.values()].map(a => a.operatorId)])
   res.json({
     code: 0,
     data: {
@@ -365,7 +396,7 @@ router.get('/', requirePermission('project.view'), wrap('list', async (req, res)
         const a = lastDecision.get(String(d.id))
         const pending = pendingMap.get(String(d.id)) || null
         return {
-          ...docView(d, names),
+          ...docView(d, names, lastApprove.get(String(d.id)) || null),
           functionCount: countMap.get(String(d.id)) || 0,
           doneCount: doneMap.get(String(d.id)) || 0,
           lastDecision: a ? { action: a.action, operatorName: a.operatorName, decidedAt: a.decidedAt, comment: a.comment, docVersion: a.docVersion, selfApproved: a.selfApproved } : null,
@@ -575,6 +606,28 @@ async function projectTeam(projectId) {
   return new Map(users.map(u => [String(u.id), u.name || u.username]))
 }
 
+// ---------------- 0.8.8 筛选项 ----------------
+
+/**
+ * GET /filters?projectId= 列表筛选项 + 负责人下拉:
+ *   { statuses, execStatuses[{value,label}], sorts, owners[{id,name}](项目负责人 + 在册成员, 账号启用) }
+ */
+router.get('/filters', requirePermission('project.view'), wrap('filters', async (req, res) => {
+  if (!req.query.projectId) throw new DocError('VALIDATION', 'projectId 必填')
+  const project = await scopedProject(req.user, req.query.projectId)
+  if (!project) throw new DocError('NOT_FOUND', '项目不存在或无权访问')
+  const team = await projectTeam(project.id)
+  res.json({
+    code: 0,
+    data: {
+      statuses: [...DOC_STATUSES],
+      execStatuses: EXEC_STATUSES.map(v => ({ value: v, label: EXEC_LABELS[v] })),
+      sorts: LIST_SORTS,
+      owners: [...team].map(([id, name]) => ({ id, name }))
+    }
+  })
+}))
+
 // ---------------- 详情 / 修改 ----------------
 
 /** GET /:id 详情: contentMd、原件下载地址、功能清单、评论数、审批轨迹 */
@@ -592,11 +645,12 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
   // 0.7.7 DETACH 作废后功能已解除绑定, 详情仍要能列出「当时挂在这份文档下」的功能(只读)
   const detachedFunctions = doc.status === 'VOIDED' && doc.voidHandleFunctions === 'DETACH' ? await listFunctions(doc.id, { detached: true }) : []
   const pending = voidRequests.find(v => v.status === 'PENDING') || null
-  const names = await userNames([...docPeople(doc), ...voidRequests.flatMap(v => [v.requestedBy, v.decidedBy])])
+  const approval = [...approvals].reverse().find(a => a.action === 'APPROVE') || null
+  const names = await userNames([...docPeople(doc), ...voidRequests.flatMap(v => [v.requestedBy, v.decidedBy]), approval?.operatorId])
   res.json({
     code: 0,
     data: {
-      ...docView(doc, names),
+      ...docView(doc, names, approval),
       contentMd: doc.contentMd,
       functions, functionCount: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions),
       commentCount, openCommentCount,
@@ -672,8 +726,77 @@ router.patch('/:id/timeline', requirePermission('project.view'), wrap('timeline'
       details: { docNo: doc.docNo, status: doc.status, version: doc.version, fields: changedFields, before, after, backfill: !before.launchAt }
     })
   }
-  const names = await userNames(docPeople(fresh))
-  res.json({ code: 0, data: { ...docView(fresh, names), changed: changedFields.length > 0, fields: changedFields } })
+  res.json({ code: 0, data: { ...(await freshDocView(fresh.id)), changed: changedFields.length > 0, fields: changedFields } })
+}))
+
+// ---------------- 0.8.8 执行状态 / 负责人 ----------------
+
+/** 取文档(含已删, 以便返回 409 而不是 404) + 项目负责人, 校验 ADMIN / 项目负责人, 再看能不能改 */
+async function loadExecDoc(req, { forOwner = false } = {}) {
+  const doc = await loadDoc(req, req.params.id, { withDeleted: true })
+  const project = await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+  if (!canManageExec({ userId: uid(req), role: req.user.role, managerId: project?.managerId })) {
+    throw new DocError('FORBIDDEN', forOwner ? '只有管理员(ADMIN)或本项目负责人可以改派负责人' : '只有管理员(ADMIN)或本项目负责人可以修改执行状态')
+  }
+  const blocked = execBlocker(doc, { forOwner })
+  if (blocked) throw blocked
+  return { doc, managerId: project?.managerId ?? null }
+}
+
+/**
+ * POST /:id/exec-status {execStatus: 'IN_PROGRESS'|'LAUNCHED', launchedAt?: 'YYYY-MM-DD'}
+ *   LAUNCHED = 标记已上线(launchedAt 默认今天, 不能晚于今天); IN_PROGRESS = 撤回上线(清空 launchedAt)
+ *   权限 ADMIN / 项目负责人(403); 已作废 / 已删 409; 未批准 409 EXEC_NOT_ALLOWED; 有变化写审计 REQDOC_EXEC_STATUS; 返回最新文档(changed)
+ */
+router.post('/:id/exec-status', requirePermission('project.view'), wrap('exec-status', async (req, res) => {
+  const { doc } = await loadExecDoc(req)
+  const next = parseExecBody(req.body || {})
+  const before = { execStatus: doc.execStatus, launchedAt: dayStr(doc.launchedAt) }
+  const after = { execStatus: next.execStatus, launchedAt: dayStr(next.launchedAt) }
+  const changed = before.execStatus !== after.execStatus || before.launchedAt !== after.launchedAt
+  if (changed) {
+    const r = await prisma.requirementDoc.updateMany({
+      where: { id: doc.id, deletedAt: null, status: { not: 'VOIDED' } },
+      data: { execStatus: next.execStatus, launchedAt: next.launchedAt }
+    })
+    if (!r.count) throw new DocError('DOC_VOIDED', '文档状态已变化(已作废或已删除), 请刷新')
+    await logInternalAction(req, 'REQDOC_EXEC_STATUS', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: {
+        docNo: doc.docNo, status: doc.status, before, after,
+        summary: next.execStatus === 'LAUNCHED' ? `标记已上线（${after.launchedAt}）` : (before.execStatus === 'LAUNCHED' ? '撤回上线' : '设为进行中'),
+        ...(doc.acceptedAt ? { accepted: true } : {})
+      }
+    })
+  }
+  res.json({ code: 0, data: { ...(await freshDocView(doc.id)), changed } })
+}))
+
+/**
+ * POST /:id/owner {ownerId} 改派执行负责人(ownerId=null 清空); 必须是项目负责人或在册成员(422 OWNER_INVALID)
+ *   权限 ADMIN / 项目负责人(403); 已作废 / 已删 409; 有变化写审计 REQDOC_OWNER; 返回最新文档(changed)
+ */
+router.post('/:id/owner', requirePermission('project.view'), wrap('owner', async (req, res) => {
+  const { doc } = await loadExecDoc(req, { forOwner: true })
+  const ownerId = parseOwnerBody(req.body || {})
+  if (ownerId != null) {
+    const team = await projectTeam(doc.projectId)
+    if (!team.has(String(ownerId))) throw new DocError('OWNER_INVALID', '负责人必须是本项目的负责人或在册成员', { ownerId: String(ownerId) })
+  }
+  const changed = String(doc.ownerId ?? '') !== String(ownerId ?? '')
+  if (changed) {
+    await prisma.requirementDoc.update({ where: { id: doc.id }, data: { ownerId } })
+    const names = await userNames([doc.ownerId, ownerId])
+    await logInternalAction(req, 'REQDOC_OWNER', {
+      resourceType: 'requirement_doc', resourceId: doc.id,
+      details: {
+        docNo: doc.docNo,
+        before: doc.ownerId != null ? { id: String(doc.ownerId), name: names.get(String(doc.ownerId)) || null } : null,
+        after: ownerId != null ? { id: String(ownerId), name: names.get(String(ownerId)) || null } : null
+      }
+    })
+  }
+  res.json({ code: 0, data: { ...(await freshDocView(doc.id)), changed } })
 }))
 
 // ---------------- 状态机 ----------------
@@ -694,9 +817,17 @@ async function transition(req, action, { comment = null, check } = {}) {
   const data = { status: to }
   if (action === 'SUBMIT') Object.assign(data, { submittedBy: uid(req), submittedAt: now })
   if (action === 'REVOKE') Object.assign(data, { submittedBy: null, submittedAt: null })
+  // 0.8.8 批准 → 执行状态 待开始 自动变 进行中; 负责人为空则取项目负责人(项目没有就留空)
+  const managerId = action === 'APPROVE'
+    ? (await prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } }))?.managerId ?? null
+    : null
   const approval = await prisma.$transaction(async tx => {
     const r = await tx.requirementDoc.updateMany({ where: { id: doc.id, status: doc.status, deletedAt: null }, data })
     if (!r.count) throw new DocError('STATE_INVALID', '文档状态已被他人改变, 请刷新', { status: doc.status })
+    if (action === 'APPROVE') {
+      await tx.requirementDoc.updateMany({ where: { id: doc.id, execStatus: 'NOT_STARTED' }, data: { execStatus: 'IN_PROGRESS' } })
+      if (managerId != null) await tx.requirementDoc.updateMany({ where: { id: doc.id, ownerId: null }, data: { ownerId: managerId } })
+    }
     return tx.docApproval.create({
       data: { docId: doc.id, docVersion: doc.version, action, operatorId: uid(req), operatorName: (me?.name || me?.username || '').slice(0, 100), decidedAt: now, comment, selfApproved }
     })
@@ -708,7 +839,14 @@ async function transition(req, action, { comment = null, check } = {}) {
       ...(selfApproved ? { selfApproved: true, selfApproveBasis: extra.selfApproveBasis, summary: selfApproveSummary(extra.selfApproveBasis) } : {})
     }
   })
-  return { id: doc.id, docNo: doc.docNo, version: doc.version, status: to, approval: { id: approval.id, action, operatorName: approval.operatorName, decidedAt: approval.decidedAt, comment, selfApproved } }
+  const exec = action === 'APPROVE'
+    ? await prisma.requirementDoc.findUnique({ where: { id: doc.id }, select: { execStatus: true, ownerId: true } })
+    : null
+  return {
+    id: doc.id, docNo: doc.docNo, version: doc.version, status: to,
+    ...(exec ? { execStatus: exec.execStatus, ownerId: exec.ownerId } : {}),
+    approval: { id: approval.id, action, operatorName: approval.operatorName, decidedAt: approval.decidedAt, comment, selfApproved }
+  }
 }
 
 const optComment = body => {

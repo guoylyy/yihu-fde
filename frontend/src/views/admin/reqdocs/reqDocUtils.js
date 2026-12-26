@@ -2,6 +2,7 @@
 // 不依赖 Vue 与 DOM, 便于 node --test 直接测; 文案只给 i18n key, 由页面翻译。
 // 后端口径见 backend/src/routes/fde/requirement-docs.js 与 services/requirementDocs.js
 import { LIST_SORTS, DEFAULT_SORT, normalizeSort } from './reqDocTimeline.js'
+import { matchExec, normalizeExec } from './reqDocExec.js'
 
 export const DOC_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'LEGACY', 'VOIDED']
 /** 0.7.7 列表状态筛选的选项: 各状态 + 「已删除」(软删的文档只在这里看得到) */
@@ -253,15 +254,16 @@ export const sameOrder = (a, b) => a.length === b.length && a.every((v, i) => St
  *   status=DELETED 只看已删除; 其余一律不含已删除
  *   status=VOIDED 只看已作废; 没选状态时, 已作废只在 showVoided 打开时出现
  */
-export function filterDocs(list, { status = '', keyword = '', showVoided = false } = {}) {
+export function filterDocs(list, { status = '', keyword = '', showVoided = false, exec = '' } = {}) {
   const kw = String(keyword || '').trim().toLowerCase()
   return (list || []).filter(d => {
+    if (!matchExec(d, exec)) return false   // 0.8.8 执行状态 chips, 与评审状态叠加
     if (status === 'DELETED') { if (!d.deleted) return false }
     else if (d.deleted) return false
     else if (status && d.status !== status) return false
     else if (!status && d.status === 'VOIDED' && !showVoided) return false
     if (!kw) return true
-    return [d.title, d.docNo, d.originalName, d.createdByName].some(v => String(v || '').toLowerCase().includes(kw))
+    return [d.title, d.docNo, d.originalName, d.createdByName, d.submittedByName, d.ownerName].some(v => String(v || '').toLowerCase().includes(kw))
   })
 }
 
@@ -271,11 +273,12 @@ export function paginate(list, page, size) {
 }
 
 /** 列表 URL query ⇄ 筛选状态(0.8.6 + sort: 默认 launchAt_asc 不写进地址) */
-export const LIST_QUERY_KEYS = ['projectId', 'status', 'keyword', 'page', 'voided', 'sort']
-export function toListQuery({ projectId, status, keyword, page, showVoided, sort }) {
+export const LIST_QUERY_KEYS = ['projectId', 'status', 'exec', 'keyword', 'page', 'voided', 'sort']
+export function toListQuery({ projectId, status, exec, keyword, page, showVoided, sort }) {
   const q = {}
   if (projectId) q.projectId = String(projectId)
   if (status) q.status = status
+  if (normalizeExec(exec)) q.exec = exec
   if (keyword) q.keyword = keyword
   if (page > 1) q.page = String(page)
   if (showVoided) q.voided = '1'
@@ -286,6 +289,7 @@ export function fromListQuery(q = {}) {
   return {
     projectId: q.projectId ? String(q.projectId) : '',
     status: LIST_STATUS_OPTIONS.includes(q.status) ? q.status : '',
+    exec: normalizeExec(q.exec),
     keyword: q.keyword ? String(q.keyword) : '',
     page: Math.max(1, Number(q.page) || 1),
     showVoided: q.voided === '1',

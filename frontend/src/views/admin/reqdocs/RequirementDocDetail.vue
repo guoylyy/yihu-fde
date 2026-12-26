@@ -45,11 +45,13 @@
             <el-tag type="info" effect="plain">{{ $t('reqdoc.version', { v: doc.version }) }}</el-tag>
             <el-tag v-if="doc.docType !== 'MD'" type="info" effect="plain">{{ $t(`reqdoc.doc_type.${doc.docType}`) }}</el-tag>
             <span class="rdd-people">
-              <span>{{ $t('reqdoc.created_by', { name: doc.createdByName || '—' }) }}</span>
-              <span v-if="doc.submittedByName">{{ $t('reqdoc.submitted_by', { name: doc.submittedByName, time: fmtTime(doc.submittedAt) }) }}</span>
-              <span v-if="lastDecision" data-test="rdd-decider">{{ $t(lastDecision.action === 'APPROVE' ? 'reqdoc.approved_by' : 'reqdoc.rejected_by', { name: lastDecision.operatorName, time: fmtTime(lastDecision.decidedAt) }) }}<template v-if="lastDecision.selfApproved">{{ $t('reqdoc.self_approved_suffix') }}</template></span>
+              <span v-if="!doc.submittedByName || doc.submittedByName !== doc.createdByName" data-test="rdd-creator">{{ $t('reqdoc.created_by', { name: doc.createdByName || '—' }) }}</span>
+              <!-- 0.8.8 提交人 / 批准人挪到下面的信息行; 这里只留创建人与驳回人 -->
+              <span v-if="lastDecision && lastDecision.action === 'REJECT'" data-test="rdd-decider">{{ $t('reqdoc.rejected_by', { name: lastDecision.operatorName, time: fmtTime(lastDecision.decidedAt) }) }}</span>
             </span>
           </div>
+          <!-- 0.8.8 信息行: 提交人 · 批准人(日期) · 负责人(可改派) · 执行状态 + 标记已上线 / 撤回上线 -->
+          <ReqDocExecRow :doc="doc" @changed="reload" />
           <!-- 0.8.6 时间跨度: 提出 X · 开始 Y · 上线 Z(跨度 N 天 · 进行中 / 未开始 / 已逾期 N 天); 老文档「未填」+ 补录入口 -->
           <div class="rdd-timeline" :class="{ unset: !tl.filled }" data-test="rdd-timeline">
             <template v-if="tl.filled">
@@ -468,7 +470,8 @@ import ReqDocCommentBox from './ReqDocCommentBox.vue'
 import ReqDocCheckPanel from './ReqDocCheckPanel.vue'
 import ReqDocAttachments from './ReqDocAttachments.vue'   // 0.8.2 辅助附件
 import ReqDocAcceptance from './ReqDocAcceptance.vue'     // 0.8.7 验收清单 / 签字件 / 标记验收
-import ReqDocTimelineDialog from './ReqDocTimelineDialog.vue'   // 0.8.6 改时间 / 补录
+import ReqDocTimelineDialog from './ReqDocTimelineDialog.vue'
+import ReqDocExecRow from './ReqDocExecRow.vue'   // 0.8.6 改时间 / 补录
 import { timelineOf, phaseBadge } from './reqDocTimeline.js'
 import { checkFromError, checkTone } from './reqDocCheck.js'
 import { squash, anchorFromSelection, anchorFromFunction, anchorText, sectionOfLine, sortComments } from './reqDocComments.js'
