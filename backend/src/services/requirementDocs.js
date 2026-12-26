@@ -39,7 +39,9 @@ export const ERR = {
   DOC_DELETED:             { status: 409, code: 8351, error: 'DOC_DELETED' },
   // 0.8.6 时间跨度: 新建缺提出 / 开始 / 上线时间 → 422(details.missing 指字段); 日期格式不对 / 上线早于开始 → 422(details.invalid)
   TIMELINE_REQUIRED:       { status: 422, code: 8360, error: 'TIMELINE_REQUIRED' },
-  TIMELINE_INVALID:        { status: 422, code: 8361, error: 'TIMELINE_INVALID' }
+  TIMELINE_INVALID:        { status: 422, code: 8361, error: 'TIMELINE_INVALID' },
+  // 0.8.7 验收: 没有签字件(附件 kind=ACCEPTANCE)就标记验收 / 已验收时删掉最后一份签字件 → 409
+  ACCEPTANCE_FILE_REQUIRED: { status: 409, code: 8370, error: 'ACCEPTANCE_FILE_REQUIRED' }
 }
 
 export class DocError extends Error {

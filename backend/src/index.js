@@ -22,6 +22,7 @@ import projectSummaryRouter from './routes/fde/project-summary.js'
 import projectRecordsRouter from './routes/fde/project-records.js'
 import requirementDocsRouter from './routes/fde/requirement-docs.js'
 import { attachmentsRouter as reqdocAttachmentsRouter } from './routes/fde/reqdoc-attachments.js'
+import reqdocAcceptanceRouter from './routes/fde/reqdoc-acceptance.js'
 import deliveryRouter from './routes/fde/delivery.js'
 import decompositionRouter from './routes/fde/decomposition.js'
 import tasksRouter from './routes/fde/tasks.js'
@@ -121,6 +122,7 @@ app.use('/api/fde/customers', customersRouter)
 app.use('/api/fde/projects', projectSummaryRouter) // 0.7.0 P2-b 项目总结 /:id/summary(挂在项目路由前)
 app.use('/api/fde/projects', projectsRouter)
 app.use('/api/fde/project-records', projectRecordsRouter)
+app.use('/api/fde/requirement-docs', reqdocAcceptanceRouter) // 0.8.7 验收清单 / 签字件 / 标记验收(自带鉴权: 打印视图认 ?ticket=, 须在下一行之前)
 app.use('/api/fde/requirement-docs', requirementDocsRouter) // 0.7.0 P1-a 需求文档
 app.use('/api/fde/attachments', reqdocAttachmentsRouter) // 0.8.2 需求文档附件: 下载 / 删除
 app.use('/api/fde/delivery', deliveryRouter) // 0.7.0 P1-c 交付三视图 / 交付清单 / 历史迁移

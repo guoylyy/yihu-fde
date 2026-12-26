@@ -51,6 +51,7 @@ import { fde } from '@/api/index.js'
 import ReqDocAttachPicker from './ReqDocAttachPicker.vue'
 import { fmtTime } from './reqDocUtils.js'
 import { ATTACH_MAX_COUNT, fmtSize, kindOf, badgeOf, queueFrom, runQueue, requeue, remaining, openAttachment } from './reqDocAttach.js'
+import { plainFiles } from './reqDocAccept.js'
 
 const props = defineProps({
   docId: { type: [String, Number], required: true },
@@ -80,7 +81,7 @@ async function load() {
   loadError.value = ''
   try {
     const d = await fde.requirementDocs.attachments(props.docId)
-    list.value = d.list || []
+    list.value = plainFiles(d.list)   // 0.8.7 签字件(kind=ACCEPTANCE)在下面的「验收」区, 这里只列辅助附件
     meta.value = d
   } catch (e) {
     loadError.value = e.message

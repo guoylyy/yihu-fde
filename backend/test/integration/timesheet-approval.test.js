@@ -42,7 +42,8 @@ describe('0.8.5 工时审批台', () => {
     const CUSTOMER = await prisma.customer.findFirst({ where: { deletedAt: null }, orderBy: { id: 'asc' } })
     assert.ok(CUSTOMER, '库里至少要有一个客户')
     P = await prisma.project.create({
-      data: { code: `B085-${process.pid}-${Date.now()}`.slice(0, 50), name: `${TAG} 项目`, customerId: CUSTOMER.id, status: 'IN_PROGRESS', managerId: BigInt(M.id), createdBy: BigInt(M.id) }
+      // 名字带 unit-test- 前缀: timesheets.test.js 会「借」列表里第一个非 unit-test 项目记工时(2026-06-26), 借到这里就会多出卡片(q 也搜项目名)
+      data: { code: `B085-${process.pid}-${Date.now()}`.slice(0, 50), name: `unit-test-${TAG} 项目`, customerId: CUSTOMER.id, status: 'IN_PROGRESS', managerId: BigInt(M.id), createdBy: BigInt(M.id) }
     })
     for (const u of [A, B, C]) await prisma.projectMember.create({ data: { projectId: P.id, userId: BigInt(u.id), roleInProject: 'DEV' } })
     DOC = await prisma.requirementDoc.create({
@@ -106,7 +107,7 @@ describe('0.8.5 工时审批台', () => {
     assert.equal(ca.status, 'PENDING')
     assert.ok(ca.submittedAt)
     const e1 = ca.entries.find(e => e.id === ids.a1)
-    assert.equal(e1.project.name, `${TAG} 项目`)
+    assert.equal(e1.project.name, `unit-test-${TAG} 项目`)
     assert.equal(e1.task.title, T1.title)
     assert.equal(e1.hours, 2)
     assert.equal(e1.workContent, `${TAG} a1 工作内容`)

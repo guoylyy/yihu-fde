@@ -32,6 +32,7 @@ import {
 } from '../../services/reqdocValidation.js'
 import { getSetting } from '../../lib/settings.js'
 import { docAttachmentsRouter } from './reqdoc-attachments.js'
+import { acceptanceView, canAccept, canUploadAcceptance, acceptanceWritable } from '../../services/reqdocAcceptance.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -109,12 +110,14 @@ function docView(doc, names = new Map()) {
     voidReason: doc.voidReason ?? null, voidHandleFunctions: doc.voidHandleFunctions ?? null,
     // 0.8.6 时间跨度: 三个日历日('YYYY-MM-DD' / null) + 摘要 {filled, spanDays(开始→上线), phase, overdueDays}
     proposedAt: dayStr(doc.proposedAt), startedAt: dayStr(doc.startedAt), launchAt: dayStr(doc.launchAt),
-    timeline: timelineSummary(doc)
+    timeline: timelineSummary(doc),
+    // 0.8.7 验收: {accepted, acceptedAt, acceptedBy, acceptedByName}
+    ...acceptanceView(doc, names)
   }
 }
 
 /** 0.7.7 名字要查的人: 创建 / 提交 / 删除 / 作废 */
-const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy]
+const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy, d.acceptedBy]
 
 function voidRequestView(v, names = new Map()) {
   if (!v) return null
@@ -144,7 +147,10 @@ function viewerDocActions(req, doc, { managerId, basis, pending }) {
     selfDecideVoid: !!pending && basis.length > 0 && String(pending.requestedBy) === String(me),
     canRestore: !!doc.deletedAt && isAdmin(req),
     // 0.8.6 改时间(只改三个日期): ADMIN / 本项目负责人(任何未作废、未删除的状态); 创建人只能改自己的草稿 / 已驳回
-    canEditTimeline: canEditTimeline(req, doc, managerId)
+    canEditTimeline: canEditTimeline(req, doc, managerId),
+    // 0.8.7 验收: 标记 / 取消 = ADMIN / 本项目负责人; 上传签字件另加有文档审批权(milestone.manage)的项目经理; 已作废 / 已删只读
+    canAccept: acceptanceWritable(doc) && canAccept({ userId: me, role: req.user.role, managerId }),
+    canUploadAcceptance: acceptanceWritable(doc) && canUploadAcceptance({ userId: me, role: req.user.role, managerId, canManageDocs: hasPerm(req, 'milestone.manage') })
   }
 }
 
@@ -636,7 +642,7 @@ router.put('/:id', requirePermission('task.edit'), wrap('update', async (req, re
     details: { fields: Object.keys(data), version: doc.version, status: doc.status, ...(data.title ? { titleBefore: doc.title } : {}), ...(data.contentMd !== undefined ? { lengthBefore: (doc.contentMd || '').length, lengthAfter: data.contentMd.length } : {}) }
   })
   const fresh = await prisma.requirementDoc.findUnique({ where: { id: doc.id } })
-  const names = await userNames([fresh.createdBy, fresh.submittedBy])
+  const names = await userNames(docPeople(fresh))
   res.json({ code: 0, data: { ...docView(fresh, names), contentMd: fresh.contentMd } })
 }))
 

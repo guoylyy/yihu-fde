@@ -117,7 +117,7 @@ export function contentDisposition(name, disposition = dispositionOf(name)) {
 
 export function attachmentView(a, { names = new Map(), viewer = null } = {}) {
   return {
-    id: a.id, docId: a.docId, fileName: a.fileName, ext: extOf(a.fileName), mime: a.mime,
+    id: a.id, docId: a.docId, kind: a.kind || 'FILE', fileName: a.fileName, ext: extOf(a.fileName), mime: a.mime,
     sizeBytes: a.sizeBytes, sha256: a.sha256,
     preview: dispositionOf(a.fileName) === 'inline',
     uploadedBy: a.uploadedBy, uploadedByName: names.get(String(a.uploadedBy)) || null, uploadedAt: a.uploadedAt,

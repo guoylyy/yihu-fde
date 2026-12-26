@@ -23,6 +23,9 @@ import {
   checkAttachmentMeta, countIssue, duplicateIssues, canDeleteAttachment, attachmentsWritable,
   attachmentKey, attachmentView, mimeOf, dispositionOf, contentDisposition
 } from '../../services/reqdocAttachments.js'
+import {
+  ACCEPTANCE_EXTS, ACCEPTANCE_MAX_BYTES, ACCEPTANCE_MAX_COUNT, canAccept, canUploadAcceptance, acceptanceWritable
+} from '../../services/reqdocAcceptance.js'
 
 const TICKET_TTL_SECONDS = 120
 
@@ -43,8 +46,8 @@ function wrap(name, fn) {
   }
 }
 
-/** 文档 + 项目负责人; 不存在 / 已删 → 404, 项目不在当前用户数据范围 → 403 */
-async function accessDoc(user, docIdRaw) {
+/** 文档 + 项目负责人; 不存在 / 已删 → 404, 项目不在当前用户数据范围 → 403(0.8.7 验收接口共用) */
+export async function accessDoc(user, docIdRaw) {
   const id = toBigInt(docIdRaw)
   const doc = id ? await prisma.requirementDoc.findFirst({ where: { id, deletedAt: null } }) : null
   if (!doc) throw new DocError('NOT_FOUND', '需求文档不存在或已删除')
@@ -65,14 +68,14 @@ async function accessAttachment(user, aidRaw) {
   return { att, doc, managerId }
 }
 
-async function userNames(ids) {
+export async function userNames(ids) {
   const list = [...new Set(ids.filter(v => v != null).map(String))]
   if (!list.length) return new Map()
   const users = await prisma.user.findMany({ where: { id: { in: list.map(BigInt) } }, select: { id: true, name: true, username: true } })
   return new Map(users.map(u => [String(u.id), u.name || u.username]))
 }
 
-const viewerOf = (req, managerId) => ({ userId: uid(req), role: req.user.role, managerId })
+export const viewerOf = (req, managerId) => ({ userId: uid(req), role: req.user.role, managerId })
 
 // ---------------- 上传 ----------------
 const upload = multer({
@@ -111,7 +114,7 @@ function receiveFiles(req, res, next) {
   })
 }
 
-function sha256File(file) {
+export function sha256File(file) {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash('sha256')
     fs.createReadStream(file).on('error', reject).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex')))
@@ -132,10 +135,19 @@ docAttachmentsRouter.get('/', requirePermission('project.view'), wrap('list', as
   res.json({
     code: 0,
     data: {
+      // 0.8.7 kind: FILE 辅助附件 / ACCEPTANCE 签字验收件(前端分两区显示; max / exts / canUpload 说的是辅助附件)
       list: rows.map(a => ({ ...attachmentView(a, { names, viewer }), canDelete: writable && canDeleteAttachment(a, viewer) })),
       total: rows.length,
+      fileCount: rows.filter(a => a.kind !== 'ACCEPTANCE').length,
+      acceptanceCount: rows.filter(a => a.kind === 'ACCEPTANCE').length,
       max: ATTACHMENT_MAX_COUNT, maxBytes: ATTACHMENT_MAX_BYTES, exts: ATTACHMENT_EXTS, inlineExts: INLINE_EXTS,
       canUpload: writable && hasPermission(req.user, 'task.create'),
+      acceptance: {
+        max: ACCEPTANCE_MAX_COUNT, maxBytes: ACCEPTANCE_MAX_BYTES, exts: ACCEPTANCE_EXTS,
+        canUpload: acceptanceWritable(doc) && canUploadAcceptance({ ...viewer, canManageDocs: hasPermission(req.user, 'milestone.manage') }),
+        canAccept: acceptanceWritable(doc) && canAccept(viewer),
+        accepted: !!doc.acceptedAt, acceptedAt: doc.acceptedAt || null
+      },
       docStatus: doc.status
     }
   })
@@ -174,7 +186,7 @@ docAttachmentsRouter.post('/', requirePermission('task.create'), receiveFiles, w
       const fresh = await tx.requirementDoc.findUnique({ where: { id: doc.id }, select: { status: true, deletedAt: true } })
       if (!fresh || fresh.deletedAt) throw new DocError('NOT_FOUND', '需求文档不存在或已删除')
       if (fresh.status === 'VOIDED') throw new DocError('DOC_VOIDED', '这份需求文档已作废：附件只能查看，不能再上传')
-      const existing = await tx.requirementDocAttachment.findMany({ where: { docId: doc.id, deletedAt: null }, select: { fileName: true, sha256: true } })
+      const existing = await tx.requirementDocAttachment.findMany({ where: { docId: doc.id, deletedAt: null, kind: 'FILE' }, select: { fileName: true, sha256: true } })
       const dups = duplicateIssues(incoming, existing)
       if (dups.length) {
         const msg = dups.length === 1 ? dups[0].message : `${dups.length} 个文件重复：${dups.map(d => `「${d.fileName}」`).join('、')}（内容和已有附件完全相同）`
@@ -185,7 +197,7 @@ docAttachmentsRouter.post('/', requirePermission('task.create'), receiveFiles, w
       const out = []
       for (const x of incoming) {
         out.push(await tx.requirementDocAttachment.create({
-          data: { docId: doc.id, fileName: x.fileName, mime: mimeOf(x.fileName), sizeBytes: x.file.size, sha256: x.sha256, storageKey: x.key, uploadedBy: uid(req) }
+          data: { docId: doc.id, kind: 'FILE', fileName: x.fileName, mime: mimeOf(x.fileName), sizeBytes: x.file.size, sha256: x.sha256, storageKey: x.key, uploadedBy: uid(req) }
         }))
       }
       return out
@@ -198,7 +210,7 @@ docAttachmentsRouter.post('/', requirePermission('task.create'), receiveFiles, w
     })
     const names = await userNames([uid(req)])
     const viewer = viewerOf(req, managerId)
-    const total = await prisma.requirementDocAttachment.count({ where: { docId: doc.id, deletedAt: null } })
+    const total = await prisma.requirementDocAttachment.count({ where: { docId: doc.id, deletedAt: null, kind: 'FILE' } })
     res.json({ code: 0, data: { list: created.map(a => attachmentView(a, { names, viewer })), total } })
   } finally {
     for (const f of req.files || []) fs.promises.unlink(f.path).catch(() => {})
@@ -257,11 +269,20 @@ attachmentsRouter.delete('/:aid', internalAuth, requirePermission('project.view'
   if (!canDeleteAttachment(att, viewerOf(req, managerId))) throw new DocError('FORBIDDEN', '只有上传人本人、管理员或项目负责人能删除这个附件')
   if (doc.status === 'VOIDED') throw new DocError('DOC_VOIDED', '这份需求文档已作废：附件只能查看，不能删除')
   const now = new Date()
-  const r = await prisma.requirementDocAttachment.updateMany({ where: { id: att.id, deletedAt: null }, data: { deletedAt: now, deletedBy: uid(req) } })
+  const r = await prisma.$transaction(async tx => {
+    // 0.8.7 已验收的文档至少留一份签字件: 删最后一份 → 409(先取消验收再删); 锁文档行, 与「标记验收」互斥
+    if (att.kind === 'ACCEPTANCE') {
+      await tx.$queryRaw`SELECT id FROM requirement_doc WHERE id = ${doc.id} FOR UPDATE`
+      const fresh = await tx.requirementDoc.findUnique({ where: { id: doc.id }, select: { acceptedAt: true } })
+      const left = await tx.requirementDocAttachment.count({ where: { docId: doc.id, kind: 'ACCEPTANCE', deletedAt: null, id: { not: att.id } } })
+      if (fresh?.acceptedAt && left === 0) throw new DocError('ACCEPTANCE_FILE_REQUIRED', '这份需求文档已验收，至少要保留一份签字件；确实要删，先「取消验收」')
+    }
+    return tx.requirementDocAttachment.updateMany({ where: { id: att.id, deletedAt: null }, data: { deletedAt: now, deletedBy: uid(req) } })
+  })
   if (!r.count) throw new DocError('NOT_FOUND', '附件不存在或已删除')
   await logInternalAction(req, 'REQDOC_ATTACHMENT_DELETE', {
     resourceType: 'requirement_doc', resourceId: doc.id,
-    details: { docNo: doc.docNo, attachmentId: String(att.id), fileName: att.fileName, sha256: att.sha256 }
+    details: { docNo: doc.docNo, attachmentId: String(att.id), kind: att.kind, fileName: att.fileName, sha256: att.sha256 }
   })
   res.json({ code: 0, data: { id: att.id, deleted: true, deletedAt: now } })
 }))

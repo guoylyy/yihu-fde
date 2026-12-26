@@ -59,6 +59,7 @@
           <el-table-column :label="$t('reqdoc.col_title')" min-width="200">
             <template #default="{ row }">
               <router-link :to="`/admin/requirement-docs/${row.id}`" class="rd-title-link" @click.stop>{{ row.title }}</router-link>
+              <span v-if="row.accepted" class="rd-accepted" data-test="rd-accepted">{{ $t('reqdocAccept.accepted') }}</span>
               <span v-if="row.docType !== 'MD'" class="rd-type">{{ $t(`reqdoc.doc_type.${row.docType}`) }}</span>
             </template>
           </el-table-column>
@@ -123,7 +124,7 @@
               <el-tag size="small" :type="statusTag(row.status)" effect="light" class="rd-card-tag">{{ $t(statusKey(row.status)) }}</el-tag>
               <el-tag v-if="row.deleted" size="small" type="info" effect="dark">{{ $t('reqdoc.status_deleted') }}</el-tag>
             </div>
-            <div class="rd-card-title">{{ row.title }}</div>
+            <div class="rd-card-title">{{ row.title }}<span v-if="row.accepted" class="rd-accepted" data-test="rd-accepted">{{ $t('reqdocAccept.accepted') }}</span></div>
             <div class="rd-card-span" data-test="rd-span">
               <span class="rd-muted">{{ $t('reqdocTime.col') }}</span>
               <b v-if="spanOf(row).filled" class="rd-span-text">{{ $t(spanOf(row).key, spanOf(row).params) }}</b>
@@ -359,6 +360,8 @@ onMounted(async () => {
 .rd-no { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #5c574f; }
 .rd-title-link { color: #1c1917; font-weight: 500; text-decoration: none; }
 .rd-title-link:hover { text-decoration: underline; }
+/* 0.8.7 已验收小绿标(未验收不显示) */
+.rd-accepted { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #e8f5ec; color: #18794e; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: 1px; white-space: nowrap; }
 .rd-type { margin-left: 6px; font-size: 11px; color: #8a847a; border: 1px solid rgba(28, 25, 23, .15); border-radius: 4px; padding: 0 4px; }
 .rd-fn { font-family: ui-monospace, Menlo, monospace; }
 .rd-decision b { font-weight: 500; margin: 0 4px; }

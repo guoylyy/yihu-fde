@@ -778,7 +778,10 @@ export const fde = {
     // 0.8.2 辅助附件: 上传走 reqDocAttach.js 的 XHR(要进度); 下载先换 2 分钟短票, 新窗口 / <a download> 打开
     attachments: (id) => request(`/api/fde/requirement-docs/${id}/attachments`),
     attachmentTicket: (aid) => request(`/api/fde/attachments/${aid}/ticket`, { method: 'POST', body: '{}' }),
-    removeAttachment: (aid) => request(`/api/fde/attachments/${aid}`, { method: 'DELETE' })
+    removeAttachment: (aid) => request(`/api/fde/attachments/${aid}`, { method: 'DELETE' }),
+    // 0.8.7 验收: 清单(xlsx / 打印 html)先换 2 分钟短票再打开; 签字件上传走 reqDocAccept.js 的 XHR(字段 file); 标记 / 取消验收
+    checklistTicket: (id) => request(`/api/fde/requirement-docs/${id}/acceptance-checklist/ticket`, { method: 'POST', body: '{}' }),
+    accept: (id, accepted, note) => request(`/api/fde/requirement-docs/${id}/accept`, { method: 'POST', body: JSON.stringify({ accepted: !!accepted, ...(note ? { note } : {}) }) })
   },
   // 0.7.0 P1-c 交付三视图(完成只认 delivery_log 的 COMPLETED, 不回算) + 交付清单导出 + 历史任务迁移(ADMIN)
   delivery: {

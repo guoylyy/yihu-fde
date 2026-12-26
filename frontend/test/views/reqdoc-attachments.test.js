@@ -205,7 +205,9 @@ describe('④ 接线', () => {
     assert.match(api, /removeAttachment: \(aid\) => request\(`\/api\/fde\/attachments\/\$\{aid\}`, \{ method: 'DELETE' \}\)/)
     const util = read('views/admin/reqdocs/reqDocAttach.js')
     assert.match(util, /xhr\.upload\.onprogress/)
-    assert.match(util, /fd\.append\('files', file, file\.name\)/)
+    // 0.8.7 字段名参数化(签字件用 file), 辅助附件默认仍是 files
+    assert.match(util, /field = 'files'/)
+    assert.match(util, /fd\.append\(field, file, file\.name\)/)
   })
 })
 

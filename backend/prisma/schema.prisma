@@ -1904,6 +1904,9 @@ model RequirementDoc {
   proposedAt   DateTime? @map("proposed_at") @db.Date // 提出时间
   startedAt    DateTime? @map("started_at") @db.Date  // 开始时间
   launchAt     DateTime? @map("launch_at") @db.Date   // (目标)上线时间
+  // 0.8.7 验收(老板 12-25: 生成验收清单 → 客户 / 负责人签字 → 回传归档): 有签字件(附件 kind=ACCEPTANCE)才能标记; 取消验收清空
+  acceptedAt   DateTime? @map("accepted_at")
+  acceptedBy   BigInt?   @map("accepted_by")
   attachments  RequirementDocAttachment[] // 0.8.2 辅助附件(html / pdf / excel 等)
 
   @@unique([projectId, docNo])
@@ -1929,8 +1932,10 @@ model RequirementDocAttachment {
   uploadedAt DateTime       @default(now()) @map("uploaded_at")
   deletedAt  DateTime?      @map("deleted_at")
   deletedBy  BigInt?        @map("deleted_by")
+  kind       String         @default("FILE") @db.VarChar(20)    // 0.8.7 FILE 辅助附件 / ACCEPTANCE 签字验收件
 
   @@index([docId])
+  @@index([docId, kind])
   @@map("requirement_doc_attachment")
 }
 

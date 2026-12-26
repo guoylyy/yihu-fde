@@ -56,11 +56,14 @@ export function toQueueItem(file) {
   }
 }
 
-/** XHR 上传一个文件(fetch 拿不到上传进度); 成功 resolve 后端 data, 失败 reject Error{status, error, message} */
-export function uploadAttachment(docId, file, { onProgress, token = localStorage.getItem('fde_internal_token') || '' } = {}) {
+/**
+ * XHR 上传一个文件(fetch 拿不到上传进度); 成功 resolve 后端 data, 失败 reject Error{status, error, message}
+ * 0.8.7 url / field 可换: 签字件走 /acceptance-file, 字段名 file
+ */
+export function uploadAttachment(docId, file, { onProgress, token = localStorage.getItem('fde_internal_token') || '', url = `/api/fde/requirement-docs/${docId}/attachments`, field = 'files' } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', withBase(`/api/fde/requirement-docs/${docId}/attachments`))
+    xhr.open('POST', withBase(url))
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     xhr.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)) }
     xhr.onload = () => {
@@ -75,7 +78,7 @@ export function uploadAttachment(docId, file, { onProgress, token = localStorage
     }
     xhr.onerror = () => { const err = new Error('NETWORK'); err.error = 'NETWORK'; reject(err) }
     const fd = new FormData()
-    fd.append('files', file, file.name)
+    fd.append(field, file, file.name)
     xhr.send(fd)
   })
 }
