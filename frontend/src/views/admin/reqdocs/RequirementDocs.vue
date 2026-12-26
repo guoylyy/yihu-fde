@@ -145,9 +145,9 @@
             <div class="rd-card-meta">
               <span v-if="proposerName(row)" data-test="rd-proposer">{{ $t('reqdocExec.proposer', { name: proposerName(row) }) }}</span>
               <span>{{ $t('reqdoc.col_functions') }} <b data-test="rd-fn-count">{{ functionCountText(row) }}</b></span>
-              <span v-if="row.lastDecision">{{ row.lastDecision.operatorName }} {{ $t(actionKey(row.lastDecision.action)) }} · {{ fmtTime(row.lastDecision.decidedAt) }}</span>
+              <span v-if="row.lastDecision" class="rd-card-decision">{{ row.lastDecision.operatorName }} {{ $t(actionKey(row.lastDecision.action)) }} · {{ fmtTime(row.lastDecision.decidedAt) }}</span>
               <span v-else>{{ $t('reqdoc.no_decision') }}</span>
-              <span>{{ fmtTime(row.deleted ? row.deletedAt : row.updatedAt) }}</span>
+              <span class="rd-card-updated">{{ fmtTime(row.deleted ? row.deletedAt : row.updatedAt) }}</span>
             </div>
             <div v-if="row.voidRequest" class="rd-void-pending" data-test="rd-void-pending">{{ $t('reqdoc.void_pending_short') }}</div>
             <div v-if="actionOf(row) && actionOf(row) !== 'void_pending'" class="rd-card-actions" @click.stop>
@@ -426,8 +426,39 @@ onMounted(async () => {
 .rd-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 
 @media (max-width: 767px) {
-  .rd-head { flex-wrap: wrap; }
-  .rd-head .el-button { width: 100%; }
+  /* 手机 390 收敛: 标题与「新建」同一行, 副标题收起(桌面保留); 点击区 ≥ 44px、相邻 ≥ 8px */
+  .rd-head { align-items: center; margin-bottom: 12px; }
+  .rd-sub { display: none; }
+  .rd-head .el-button { height: 44px; padding: 0 16px; flex: none; }
+  /* 筛选: 项目 / 关键字 / 排序各一行, 状态与「显示已作废」并一行 */
+  .rd-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; }
   .rd-f-project, .rd-f-status, .rd-f-keyword, .rd-f-sort { width: 100%; }
+  .rd-f-project { grid-column: 1 / -1; order: 1; }
+  .rd-f-keyword { grid-column: 1 / -1; order: 2; }
+  .rd-f-status { order: 3; }
+  .rd-f-voided { order: 4; justify-self: start; margin-right: 0; }
+  .rd-f-sort { grid-column: 1 / -1; order: 5; }
+  .rd-filter-row:not(:has(.rd-f-voided)) .rd-f-status { grid-column: 1 / -1; }
+  /* chips: 按钮本身 44px 高(点击区), 看得见的胶囊 28px 画在 ::before 上, 视觉不变重 */
+  .rd-exec-chips { gap: 8px; margin-top: 4px; }
+  .rd-exec-chip, .rd-exec-chip.on, .rd-exec-chip.on.ex-LAUNCHED, .rd-exec-chip.on.ex-IN_PROGRESS { position: relative; z-index: 0; height: 44px; border-color: transparent; background: transparent; }
+  .rd-exec-chip::before { content: ''; position: absolute; inset: 8px 0; z-index: -1; border: 1px solid rgba(28, 25, 23, .15); border-radius: 14px; background: #fff; }
+  .rd-exec-chip.on::before { background: #1c1917; border-color: #1c1917; }
+  .rd-exec-chip.on.ex-LAUNCHED::before { background: #18794e; border-color: #18794e; }
+  .rd-exec-chip.on.ex-IN_PROGRESS::before { background: #2563eb; border-color: #2563eb; }
+  /* 卡片: 操作按钮并到元信息右侧(省一行); 有审批记录时不再重复「更新时间」(桌面表格保留) */
+  .rd-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; grid-template-areas: 'top top' 'title title' 'when when' 'meta act' 'void void'; }
+  .rd-card-top { grid-area: top; }
+  .rd-card-title { grid-area: title; }
+  .rd-card-span { grid-area: when; }
+  .rd-card-meta { grid-area: meta; align-self: center; }
+  .rd-card .rd-void-pending { grid-area: void; }
+  .rd-card-actions { grid-area: act; align-self: end; margin-top: 0; }
+  /* 操作按钮: 点击区 44px, 看得见的按钮仍是 32px(颜色取按钮自己的变量, 不改配色) */
+  .rd-card-actions .el-button { position: relative; z-index: 0; height: 44px; padding: 0 14px; background: transparent; border-color: transparent; }
+  .rd-card-actions .el-button::before { content: ''; position: absolute; inset: 6px 0; z-index: -1; border: 1px solid var(--el-button-border-color); border-radius: var(--el-border-radius-base); background: var(--el-button-bg-color); }
+  .rd-card-actions .el-button:hover, .rd-card-actions .el-button:active, .rd-card-actions .el-button:focus-visible { background: transparent; border-color: transparent; }
+  .rd-card-actions .el-button:hover::before, .rd-card-actions .el-button:active::before, .rd-card-actions .el-button:focus-visible::before { border-color: var(--el-button-hover-border-color); background: var(--el-button-hover-bg-color); }
+  .rd-card-decision + .rd-card-updated { display: none; }
 }
 </style>

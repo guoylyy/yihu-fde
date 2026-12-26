@@ -1564,6 +1564,11 @@ onBeforeUnmount(() => {
   .rdd-doc { padding: 14px; }
   .rdd-people { margin-left: 0; width: 100%; }
   .rdd-pdf { height: 60vh; }
+  /* 手机 390 头部收敛: 「已批准 · 只读…」提示收起(已有「已批准」标签, 桌面保留); 按钮点击区 ≥ 44px、相邻 ≥ 8px */
+  .rdd-readonly { display: none; }
+  .rdd-timeline { margin-top: 16px; }
+  .rdd-tl-edit.el-button { min-height: 44px; margin-top: -8px; margin-bottom: -8px; padding: 0 6px; }
+  .rdd-actions .el-button { height: 44px; padding: 0 16px; }
 }
 </style>
 

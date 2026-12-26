@@ -168,7 +168,13 @@ async function unlaunch() {
 .rdx-label { font-size: 13px; color: #1c1917; }
 :global(.rdx-cur) { font-weight: 600; color: #2563eb !important; }
 @media (max-width: 767px) {
-  .rdx-row { gap: 2px 12px; }
-  .rdx-acts { margin-left: 0; width: 100%; }
+  /* 手机 390: 提交人 / 批准人 / 负责人 / 执行状态 排成两列对齐; 按钮点击区 ≥ 44px, 相邻 ≥ 8px */
+  .rdx-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
+  .rdx-item { max-width: 100%; }
+  .rdx-item b { max-width: none; min-width: 0; }
+  /* 负责人改派: 点击区撑到 44px, 用负外边距不撑高这一行 */
+  .rdx-link { min-height: 44px; margin: -10px 0; max-width: 100%; border-bottom: 0; text-decoration: underline dashed #a8a29e; text-underline-offset: 4px; }
+  .rdx-acts { grid-column: 1 / -1; margin-top: 12px; }
+  .rdx-acts .el-button { height: 44px; padding: 0 18px; font-size: 13px; }
 }
 </style>

@@ -222,5 +222,18 @@ defineExpose({ load })
 @media (max-width: 767px) {
   .rdac-item { padding: 8px 2px; }
   .rdac-name { font-size: 14px; }
+  /* 手机 390: 按钮点击区 ≥ 44px、相邻 ≥ 8px; 两个生成按钮等宽并排 */
+  .rdac-gen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+  .rdac-gen .el-button { height: 44px; padding: 0 8px; width: 100%; min-width: 0; }
+  .rdac-acts { gap: 8px; }
+  .rdac-acts .el-button { height: 44px; padding: 0 16px; font-size: 13px; }
+  .rdac-unaccept.el-button { height: 44px; padding: 0 8px; }
+  .rdac-name { min-height: 44px; display: flex; align-items: center; }
+  .rdac-meta { margin-top: -10px; }
+  .rdac-meta span:last-child { flex-basis: 100%; }
+  .rdac-meta span:last-child::before { content: none; }
+  .rdac-item .el-button.is-link { width: 44px; height: 44px; }
+  /* 提示合并: 有「传上签字件才能标记验收」时, 不再重复空态那一句 */
+  .rdac-empty:has(~ .rdac-acts .rdac-hint) { display: none; }
 }
 </style>
