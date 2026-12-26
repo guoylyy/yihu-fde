@@ -1,3 +1,29 @@
+## 0.8.7
+
+### 需求文档：自动生成「验收清单」→ 下载签字 → 回传归档（验收材料）
+- **起因**：老板 12-25：每份 FDE 需求文档都要能自动生成一张公司的验收清单，给客户和负责人签字，再传回来，作为这份需求文档结束的验收材料。
+- **数据**：migration `20261226000000_reqdoc_acceptance`：`requirement_doc` 加 `accepted_at / accepted_by`（验收通过时间与人）；`requirement_doc_attachment` 加 `kind VARCHAR(20) DEFAULT 'FILE'`（`FILE` 辅助附件 / `ACCEPTANCE` 签字件）和索引 `(doc_id, kind)`。存量附件全部是 `FILE`。
+- **验收清单**：`GET /api/fde/requirement-docs/:id/acceptance-checklist?format=xlsx|html`（默认 xlsx）。
+  - 内容：抬头「{客户名} · {项目名} 需求验收清单」（拿不到客户名就留横线）；信息行（文档编号 / 标题 / 版本 / 提出 / 开始 / 上线（跨度 N 天）/ 功能总数 / 生成日期 / 导出人）；明细表「序号 | 功能编号 | 功能名称 | 说明 | 交互要求 | 验收标准 | 验收结果 | 备注」（挂在该文档下、未删除的功能，按功能编号自然序；验收结果列放「□通过 □不通过」，备注留空手填）；验收结论（□ 验收通过 □ 有条件通过 □ 不通过）+ 遗留问题框；甲方（客户）/ 乙方（项目负责人）签字与日期 +（乙方盖章）。0 个功能也照常生成，明细一行「（本需求文档尚未拆出功能）」。
+  - xlsx：标题合并居中加粗，表头加底色，说明 / 交互 / 验收标准列宽并自动换行（行高按内容估算），A4 横向，缩放到 1 页宽，打印时每页重复表头行，页脚「第 x 页 共 y 页」。
+  - html：独立打印页（无侧栏），`@page size: A4 landscape; margin: 12mm`，顶部「打印 / 存为 PDF」按钮（打印时隐藏）；CSP 只放行带 nonce 的那一小段脚本。
+  - 权限：能看到这份文档的人都能下（项目不在数据范围 → 403）；已作废 → 409 `DOC_VOIDED`；已删 → 404。每次生成写审计 `REQDOC_CHECKLIST_EXPORT`。
+  - 浏览器新窗口带不了登录头：`POST /:id/acceptance-checklist/ticket` 换 2 分钟短票（只对这一份文档有效），返回 `xlsxUrl / htmlUrl`。
+- **签字件**：`POST /:id/acceptance-file`（multipart 单文件，字段 `file`；pdf / jpg / png / docx / xlsx，≤20MB；每份文档最多 10 份；同内容重复 → 409）→ 存 `requirement_doc_attachment`，`kind=ACCEPTANCE`，文件放私有目录。谁能传：ADMIN / 项目负责人 / 有文档审批权（`milestone.manage`）的项目经理；工程师 403。列表、下载、删除复用 0.8.2 附件接口；`GET /:id/attachments` 每条带 `kind`，另返回 `fileCount / acceptanceCount` 和 `acceptance {canUpload, canAccept, …}`。辅助附件的 20 个上限和去重只算 `FILE`。
+- **标记验收**：`POST /:id/accept {accepted: true|false, note?}`，只有 ADMIN 和本项目负责人可调（其他人 403）。
+  - `true` → `acceptedAt=now, acceptedBy=me`（已验收再标记不改时间和人）；`false` → 清空。
+  - 没有签字件就标记 → 409 `ACCEPTANCE_FILE_REQUIRED`（8370）；已验收时删最后一份签字件也返回这个 409，要先取消验收。
+  - 写审计 `REQDOC_ACCEPT / REQDOC_UNACCEPT`（带 note 和签字件清单）。
+  - 列表 / 详情返回 `accepted / acceptedAt / acceptedBy / acceptedByName`，`viewer` 加 `canAccept / canUploadAcceptance`。
+- **界面**：
+  - 详情页「附件」下面新增「验收」区：状态行（未验收灰；已验收绿 · 日期 · 人，可「取消验收」，二次确认）；「下载验收清单（Excel）」「打印 / 存 PDF」（新窗口）。
+  - 签字件列表沿用附件列表样式（文件名 / 大小 / 上传人 / 时间 / 下载 / 删除）。空态文案「把签好字的验收清单传上来，作为这份需求文档的验收材料」，旁边是「上传签字件」按钮。未验收且有签字件时出「标记验收通过」主按钮（二次确认）。
+  - 附件区只列辅助附件。
+  - 已作废文档：验收区只读，签字件仍可下载。
+  - 文档列表：已验收的在标题旁出「已验收」小绿标（表格和 375 卡片都有），未验收不显示。
+- **测试**：后端 integration 5（`reqdoc-acceptance`，B087）+ lib 7；前端 13（`reqdoc-acceptance`）。0.8.2 附件前端测试的 XHR 字段名断言改成参数化写法（默认仍是 `files`）。
+- **测试稳定性**：修掉 0.8.6 起偶发的 `timesheet-approval` 失败。`timesheets.test.js` 会「借」项目列表里第一个不带 `unit-test` 前缀的项目记工时；有时借到的正是审批台测试刚建的项目，审批队列按项目名搜索时就多出卡片。审批台测试的项目名改为带 `unit-test-` 前缀。
+
 ## 0.8.6
 
 ### 需求文档：必须填时间跨度（提出时间 / 开始时间 / 上线时间）+ 按时间排序
