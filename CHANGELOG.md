@@ -1,3 +1,25 @@
+## 0.8.18
+
+### 收尾：修掉后端全量测试里 okr-v5 的偶发 500；需求文档补「交付记录」
+- **现象**：后端全量测试并行跑时，okr-v5 的 `POST /krs/:id/complete`（旧周 OKR）偶发返回 500（code 9001），连带同文件后面两条失败；单跑这个文件 10/10 都过。0.8.16、0.8.17 各出现过一次。本版修完第一处后连跑时，又抓到 okr-v5 保存计划（`POST /plan`）的 500。
+- **根因：两处 MySQL 死锁（REPEATABLE READ 的间隙锁），不是连接池或超时**。两处都在 InnoDB `LATEST DETECTED DEADLOCK` 里抓到了现场，也都能用两个连接固定时序稳定复现。
+- **① KR 完成（completeKr）**：
+  - 别的测试文件清理数据时执行 `DELETE FROM okr_key_results WHERE objective_id IN (...)`。表小或要删的行占比高时，MySQL 走全表扫描，REPEATABLE READ 下给扫到的每一行 KR 加 X 锁，包括 okr-v5 正在完成的那条。
+  - 同一条 DELETE 删 KR 时还要做外键检查（`okr_updates.kr_id` ON DELETE SET NULL），会在 `okr_updates.kr_id` 索引尾部挂一个 S 间隙锁。
+  - completeKr 的事务先 X 锁住自己的 KR，再往 `okr_updates` 插一条进展，插入正好落在那个间隙里。两边互等，InnoDB 回滚了 completeKr（Prisma P2034），接口返回 500。
+  - 用两个连接固定时序可以稳定复现。改成 `deleteMany({ id: { in } })` 也同样死锁（60/90 行时照样全表扫描）；读已提交（READ COMMITTED）也不行。只有按主键逐条删才稳。
+- **① 的修复**：新增 `src/lib/okrKrDelete.js` 的 `deleteKeyResultsById(db, ids)`，按主键逐条删 KR。主键等值删除只锁要删的那一行，不碰别人的 KR，等待环就不存在了。
+  - 生产代码：周计划保存删 O（`okr.js` writePlan）、年 / 季 / 月目标保存删 KR（`okr27Goals.js` writeGoalSet）都改用它。线上表大时一般走索引、风险低，但新部署时表小，同样可能撞上「有人在删 O，同时另一人在点完成」。
+  - 测试：`helpers.js` 新增 `deleteKrsOfObjectives(oids)`。32 个 OKR 集成测试文件和 2 个 bench 的清理都改用它，src / test 里不再有按 `objectiveId` 批量删 KR 的写法。
+- **② 保存周计划（writePlan → replaceObjectiveProjects）**：
+  - O 挂项目的关联是「先 `DELETE okr_objective_projects WHERE objective_id = ?`，再 INSERT」。新建的 O 还没有关联，又总在唯一索引尾部，REPEATABLE READ 下这条删除会在 supremum 上加 X 间隙锁。间隙锁彼此兼容，两个人同时保存就各持一把，随后各自往这个间隙插入，互等后其中一个被回滚（P2034），接口返回 500。周一大家集中交计划时线上同样可能撞上。
+  - 修复：`writePlan` 的三个入口（`savePlan`、变更申请预演 `previewPlan`、批准套用 `approveChange`）的事务统一用 `PLAN_TX = { timeout: 20000, isolationLevel: 'ReadCommitted' }`。READ COMMITTED 下普通删除不加间隙锁。同一个 O 的并发保存仍由先更新 O 行拿到的行锁串行（后者的 DELETE 是当前读，最终只留后提交的那份），okr-v5「并发保存同一 O」用例照常通过。代码里已有同样理由的先例（d0ba86b 把变更申请的事务改成 READ COMMITTED）。
+- **回归用例**：`okr-lock-regress.test.js`（测试年份 2998 W07）把两处现场时序都固定下来。删 KR 换回单条 `deleteMany IN`、或者 PLAN_TX 换回 REPEATABLE READ，对应用例都必挂 P2034；改后通过。两处都没有加重试。
+- **顺手修的两个测试串扰**（只改断言，不涉及功能）：
+  - visible-docs ⑤ 失败过一次（200 !== 199）。原因是 ADMIN 可见项目数拿去和接口返回之后才数的全库项目数硬比，中间别的测试文件建 / 删了项目。改成调用前后各数一次，接口值落在两次之间即可。
+  - okr27-risk「免提交名单」数的是 E12 的全部通知，别的文件群发的提醒也会算进去（0.8.17、0.8.18 各失败过一次）。改成只数风险提醒自己的两种通知（OKR27_RISK / OKR27_RISK_SUMMARY）。
+- **文档**：`docs/需求-OKR-2027-v2.md` 加「十一、交付记录」，包括 0.8.9 – 0.8.17 与 OKR-01～25 的版本映射、三条按设计保留的口径，以及尚未做的（无）。
+
 ## 0.8.17
 
 ### OKR 2.0 收尾：手机慢网首屏 ≤ 3 s + 价值口径月结快照
