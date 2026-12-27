@@ -1,11 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { BASE } from '@/utils/base.js'
+import { legacyRedirect } from '@/views/okr/okr27Week.js'
 
 const routes = [
   // 公开页只有使用文档; 其余非 /admin 的地址一律进后台(见下方守卫)
   { path: '/', redirect: '/admin' },
-  // 周 OKR 的短地址(/okr 是默认页), 落到后台布局里
-  { path: '/okr', redirect: to => ({ path: '/admin/okr', query: to.query }) },
+  // OKR 的短地址(/okr 是默认页), 落到后台布局里。0.8.10: 默认页改「我的本周」; 带 2026 及以前的周 → 旧周 OKR 只读页
+  { path: '/okr', redirect: to => legacyRedirect(to.query) },
   // 0.7.0 P1-c 交付视图短地址
   { path: '/delivery', redirect: to => ({ path: '/admin/delivery', query: to.query }) },
   { path: '/okr/team', redirect: to => ({ path: '/admin/okr/team', query: to.query }) },
@@ -50,7 +51,11 @@ const routes = [
         meta: { requiredPerm: 'project.view', requiredRoles: ['ADMIN', 'MANAGER', 'FDE_ENGINEER'] } },
       // 周 OKR(公司管理级, 与项目管理无关)。OKR 2.0: 全员可看他人 O/KR, 团队页登录即可进
       // (后端按 ADMIN 全部 / 其他人本团队过滤, 主管评分只给本人与 ADMIN)
-      { path: 'okr', name: 'AdminOkr', component: () => import('@/views/okr/MyOkr.vue') },
+      // 0.8.10 OKR-13 / 16: /admin/okr 改为跳「我的本周」(时间规划); 原周 OKR 页挪到 /admin/okr/weekly(2026 及以前只读归档)。
+      // 旧链接带 2026 的周(团队 / 历史 / 通知)仍落到旧页, 见 okr27Week.legacyRedirect
+      { path: 'okr', name: 'AdminOkr', redirect: to => legacyRedirect(to.query) },
+      { path: 'okr/week', name: 'AdminOkrWeek', component: () => import('@/views/okr/MyWeek.vue') },
+      { path: 'okr/weekly', name: 'AdminOkrWeekly', component: () => import('@/views/okr/MyOkr.vue') },
       { path: 'okr/history', name: 'AdminOkrHistory', component: () => import('@/views/okr/OkrHistory.vue') },
       { path: 'okr/goals', name: 'AdminOkrGoals', component: () => import('@/views/okr/OkrGoals.vue') },
       { path: 'okr/team', name: 'AdminOkrTeam', component: () => import('@/views/okr/TeamOkr.vue') },

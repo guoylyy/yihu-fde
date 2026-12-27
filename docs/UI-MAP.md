@@ -1,4 +1,4 @@
-# UI 地图（0.7.0 P2-b 起；0.7.1 工时放回菜单；0.8.0 加文档中心）
+# UI 地图（0.7.0 P2-b 起；0.7.1 工时放回菜单；0.8.0 加文档中心；0.8.10 OKR 切到我的本周）
 
 后台导航的最终形态，以及下线模块的去处。菜单数据只有一份：`frontend/src/views/admin/navMenu.js`。桌面侧栏和手机抽屉都从它渲染。
 菜单项集合由 `frontend/test/views/nav-menu.test.js` 断言，改菜单要同时改那里和本文。
@@ -9,8 +9,9 @@
 我的工作台                       /admin/workbench
 项目交付
   ├ 创意中心                     /admin/ideas              idea.view
-  ├ 周 OKR                       /admin/okr                仅 ADMIN，且 okr 模块开着
+  ├ 我的本周（0.8.10）           /admin/okr/week           okr 模块开着就全员可见（周时间规划；/okr、/admin/okr 都落到这里）
   ├ OKR 目标（0.8.9）            /admin/okr/goals          okr 模块开着就全员可见（年 / 季 / 月目标 + 团队确认）
+  ├ 历史周 OKR（2026 及以前）   /admin/okr/weekly         仅 ADMIN，且 okr 模块开着（原「周 OKR」；2026 年及以前只读，2027 起的周跳我的本周）
   ├ 需求文档                     /admin/requirement-docs   project.view
   ├ 项目管理                     /admin/projects           project.view
   ├ 功能                         /admin/tasks              project.view（工程师兜底可见）

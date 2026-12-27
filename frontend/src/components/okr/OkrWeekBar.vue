@@ -16,7 +16,7 @@
     </div>
     <!-- 本页之外的去处用文字链接(当前页不再占一个可点元素) -->
     <nav v-if="!hideLinks" class="okr-wb-links">
-      <router-link v-if="active !== 'mine'" :to="{ path: '/admin/okr', query: weekQuery }">{{ $t('okr.tab_mine') }}</router-link>
+      <router-link v-if="active !== 'mine'" :to="{ path: '/admin/okr/weekly', query: weekQuery }">{{ $t('okr.tab_mine') }}</router-link>
       <router-link v-if="active !== 'history'" :to="{ path: '/admin/okr/history' }">{{ $t('okr.tab_history') }}</router-link>
       <router-link v-if="showTeam && active !== 'team'" :to="{ path: '/admin/okr/team', query: weekQuery }">{{ $t('okr.tab_team') }}</router-link>
     </nav>

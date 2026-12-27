@@ -15,7 +15,7 @@
           <span class="op-role">{{ roleLabel(ov.user.role) }}<template v-if="ov.user.teams?.length"> · {{ ov.user.teams.map(t => t.name).join(' / ') }}</template></span>
         </div>
         <div class="op-actions">
-          <router-link class="op-link" data-test="op-open-okr" :to="{ path: '/admin/okr', query: okrQuery }">{{ $t('okr.person.open_okr') }}</router-link>
+          <router-link class="op-link" data-test="op-open-okr" :to="{ path: '/admin/okr/weekly', query: okrQuery }">{{ $t('okr.person.open_okr') }}</router-link>
           <el-button v-if="canProxy" type="warning" plain size="small" data-test="op-proxy" @click="goProxy">{{ $t('okr.proxy.act') }}</el-button>
         </div>
       </header>
@@ -243,7 +243,7 @@ function pickPerson(id) {
   if (id && !sameId(id, userId.value)) router.push({ path: `/admin/okr/person/${id}`, query: route.query })
 }
 function goProxy() {
-  router.push({ path: '/admin/okr', query: { userId: userId.value, week: weekKeyNow.value } })
+  router.push({ path: '/admin/okr/weekly', query: { userId: userId.value, week: weekKeyNow.value } })
 }
 </script>
 

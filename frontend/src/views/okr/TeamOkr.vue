@@ -334,7 +334,7 @@ function openPerson(id) {
 
 /** 代操作: 进该人的周 OKR 页, 页面按 can.proxy 决定是否进代编辑 */
 function openProxy(id) {
-  router.push({ path: '/admin/okr', query: { week: weekKeyNow.value, userId: id } })
+  router.push({ path: '/admin/okr/weekly', query: { week: weekKeyNow.value, userId: id } })
 }
 
 function subText(row) {

@@ -73,7 +73,10 @@ export async function globalSetup() {
       FDE_LLM_STUB: '1',
       ENABLE_CRON: 'false',
       RATELIMIT_RELAX: 'true',
-      DEV_LOGIN: 'true'
+      DEV_LOGIN: 'true',
+      // 0.8.10 OKR-16 周 OKR 新旧切换: 存量周 OKR 用例用远古 / 远期测试年份写周计划, 这些年份放行(切换只对真实的 2026 / 2027 生效,
+      // okr27-switch 用例就打这两年验证 409 / 410)。生产不设这个变量。见 services/okr27Switch.js
+      OKR27_SWITCH_BYPASS_YEARS: process.env.OKR27_SWITCH_BYPASS_YEARS || '2000-2025,2028-2999'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   })

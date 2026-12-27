@@ -10,6 +10,9 @@ import { okrTick, okrMondayReminder } from '../services/okr.js'
 import { okrBlockerTick } from '../services/okrBlockers.js'
 import { okrRiskReminder } from '../services/okrRisk.js'
 import { okr27PeriodTick } from '../services/okr27Periods.js'
+import { okr27PlanTick } from '../services/okr27Plan.js'
+import { weeklySwitchOf } from '../services/okr27Switch.js'
+import { isoWeekOf } from '../services/okrRules.js'
 
 let started = false
 
@@ -44,13 +47,21 @@ export function startCronJobs() {
 
   // 周 OKR: 每小时一次 —— 保证本周周期存在(下周一自动生成新周期), 把过完的周归档(主管重开的不动)。幂等
   // 紧接着跑周一提醒: 自己判断「上海周一 10:00 后 + 本周 PLANNING」, 按通知表去重, 一周每人最多一条
-  const okrHourly = () => okrTick().then(t => okrMondayReminder().then(r => ({ ...t, remind: r })))
+  // 0.8.10 OKR-16: 周 OKR 已归档 / 停用的周(2026-W53 起)不再发「周 OKR 未提交」提醒
+  const okrHourly = () => okrTick().then(async (t) => {
+    const sw = await weeklySwitchOf(isoWeekOf())
+    if (sw.state) return { ...t, remind: { skipped: `weekly-okr-${sw.state.toLowerCase()}` } }
+    return okrMondayReminder().then(r => ({ ...t, remind: r }))
+  })
   setTimeout(() => runWithCatch('okrTick', okrHourly), 20 * 1000)
   setInterval(() => runWithCatch('okrTick', okrHourly), 60 * 60 * 1000)
 
   // 0.8.9 OKR 2.0 周期: 每小时一次, 当年缺了补上、12 月起生成下一年(唯一键幂等, 已生成的 0 新增)
   setTimeout(() => runWithCatch('okr27PeriodTick', () => okr27PeriodTick()), 25 * 1000)
   setInterval(() => runWithCatch('okr27PeriodTick', () => okr27PeriodTick()), 60 * 60 * 1000)
+  // 0.8.10 周时间规划: 每小时把「已提交且这周已开始(周一 00:00 起)」的规划推成进行中(误差 ≤ 1 小时)
+  setTimeout(() => runWithCatch('okr27PlanTick', () => okr27PlanTick()), 30 * 1000)
+  setInterval(() => runWithCatch('okr27PlanTick', () => okr27PlanTick()), 60 * 60 * 1000)
 
   // OKR 6.0 卡点到期提醒: 启动 10 分钟后一次, 之后每 24 小时。扫依赖截止日 ≤ 今天且 O 未完成的, 通知负责人与卡点人;
   // 按通知表去重(同一 O 同一天每人最多一条), 重启不重发。顺带把阶段逾期的阶段型 KR 推成 AT_RISK

@@ -247,7 +247,7 @@ describe('③ 接线', () => {
   test('路由 /admin/okr/goals; 周 OKR 原路由都在; 菜单 OKR 目标', () => {
     const r = read('router/index.js')
     assert.match(r, /path: 'okr\/goals', name: 'AdminOkrGoals', component: \(\) => import\('@\/views\/okr\/OkrGoals\.vue'\)/)
-    for (const name of ['AdminOkr', 'AdminOkrHistory', 'AdminOkrTeam', 'AdminOkrPerson']) assert.match(r, new RegExp(`name: '${name}'`))
+    for (const name of ['AdminOkr', 'AdminOkrWeek', 'AdminOkrWeekly', 'AdminOkrHistory', 'AdminOkrTeam', 'AdminOkrPerson']) assert.match(r, new RegExp(`name: '${name}'`))
     assert.match(read('views/admin/navMenu.js'), /'\/admin\/okr\/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled\('okr'\)/)
   })
 
@@ -266,8 +266,11 @@ describe('③ 接线', () => {
     assert.match(read('components/okr/Okr27SplitDialog.vue'), /splitDrafts\(props\.view\?\.parentOptions, picked\.value\)/)
   })
 
-  test('现有周 OKR 页面没被 0.8.9 改动引用(不 import okr27)', () => {
-    for (const f of ['views/okr/MyOkr.vue', 'views/okr/TeamOkr.vue', 'views/okr/OkrHistory.vue', 'views/okr/OkrPerson.vue']) assert.ok(!read(f).includes('okr27'), f)
+  test('现有周 OKR 页面不 import okr27 的模块(0.8.10 起只多一条归档灰条文案 okr27.week.*)', () => {
+    for (const f of ['views/okr/MyOkr.vue', 'views/okr/TeamOkr.vue', 'views/okr/OkrHistory.vue', 'views/okr/OkrPerson.vue']) {
+      assert.ok(!/from ['"][^'"]*okr27/.test(read(f)), f)
+      assert.ok(!/okr27\.(?!week\.)/.test(read(f)), `${f} 只用 okr27.week.* 文案`)
+    }
   })
 })
 

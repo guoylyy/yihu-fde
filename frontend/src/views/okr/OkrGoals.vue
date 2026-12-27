@@ -10,7 +10,7 @@
         <h2 class="okr27-title">{{ $t('okr27.title') }}</h2>
         <p class="okr27-sub">{{ $t('okr27.subtitle') }}</p>
       </div>
-      <router-link to="/admin/okr" class="okr27-weekly" data-test="okr27-weekly-link">{{ $t('okr27.weekly_link') }} →</router-link>
+      <router-link to="/admin/okr/week" class="okr27-weekly" data-test="okr27-weekly-link">{{ $t('okr27.week.menu') }} →</router-link>
     </header>
 
     <el-radio-group :model-value="tab" class="okr27-tabs" data-test="okr27-tabs" @update:model-value="setTab">

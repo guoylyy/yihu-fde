@@ -55,7 +55,22 @@ export const ERR = Object.freeze({
   GOAL_IN_USE: { code: 8416, status: 409 },
   AUTO_KR_READONLY: { code: 8420, status: 400 },
   GOAL_KR_NOT_WEEKLY: { code: 8421, status: 409 },
-  PERIOD_YEAR_INVALID: { code: 8422, status: 422 }
+  PERIOD_YEAR_INVALID: { code: 8422, status: 422 },
+  // 0.8.10 周时间规划(OKR-06 / 07 / 08 / 09)与新旧切换(OKR-16); 8410–8413 / 8430 / 8431 是文档 6.4 定好的
+  PLAN_OVER_CAPACITY: { code: 8410, status: 422 },
+  UNASSIGNED_REASON_REQUIRED: { code: 8411, status: 422 },
+  ITEM_DUPLICATED: { code: 8412, status: 409 },
+  PLAN_SETTLED: { code: 8413, status: 409 },
+  PLAN_INVALID: { code: 8417, status: 422 },
+  AVAILABLE_REASON_REQUIRED: { code: 8418, status: 422 },
+  ITEM_TARGET_REQUIRED: { code: 8419, status: 422 },
+  KR_NOT_LINKABLE: { code: 8423, status: 422 },
+  PLAN_WEEK_CLOSED: { code: 8424, status: 409 },
+  PLAN_FORBIDDEN: { code: 8425, status: 403 },
+  PLAN_NOT_AVAILABLE: { code: 8426, status: 422 },
+  ITEM_INVALID: { code: 8427, status: 422 },
+  ARCHIVED: { code: 8430, status: 409 },
+  WEEKLY_OKR_RETIRED: { code: 8431, status: 410 }
 })
 
 export class Okr27Error extends OkrRuleError {

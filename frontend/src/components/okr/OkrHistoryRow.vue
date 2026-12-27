@@ -1,7 +1,7 @@
 <template>
   <!-- 历史页的一周: 周号(进当周详情) + 完成率 / 自评 / 主管分 -->
   <li class="okr-hrow">
-    <router-link :to="{ path: '/admin/okr', query: { week: w.key, ...(ownerId ? { ownerId } : {}) } }">{{ w.key }}</router-link>
+    <router-link :to="{ path: '/admin/okr/weekly', query: { week: w.key, ...(ownerId ? { ownerId } : {}) } }">{{ w.key }}</router-link>
     <span v-if="!w.status" class="dim">{{ $t('okr.no_record') }}</span>
     <span v-else-if="!w.submitted" class="dim">{{ $t('okr.not_submitted_short') }}</span>
     <span v-else>

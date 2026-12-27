@@ -723,7 +723,13 @@ export const fde = {
     team: (period) => request('/api/okr/v27/goals/team?' + new URLSearchParams(clean({ period })).toString()),
     audit: (params = {}) => request('/api/okr/v27/goals/audit?' + new URLSearchParams(clean(params)).toString()),
     requestChange: ({ period, reason, objectives }, targetUserId) => request('/api/okr/plan/changes', { method: 'POST', body: JSON.stringify(withTarget({ period, reason, objectives }, targetUserId)) }),
-    changes: (period, status = 'PENDING') => request('/api/okr/plan/changes?' + new URLSearchParams(clean({ period, status })).toString())
+    changes: (period, status = 'PENDING') => request('/api/okr/plan/changes?' + new URLSearchParams(clean({ period, status })).toString()),
+    // 0.8.10 周时间规划 + 我的本周
+    timePlan: (week, userId) => request('/api/okr/v27/time-plan?' + new URLSearchParams(clean({ week, userId })).toString()),
+    saveTimePlan: (week, body) => request('/api/okr/v27/time-plan?' + new URLSearchParams(clean({ week })).toString(), { method: 'PUT', body: JSON.stringify(body) }),
+    submitTimePlan: (week, body = {}) => request('/api/okr/v27/time-plan/submit', { method: 'POST', body: JSON.stringify({ week, ...body }) }),
+    candidates: (params = {}) => request('/api/okr/v27/time-plan/candidates?' + new URLSearchParams(clean(params)).toString()),
+    actuals: (week, userId) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId })).toString())
   },
   reports: {
     projects: (params = {}) => {

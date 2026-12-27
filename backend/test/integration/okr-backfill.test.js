@@ -70,6 +70,10 @@ describe('周 OKR 补录(接口, 本年真实的过去周)', () => {
     // 4 个: 3 个给「过去 3 周补录」, 1 个给并发首建
     weeks = await freePastWeeks(4)
     if (weeks.length < 4) skipReason = `本年可用的空过去周不足 4 个(当前 ${weekKey(isoWeekOf())}), 跳过接口层补录用例`
+    // 0.8.10 OKR-16: 新旧切换后本年真实的周都已归档(2026)或停用(2027 起), 周 OKR 不再能补录 —— 接口层用例跳过,
+    // 切换本身由 okr27-switch.test.js 验证; 下面「服务层, 注入时间」的用例照跑
+    const probe = await a.get(`/api/okr/my?week=${weekKey(isoWeekOf())}`)
+    if (probe.data?.weeklySwitch?.state) skipReason = `OKR-16 切换后本年的周 OKR 只读(${probe.data.weeklySwitch.state}), 跳过接口层补录用例`
   })
 
   after(async () => {
@@ -185,7 +189,8 @@ describe('周 OKR 补录(接口, 本年真实的过去周)', () => {
     assert.equal(await prisma.okrCycle.count({ where: { year: w.year, weekNo: w.weekNo } }), 1)
   })
 
-  test('未来第 3 周建计划 → 仍拒绝, 文案指明只到下周; 不留下周期', async () => {
+  test('未来第 3 周建计划 → 仍拒绝, 文案指明只到下周; 不留下周期', async (t) => {
+    if (skipReason) return t.skip(skipReason)
     const w = shiftWeek(isoWeekOf(), 3)
     const existed = await cycleOf(w)
     const r = await a.post(`/api/okr/plan?week=${weekKey(w)}`, { objectives: plan(1) })
@@ -199,7 +204,8 @@ describe('周 OKR 补录(接口, 本年真实的过去周)', () => {
     assert.equal(await cycleOf(w), null)
   })
 
-  test('去年的周不能新建', async () => {
+  test('去年的周不能新建', async (t) => {
+    if (skipReason) return t.skip(skipReason)
     const cur = isoWeekOf()
     const w = { year: cur.year - 1, weekNo: 10 }
     if (await cycleOf(w)) return

@@ -12,6 +12,12 @@
       </span>
     </div>
 
+    <!-- 0.8.10 OKR-16: 2026 年及以前的周 OKR 归档只读(写接口 409), 顶部灰条; 2027 起的周停用 → load() 里直接跳「我的本周」 -->
+    <div v-if="data?.weeklySwitch?.state === 'ARCHIVED'" class="okr-archived-bar" role="status" data-test="okr-archived-bar">
+      {{ $t('okr27.week.archived_bar') }}
+      <router-link :to="{ path: '/admin/okr/week' }" class="okr-archived-link" data-test="okr-archived-go-week">{{ $t('okr27.week.go_week') }} →</router-link>
+    </div>
+
     <!-- OKR 10.0 连续未达成: 自己的 CRITICAL 红条 / WARN 黄条, 「看看」滚到那张 O 卡 -->
     <OkrRiskBars :bars="riskBars" :compact="isMobile" @look="lookRisk" />
 
@@ -741,6 +747,11 @@ async function load() {
     for (const o of d.objectives || []) {
       o.updatedKey = (o.updates?.length || 0) + ':' + (o.selfScore ?? '') + ':' + (o.managerScore ?? '')
     }
+    // 0.8.10 OKR-16: 2027 年起的周周 OKR 停用 → 跳「我的本周」并提示「2027 年起每周提交时间规划」
+    if (d.weeklySwitch?.state === 'RETIRED') {
+      router.replace({ path: '/admin/okr/week', query: { week: d.week || d.cycle?.key, from: 'legacy', ...(viewingOther.value && ownerId.value ? { userId: ownerId.value } : {}) } })
+      return
+    }
     data.value = d
     changeMode.value = false
     // 本人(或代管人)、可编辑、还没提交过 → 直接进入写计划。看别人且无代管权时 can.edit 本来就是 false
@@ -980,4 +991,6 @@ async function submitMiss() {
 .okr-dialog-sub { margin: 0 0 8px; font-weight: 600; }
 .okr-carry { margin-top: 8px; }
 .okr-dialog-warn { margin: 8px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+.okr-archived-bar { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--el-fill-color); color: var(--el-text-color-regular); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.okr-archived-link { color: var(--el-color-primary); text-decoration: none; }
 </style>

@@ -1,6 +1,11 @@
 <template>
   <!-- 某人最近 12 周: 完成率 + 自评/主管分折线。看别人时也不再放「历史」链接(同一页, 白占一个可点元素) -->
   <div class="okr-history" v-loading="loading">
+    <!-- 0.8.10 OKR-16: 2026 年及以前的周 OKR 归档只读; 2027 起看「我的本周」 -->
+    <div class="okr-archived-bar" role="status" data-test="okr-history-archived-bar">
+      {{ $t('okr27.week.archived_bar') }}
+      <router-link to="/admin/okr/week" class="okr-archived-link">{{ $t('okr27.week.go_week') }} →</router-link>
+    </div>
     <OkrWeekBar
       :year="cur.year" :week-no="cur.weekNo" :week-key="curKey" :active="'history'" :show-team="canTeam"
       @shift="() => {}" class="okr-hist-bar"
@@ -120,4 +125,6 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); chart?.d
 .okr-hist-cap { margin: 14px 0 0; font-size: 13px; font-weight: 600; }
 .okr-hist-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; font-size: 13px; }
 .okr-hist-more { margin-top: 8px; padding: 6px 0; border: 0; background: none; color: var(--el-color-primary); font-size: 13px; cursor: pointer; }
+.okr-archived-bar { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--el-fill-color); color: var(--el-text-color-regular); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.okr-archived-link { color: var(--el-color-primary); text-decoration: none; }
 </style>

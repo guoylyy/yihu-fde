@@ -80,6 +80,7 @@ import { getWeekPlan, saveWeekPlan, canWriteWeekPlan, CONTENT_MAX_BYTES as WEEK_
 import { confirmInfo, confirmOwner, confirmManager, createChange, listChanges, approveChange, rejectChange, cancelChange } from '../services/okrPlanConfirm.js'
 import { listAudit } from '../services/okrPlanAudit.js'
 import { resolvePeriod, createGoalChange } from '../services/okr27Goals.js'
+import { assertWeeklyWritable, weeklySwitchOf, weekOfObjective, weekOfKr, weekOfChange } from '../services/okr27Switch.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -112,6 +113,30 @@ function humanOnly(what) {
     if (!viaAssistant(req)) return next()
     res.status(403).json({ code: 8120, message: `助手不能代${what}, 请本人在 OKR 页面上操作` })
   }
+}
+
+// 0.8.10 OKR-16 新旧切换: 写接口先看这一周落在 okr27.startDate 哪一边 —— 2026 年及以前(含 2026-W53)409 ARCHIVED,
+// 2027-W01 起 410 WEEKLY_OKR_RETIRED(助手调用也一样, 所以放在 humanOnly 前面; 要权限点的评分 / 归档接口放在权限校验之后, 没权限的先 403)。读与导出照常。口径见 services/okr27Switch.js。
+// resolve(req) 拿不到周(参数不合法 / 对象不存在 / 年 / 季 / 月目标)时放行, 交给原接口报它自己的错
+function switchGuard(resolve) {
+  return async (req, res, next) => {
+    try {
+      await assertWeeklyWritable(await resolve(req))
+      next()
+    } catch (e) { fail(res, e, 'weekly-switch') }
+  }
+}
+const sw = {
+  week: req => parseWeek(req.query.week ?? req.body?.week),
+  // 不传 week 时: close-by-score 默认本周, close 默认上周(与下面路由的缺省一致)
+  weekOr: fallback => req => (req.body?.week || req.query.week ? parseWeek(req.query.week ?? req.body?.week) : fallback()),
+  toWeek: req => parseWeek(req.body?.toWeek ?? req.query.toWeek),
+  // 带 period 的是年度目标的变更申请, 不归周 OKR 管
+  change: req => ((req.body?.period ?? req.query.period) ? null : parseWeek(req.query.week ?? req.body?.week)),
+  objective: req => weekOfObjective(req.params.id),
+  bodyObjective: req => weekOfObjective(req.body?.objectiveId),
+  kr: req => weekOfKr(req.params.id),
+  changeId: req => weekOfChange(req.params.id)
 }
 
 function weekOf(req, res) {
@@ -163,7 +188,8 @@ async function weekPayload(req, res, { detail }) {
       window,
       owner: owner ? { id: String(owner.id), name: owner.name, username: owner.username, avatarUrl: owner.avatarUrl, role: owner.role } : { id: ownerId },
       objectives: [],
-      can: { create: creatable && (mine || proxy) && !viaAssistant(req), proxy, edit: false, progress: false, selfScore: false, managerScore: false, manageCycle: hasPermission(req.user, 'okr.cycle.manage') }
+      weeklySwitch: await weeklySwitchOf(week),
+      can: switchable(await weeklySwitchOf(week), { create: creatable && (mine || proxy) && !viaAssistant(req), proxy, edit: false, progress: false, selfScore: false, managerScore: false, manageCycle: hasPermission(req.user, 'okr.cycle.manage') })
     })
   }
   const data = await personWeek(cycle, ownerId, { detail })
@@ -199,7 +225,18 @@ async function weekPayload(req, res, { detail }) {
     closeByScore: isBoss(req) && hasPermission(req.user, 'okr.score.manager') && data.cycle.status !== 'CLOSED',
     manageCycle: hasPermission(req.user, 'okr.cycle.manage')
   }
+  // 0.8.10 OKR-16: 归档 / 停用的周所有写入口关掉(接口同样 409 / 410), 页面据 weeklySwitch 出灰条或跳「我的本周」
+  data.weeklySwitch = await weeklySwitchOf(week)
+  if (data.weeklySwitch.state) data.can = switchedOff(data.can)
   ok(res, forViewer(req.user, ownerId, data, scoreScope))
+}
+
+const switchable = (sw, can) => (sw.state ? switchedOff(can) : can)
+
+/** 切换后只读: 写类开关全关, 查看类(viewAudit / scoreOwner / proxy / manageCycle 以外的)保留 */
+function switchedOff(can) {
+  const WRITE = ['create', 'edit', 'confirmOwner', 'confirmManager', 'requestChange', 'progress', 'selfScore', 'managerScore', 'closeByScore']
+  return { ...can, ...Object.fromEntries(WRITE.filter(k => k in can).map(k => [k, false])) }
 }
 
 // ---------------------------------------------------------------- 读
@@ -359,11 +396,11 @@ async function plan(req, res, submit) {
   ok(res, data)
 }
 
-router.post('/plan', humanOnly('写或改本周计划'), async (req, res) => {
+router.post('/plan', switchGuard(sw.week), humanOnly('写或改本周计划'), async (req, res) => {
   try { await plan(req, res, false) } catch (e) { fail(res, e, 'plan') }
 })
 
-router.post('/plan/submit', humanOnly('提交本周计划'), async (req, res) => {
+router.post('/plan/submit', switchGuard(sw.week), humanOnly('提交本周计划'), async (req, res) => {
   try { await plan(req, res, true) } catch (e) { fail(res, e, 'plan/submit') }
 })
 
@@ -384,7 +421,7 @@ function subjectOf(req, res) {
 }
 
 // 员工确认: 自己; 代确认带 targetUserId(代管权限同 /plan)
-router.post('/plan/confirm-owner', humanOnly('确认 OKR'), async (req, res) => {
+router.post('/plan/confirm-owner', switchGuard(sw.week), humanOnly('确认 OKR'), async (req, res) => {
   try {
     const week = weekOf(req, res)
     if (!week) return
@@ -398,7 +435,7 @@ router.post('/plan/confirm-owner', humanOnly('确认 OKR'), async (req, res) => 
 })
 
 // 主管确认: { week, userId }。ADMIN 或本团队 MANAGER; 非 ADMIN 不能确认自己的, ADMIN 可以确认任何人(含自己)
-router.post('/plan/confirm-manager', humanOnly('确认 OKR'), async (req, res) => {
+router.post('/plan/confirm-manager', switchGuard(sw.week), humanOnly('确认 OKR'), async (req, res) => {
   try {
     const week = weekOf(req, res)
     if (!week) return
@@ -427,7 +464,7 @@ router.get('/plan/confirm-status', async (req, res) => {
 
 // 变更申请: { week, targetUserId?, reason*, objectives? }(objectives 省略 = 用当前计划)
 // 0.8.9: 带 period(如 2027)= 已锁定的年度目标的变更申请, objectives 与 POST /api/okr/v27/goals 同形; 审批 / 驳回 / 撤回 / 列表共用下面的接口
-router.post('/plan/changes', humanOnly('提交 OKR 变更申请'), async (req, res) => {
+router.post('/plan/changes', switchGuard(sw.change), humanOnly('提交 OKR 变更申请'), async (req, res) => {
   try {
     const rawPeriod = req.body?.period ?? req.query.period
     if (rawPeriod != null && rawPeriod !== '') {
@@ -461,7 +498,7 @@ router.get('/plan/changes', async (req, res) => {
   } catch (e) { fail(res, e, 'plan/changes') }
 })
 
-router.post('/plan/changes/:id/approve', humanOnly('审批 OKR 变更申请'), async (req, res) => {
+router.post('/plan/changes/:id/approve', switchGuard(sw.changeId), humanOnly('审批 OKR 变更申请'), async (req, res) => {
   try {
     const c = await approveChange({ id: req.params.id, actorId: req.user.id, scope: await decideScope(req), note: req.body?.note, isAdmin: isBoss(req) })
     await logInternalAction(req, 'okr.plan.change-approve', { resourceType: 'okr_plan_change', resourceId: c.id, details: { week: c.week, ...(c.period ? { period: c.period } : {}), ownerId: c.owner?.id, diffCount: c.diffCount, ...(c.selfDecide ? { selfDecide: true } : {}) } })
@@ -469,7 +506,7 @@ router.post('/plan/changes/:id/approve', humanOnly('审批 OKR 变更申请'), a
   } catch (e) { fail(res, e, 'plan/changes approve') }
 })
 
-router.post('/plan/changes/:id/reject', humanOnly('审批 OKR 变更申请'), async (req, res) => {
+router.post('/plan/changes/:id/reject', switchGuard(sw.changeId), humanOnly('审批 OKR 变更申请'), async (req, res) => {
   try {
     const c = await rejectChange({ id: req.params.id, actorId: req.user.id, scope: await decideScope(req), note: req.body?.note, isAdmin: isBoss(req) })
     await logInternalAction(req, 'okr.plan.change-reject', { resourceType: 'okr_plan_change', resourceId: c.id, details: { week: c.week, ownerId: c.owner?.id, ...(c.selfDecide ? { selfDecide: true } : {}) } })
@@ -477,7 +514,7 @@ router.post('/plan/changes/:id/reject', humanOnly('审批 OKR 变更申请'), as
   } catch (e) { fail(res, e, 'plan/changes reject') }
 })
 
-router.post('/plan/changes/:id/cancel', humanOnly('撤回 OKR 变更申请'), async (req, res) => {
+router.post('/plan/changes/:id/cancel', switchGuard(sw.changeId), humanOnly('撤回 OKR 变更申请'), async (req, res) => {
   try {
     ok(res, await cancelChange({ id: req.params.id, actorId: req.user.id }))
   } catch (e) { fail(res, e, 'plan/changes cancel') }
@@ -578,7 +615,7 @@ function namedWeek(req, res, field) {
 }
 
 // 从某周复制: { fromWeek, toWeek, targetUserId?, objectiveIds? } → { createdObjectives, createdKrs, skipped, overdueBlockers, ... }
-router.post('/plan/copy-from-week', humanOnly('复制计划'), async (req, res) => {
+router.post('/plan/copy-from-week', switchGuard(sw.toWeek), humanOnly('复制计划'), async (req, res) => {
   try {
     const from = namedWeek(req, res, 'fromWeek')
     if (!from) return
@@ -598,7 +635,7 @@ router.post('/plan/copy-from-week', humanOnly('复制计划'), async (req, res) 
 })
 
 // 粘贴 Markdown 批量建: { week, text, targetUserId?, mode: preview|apply }。preview 不落库(已提交的周也能看); apply 写草稿并审计 okr.plan.bulk
-router.post('/plan/bulk-import', humanOnly('批量导入计划'), async (req, res) => {
+router.post('/plan/bulk-import', switchGuard(req => (req.body?.mode === 'apply' ? sw.week(req) : null)), humanOnly('批量导入计划'), async (req, res) => {
   try {
     const week = weekOf(req, res)
     if (!week) return
@@ -696,7 +733,7 @@ router.delete('/decisions/:id', async (req, res) => {
 
 // ---------------------------------------------------------------- 进展
 
-router.post('/objectives/:id/updates', async (req, res) => {
+router.post('/objectives/:id/updates', switchGuard(sw.objective), async (req, res) => {
   try {
     const b = req.body || {}
     const t = await targetOf(req)
@@ -713,7 +750,7 @@ router.post('/objectives/:id/updates', async (req, res) => {
   } catch (e) { fail(res, e, 'updates') }
 })
 
-router.patch('/krs/:id', async (req, res) => {
+router.patch('/krs/:id', switchGuard(sw.kr), async (req, res) => {
   try {
     const b = req.body || {}
     const t = await targetOf(req)
@@ -730,7 +767,7 @@ router.patch('/krs/:id', async (req, res) => {
 })
 
 // KR 完成开关: { done: true|false }。true → DONE(值拉满); false → MISSED(明确未完成, 数值型进度不动)
-router.post('/krs/:id/complete', async (req, res) => {
+router.post('/krs/:id/complete', switchGuard(sw.kr), async (req, res) => {
   try {
     const b = req.body || {}
     const t = await targetOf(req)
@@ -750,7 +787,7 @@ router.post('/krs/:id/complete', async (req, res) => {
 
 // ---------------------------------------------------------------- 评分
 
-router.post('/self-score', async (req, res) => {
+router.post('/self-score', switchGuard(sw.bodyObjective), async (req, res) => {
   try {
     const b = req.body || {}
     const t = await targetOf(req)
@@ -762,7 +799,7 @@ router.post('/self-score', async (req, res) => {
   } catch (e) { fail(res, e, 'self-score') }
 })
 
-router.post('/manager-score', humanOnly('打主管评分'), requirePermission('okr.score.manager'), async (req, res) => {
+router.post('/manager-score', humanOnly('打主管评分'), requirePermission('okr.score.manager'), switchGuard(sw.bodyObjective), async (req, res) => {
   try {
     const b = req.body || {}
     // 范围: ADMIN 不限; MANAGER 只能评本团队成员(自己的 O 放给服务端报 8109)。O 不存在交给服务端报 404
@@ -779,7 +816,7 @@ router.post('/manager-score', humanOnly('打主管评分'), requirePermission('o
   } catch (e) { fail(res, e, 'manager-score') }
 })
 
-router.post('/objectives/:id/miss', humanOnly('填写未达成原因'), async (req, res) => {
+router.post('/objectives/:id/miss', switchGuard(sw.objective), humanOnly('填写未达成原因'), async (req, res) => {
   try {
     const b = req.body || {}
     const t = await targetOf(req)
@@ -1008,7 +1045,7 @@ router.put('/settings/limits', humanOnly('修改 OKR 数量上限'), async (req,
 // OKR 3.0 正常流程: 主管(ADMIN)把这周已提交的 O 都评完分 → 一键完成本周(CLOSED), 之后全部只读。
 // 不再需要「开启本周」; 不传 week 默认本周。
 // 0.5.8: okr.score.manager 放开给 MANAGER 后, 归档另加 role=ADMIN —— 锁的是全公司这一周
-router.post('/cycle/close-by-score', humanOnly('完成本周评分并归档'), requirePermission('okr.score.manager'), async (req, res) => {
+router.post('/cycle/close-by-score', humanOnly('完成本周评分并归档'), requirePermission('okr.score.manager'), switchGuard(sw.weekOr(() => isoWeekOf())), async (req, res) => {
   try {
     if (!isBoss(req)) return res.status(403).json({ code: 8118, message: '关闭本周是老板的动作' })
     const week = req.body?.week || req.query.week ? weekOf(req, res) : isoWeekOf()
@@ -1035,7 +1072,7 @@ router.post('/cycle/close-by-score', humanOnly('完成本周评分并归档'), r
 
 // ADMIN 应急: 归档 / 重开(重开必须写原因留审计)。OKR 3.0 正常流程用不到, 归档走上面的 close-by-score
 // 归档: 不传 week 默认上周(周一归档上周); 定时任务走 okrTick, 不经这里
-router.post('/cycle/close', humanOnly('归档周期'), requirePermission('okr.cycle.manage'), async (req, res) => {
+router.post('/cycle/close', humanOnly('归档周期'), requirePermission('okr.cycle.manage'), switchGuard(sw.weekOr(() => shiftWeek(isoWeekOf(), -1))), async (req, res) => {
   try {
     const week = req.body?.week || req.query.week ? weekOf(req, res) : shiftWeek(isoWeekOf(), -1)
     if (!week) return
@@ -1047,7 +1084,7 @@ router.post('/cycle/close', humanOnly('归档周期'), requirePermission('okr.cy
   } catch (e) { fail(res, e, 'cycle/close') }
 })
 
-router.post('/cycle/reopen', humanOnly('重开周期'), requirePermission('okr.cycle.manage'), async (req, res) => {
+router.post('/cycle/reopen', humanOnly('重开周期'), requirePermission('okr.cycle.manage'), switchGuard(sw.week), async (req, res) => {
   try {
     const week = weekOf(req, res)
     if (!week) return

@@ -14,6 +14,13 @@
 //   GET  /goals/audit?level=&period=&userId=                            修改记录(本人 / 主管评分范围)
 // 年度目标锁定后的变更申请走 /api/okr/plan/changes(带 period)。
 // 助手(MCP)只能读, 写接口一律 403(与周 OKR 计划同一原则)。
+//
+// 0.8.10(P0-a 第二半): 周时间规划(OKR-06 / 07 / 08 / 09)+ 我的本周的计划 h / 已用 h(OKR-13)。口径见 services/okr27Plan.js
+//   GET  /time-plan?week=2027-W02&userId=     某人这周的规划(条目、可用工时、状态、可挂的 KR); 看别人同年度目标的范围
+//   PUT  /time-plan?week=  { availableHours?, availableReasonType?, availableReason?, note?, items }   保存(草稿只查格式; 已提交的按提交口径)
+//   POST /time-plan/submit { week, ...同 PUT; 不带 items = 按已存的提交 }                           提交(即生效, 不要主管确认)
+//   GET  /time-plan/candidates?week=&tab=tasks|pool|projects|chores|krs&q=&page=                    添加条目的 5 个来源
+//   GET  /time-plan/actuals?week=&userId=     本周 SUBMITTED + APPROVED 工时汇总(按功能 / 分类; 完整匹配是 P0-b)
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -25,6 +32,7 @@ import {
   resolvePeriod, goalsView, saveGoals, confirmYear, lockYear, goalTeam, goalAudit, currentPayload, assertCanView
 } from '../services/okr27Goals.js'
 import prisma from '../lib/prisma.js'
+import { resolveWeekPeriod, planView, savePlan, candidates, actuals } from '../services/okr27Plan.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -187,6 +195,77 @@ router.get('/goals/audit', async (req, res) => {
     if (owner) await assertCanView(req.user, owner)
     ok(res, { ownerId, ...(await goalAudit(period, ownerId, { limit: req.query.limit })) })
   } catch (e) { fail(res, e, 'goals/audit') }
+})
+
+// ---------------------------------------------------------------- 周时间规划(OKR-06 / 07 / 08 / 09 / 13)
+
+function planHumanOnly(what) {
+  return (req, res, next) => {
+    if (!viaAssistant(req)) return next()
+    res.status(403).json({ code: 8425, error: 'PLAN_FORBIDDEN', message: `助手不能代${what}，请本人在「我的本周」页面上操作` })
+  }
+}
+
+const weekParam = req => req.query.week ?? req.body?.week
+
+router.get('/time-plan', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    ok(res, await planView({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId: subjectOf(req), wk }))
+  } catch (e) { fail(res, e, 'time-plan') }
+})
+
+/** 提交时不带 items: 用已存的那一版(可用工时 / 原因 / 条目原样) */
+async function storedBody(userId, wk) {
+  const v = await planView({ viewer: { id: userId }, ownerId: userId, wk })
+  return {
+    availableHours: v.plan?.availableHours, availableReasonType: v.plan?.availableReasonType, availableReason: v.plan?.availableReason, note: v.plan?.note,
+    items: v.items.map(i => ({ ...i, status: i.statusSource === 'MANUAL' ? i.status : null }))
+  }
+}
+
+async function writePlan(req, res, submit) {
+  if (req.body?.userId != null && String(req.body.userId) !== String(req.user.id)) throw new Okr27Error('PLAN_FORBIDDEN', '时间规划只能本人编辑')
+  const wk = await resolveWeekPeriod(weekParam(req))
+  const body = submit && !Array.isArray(req.body?.items) ? await storedBody(req.user.id, wk) : req.body
+  const r = await savePlan({ userId: req.user.id, wk, body, submit })
+  if (r.submitted || r.resaved) {
+    await logInternalAction(req, r.submitted ? 'okr27.timeplan.submit' : 'okr27.timeplan.save', {
+      resourceType: 'okr27_time_plan', resourceId: r.planId,
+      details: { week: `${wk.week.year}-W${String(wk.week.weekNo).padStart(2, '0')}`, status: r.status, lateSubmit: r.lateSubmit, plannedHours: r.summary.plannedHours, availableHours: r.summary.availableHours, items: r.summary.itemCount, unassignedHours: r.summary.unassignedHours, links: r.links }
+    })
+  }
+  const view = await planView({ viewer: req.user, ownerId: String(req.user.id), wk })
+  ok(res, { ...view, saved: { submitted: r.submitted, resaved: r.resaved, lateSubmit: r.lateSubmit, links: r.links } })
+}
+
+router.put('/time-plan', planHumanOnly('编辑时间规划'), async (req, res) => {
+  try { await writePlan(req, res, false) } catch (e) { fail(res, e, 'time-plan put') }
+})
+
+router.post('/time-plan/submit', planHumanOnly('提交时间规划'), async (req, res) => {
+  try { await writePlan(req, res, true) } catch (e) { fail(res, e, 'time-plan/submit') }
+})
+
+router.get('/time-plan/candidates', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const tab = String(req.query.tab || 'tasks').toLowerCase()
+    ok(res, await candidates({ userId: req.user.id, wk, tab, q: req.query.q, page: req.query.page }))
+  } catch (e) { fail(res, e, 'time-plan/candidates') }
+})
+
+router.get('/time-plan/actuals', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const ownerId = subjectOf(req)
+    if (ownerId !== String(req.user.id)) {
+      const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: { id: true, role: true } })
+      if (!owner) throw new Okr27Error('BAD_REQUEST', '用户不存在')
+      await assertCanView(req.user, owner, { viaAssistant: viaAssistant(req) })
+    }
+    ok(res, await actuals({ ownerId, wk }))
+  } catch (e) { fail(res, e, 'time-plan/actuals') }
 })
 
 export default router

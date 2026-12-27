@@ -1751,6 +1751,7 @@ model Okr27Period {
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   objectives OkrObjective[]
+  timePlans  Okr27TimePlan[]
 
   @@unique([type, year, seq])
   @@index([parentId])
@@ -1777,6 +1778,88 @@ model Okr27GoalState {
   @@unique([periodId, ownerId])
   @@index([ownerId])
   @@map("okr27_goal_states")
+}
+
+// 0.8.10 周时间规划(OKR-06 / 09): 一人一周一张(period = WEEK)。DRAFT → SUBMITTED(提交即生效, 不要主管确认: 老板 Q2)
+// → IN_PROGRESS(进入该周周一 00:00, cron 推进) → SETTLED(P0-b 周结算)。周一 24:00 之后提交 lateSubmit(首周 W01 不计)。
+// available_reason_type: LEAVE / TRIP / TRAINING / OTHER(改了可用工时才要); settle_snapshot 留给 P0-b
+model Okr27TimePlan {
+  id                  BigInt    @id @default(autoincrement())
+  userId              BigInt    @map("user_id")
+  periodId            BigInt    @map("period_id")
+  cycleId             BigInt?   @map("cycle_id")
+  availableHours      Decimal   @map("available_hours") @db.Decimal(5, 2)
+  availableReasonType String?   @map("available_reason_type") @db.VarChar(20)
+  availableReason     String?   @map("available_reason") @db.VarChar(200)
+  status              String    @default("DRAFT") @db.VarChar(20)
+  submittedAt         DateTime? @map("submitted_at")
+  lateSubmit          Boolean   @default(false) @map("late_submit")
+  settledAt           DateTime? @map("settled_at")
+  settleSnapshot      Json?     @map("settle_snapshot")
+  note                String?   @db.VarChar(500)
+  operatorId          BigInt?   @map("operator_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  period Okr27Period          @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  items  Okr27TimePlanItem[]
+
+  @@unique([userId, periodId])
+  @@index([periodId, status])
+  @@map("okr27_time_plans")
+}
+
+// 规划条目: kind TASK(功能) / REQ_DOC(整份需求文档) / CHORE(事务类, workCategory 同工时分类)。
+// krId 空 = 未归属(提交时要有 4–100 字说明)。liveTaskId = 未删除的 TASK 条目的 taskId(同一规划内 task 唯一, 见迁移注释)
+model Okr27TimePlanItem {
+  id                BigInt    @id @default(autoincrement())
+  planId            BigInt    @map("plan_id")
+  seq               Int       @default(1)
+  kind              String    @db.VarChar(10)
+  taskId            BigInt?   @map("task_id")
+  liveTaskId        BigInt?   @map("live_task_id")
+  requirementDocId  BigInt?   @map("requirement_doc_id")
+  projectId         BigInt?   @map("project_id")
+  workCategory      String?   @map("work_category") @db.VarChar(20)
+  krId              BigInt?   @map("kr_id")
+  plannedHours      Decimal?  @map("planned_hours") @db.Decimal(5, 2)
+  expectedOutput    String?   @map("expected_output") @db.VarChar(200)
+  status            String    @default("TODO") @db.VarChar(10) // TODO|DOING|DONE
+  statusSource      String    @default("AUTO") @map("status_source") @db.VarChar(10) // AUTO|MANUAL
+  unassignedReason  String?   @map("unassigned_reason") @db.VarChar(100)
+  carriedFromItemId BigInt?   @map("carried_from_item_id")
+  deletedAt         DateTime? @map("deleted_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  plan Okr27TimePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, liveTaskId])
+  @@index([planId, deletedAt])
+  @@index([taskId])
+  @@index([krId])
+  @@map("okr27_time_plan_items")
+}
+
+// 人 + 功能 / 需求文档 → KR 的关联(5.2): 规划提交时写入(source=PLAN)。同一人同一目标在同一期(同一个月 / 季度)
+// 只有一条有效关联(validTo 空), 换挂时旧的记 validTo, 不删
+model Okr27KrLink {
+  id         BigInt    @id @default(autoincrement())
+  ownerId    BigInt    @map("owner_id")
+  krId       BigInt    @map("kr_id")
+  targetType String    @map("target_type") @db.VarChar(10) // TASK|REQ_DOC
+  targetId   BigInt    @map("target_id")
+  source     String    @default("PLAN") @db.VarChar(10) // PLAN|MANUAL
+  planId     BigInt?   @map("plan_id")
+  validFrom  DateTime  @map("valid_from") @db.Date
+  validTo    DateTime? @map("valid_to") @db.Date
+  createdBy  BigInt    @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([ownerId, targetType, targetId])
+  @@index([krId])
+  @@map("okr27_kr_links")
 }
 
 // OKR 5.0: O 挂项目(一个 O 可挂多个项目, 空 = 个人发展类 O)。结构化归属, 与 okr_project_docs(叙述)并存。
