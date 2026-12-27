@@ -1,3 +1,24 @@
+## 0.8.9
+
+### OKR 2.0（P0-a1）：2027 周期 + 年 / 季 / 月目标录入与校验 + 两种自动 KR 类型
+- **起因**：老板 12-26 已评审通过 `docs/需求-OKR-2027-v2.md`。本版做 P0-a 的前一半，包括 OKR-01 周期生成、OKR-02 年度目标、OKR-03 季度目标、OKR-04 月度目标、OKR-05 自动 KR 类型。周时间规划、我的本周、自动计算 / 结算、树视图、新旧切换留给 0.8.10。**现有周 OKR 页面和接口不变。**
+- **老板已拍板的口径**（已写进代码注释）：Q2 周规划提交即生效（本版不涉及）。**年度目标仍需主管确认**。Q6 年度目标到截止日还没提交时，主管可以代填，记录操作人（走现有代管口径）。Q3 未归属只提示、不拦截。Q4 验收功能数只算负责人（本版只存类型，计算在 P0-b）。
+- **数据**：migration `20261229000000_okr27_periods_goals`：
+  - 新表 `okr27_periods`：type 为 YEAR / QUARTER / MONTH / WEEK，另有 year、seq、start_date、end_date、parent_id、month_of_week、status、settled_at，唯一键 `(type, year, seq)`。
+  - 新表 `okr27_goal_states`：每人每个年度一行，status 为 DRAFT / SUBMITTED / CONFIRMED / LOCKED，记录提交、确认、锁定的人和时间，以及代填时的 operator_id。
+  - `okr_objectives` 加 `period_id`、`parent_objective_id`，`cycle_id` 改为可空。
+  - `okr_key_results.metric_type` 改为 VARCHAR(20)，并加 `parent_kr_id`、`rollup_weight`、`auto_value`、`auto_progress`、`auto_computed_at`。
+  - `okr_plan_changes` / `okr_plan_audits` 加 `period_id`（`cycle_id` 可空）。
+  - `app_settings` 写入 `okr27.startDate=2027-01-01`。
+- **周期（OKR-01）**：每年生成 1 个年、4 个季、12 个月、52 或 53 个 ISO 周。2027-W01 是 01-04 至 01-10，W52 是 12-27 至 2028-01-02。跨月的周按周四所在的月归属，例如 W13（03-29 至 04-04）归 4 月 / Q2。重复生成不会多出行（`createMany skipDuplicates`）。cron 每小时检查一次：今年一定生成，12 月起同时生成下一年。「生成下一年」的下一年 = max(今年, 起始年) + 1，所以现在是 2028。ADMIN 在「系统设置 → OKR → 周期」看年 / 季 / 月 / 周四个页签；点「生成 2028 周期」会弹二次确认「将生成 1/4/12/52 个周期，确定？」，生成齐后按钮置灰。普通员工看不到这一页，调接口返回 403。
+- **年度目标（OKR-02）**：1–3 个 O，每个 O 2–5 条 KR。O 权重合计 100，每个 O 的 KR 权重合计 100。KR 必须量化，目标值 > 0。提交时逐字段校验，错误原文标在对应字段下（如「O 权重合计 90，要等于 100」「“交付”的 KR 需要 2–5 个，当前 1 个」）。合法提交后状态为 SUBMITTED，并通知主管。主管在「团队确认」里点确认后变为 CONFIRMED，重复确认返回 409。CONFIRMED 之后再改，状态回到 SUBMITTED。LOCKED 状态下保存返回 409，只能走 `/plan/changes` 变更申请（带 `period`，审批 / 驳回 / 撤回沿用现有接口）。本版没有 01-15 自动锁定，只有 ADMIN 手动锁定（`POST /goals/lock`），自动锁定在 P0-b。
+- **季度 / 月度（OKR-03 / 04）**：从上级 KR 拆解，每条 KR 必须挂 `parentKrId`，挂的必须是自己上级周期的 KR，挂别人的返回 403。拆解时目标值默认 = 年目标 ÷ 4 或季目标 ÷ 3，可以改。百分比类型保留上级值，是否类型为 1，阶段类型四舍五入。拆解权重默认均分。没有年度目标时，「从年度拆解」按钮置灰并提示「请先提交年度目标」，接口返回 422 `YEAR_REQUIRED`。没有季度目标时返回 422 `QUARTER_REQUIRED`。编辑窗口：季度从季初前 7 天开放，月度从上月倒数第 5 个工作日开放，未到时间返回 422 `PERIOD_NOT_OPEN`。本期开始后修改目标值或上级要写原因（4–200 字）。每月最后 5 个工作日，月度页提示「下月还没有月度 KR，周规划将无法挂目标」（只在页面提示，不推送）。
+- **自动 KR（OKR-05）**：类型下拉新增两项：「按工时自动算（h）」`AUTO_HOURS` 和「按验收功能数自动算（个）」`AUTO_FEATURES`。选中后「当前值」只读，旁边小字「系统按工时/验收自动计算」，目标值必填且 > 0。在页面上或通过 MCP 用 `PATCH /krs/:id` 手改当前值，返回 400 `AUTO_KR_READONLY`（8420）；完成 KR、带 krId 的进展记录同理。
+- **接口**：`/api/okr/v27`，包括 `GET /periods`、`POST /periods/generate`（ADMIN）、`GET/POST /goals`、`POST /goals/submit`、`POST /goals/confirm`、`POST /goals/lock`、`GET /goals/team`、`GET /goals/audit`。错误码区间 8400–8449：8401 YEAR_REQUIRED、8402 QUARTER_REQUIRED、8403 PARENT_KR_REQUIRED、8404 GOAL_INVALID（data.errors 带字段 path）、8405 GOAL_LOCKED、8406 GOAL_FORBIDDEN、8407 GOAL_STATE、8408 PERIOD_NOT_FOUND、8409 PARENT_KR_INVALID、8414 PERIOD_NOT_OPEN、8415 REASON_REQUIRED、8416 GOAL_IN_USE、8420 AUTO_KR_READONLY、8421 GOAL_KR_NOT_WEEKLY（周 OKR 接口不能改新体系的 KR）、8422 PERIOD_YEAR_INVALID。
+- **权限**（在服务层校验，不只是隐藏按钮）：员工只能看、改自己的目标。主管看本团队、确认下属，范围与 managerScoreScope 一致；非 ADMIN 不能确认自己的目标。ADMIN 可以看全部，可以锁定。工程师看别人的目标返回 403，非主管确认返回 403。
+- **界面**：菜单「项目交付」下新增「OKR 目标」（`/admin/okr/goals`，okr 模块开着就全员可见），有年度 / 季度 / 月度 / 团队确认四个页签，可左右切换周期。编辑抽屉在 375 宽度下全屏，错误红字标在对应字段下。拆解弹窗左边勾选上级 KR，右边是带默认值的草稿；点下一步进入编辑抽屉，确认后保存。周 OKR 页面不变。
+- **测试**：后端 integration 7（`okr27-goals`，测试年份 2002–2009 / 2990–2999）+ lib 14（`okr27-rules`）；前端 19（`okr27-goals`），nav-menu 加 OKR 目标。周 OKR 回归 354 条全过。
+
 ## 0.8.8
 
 ### 需求文档：执行状态管起来（待开始 / 进行中 / 已上线）+ 提交人 / 批准人 / 负责人
