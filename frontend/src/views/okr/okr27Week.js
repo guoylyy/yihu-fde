@@ -26,7 +26,7 @@ export function mondayOf(key) {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
 }
 
-/** 旧周 OKR 的周(周一早于新体系起始日, 含 2026-W53) */
+/** 旧周 OKR 的周(周一早于新体系起始日, 含 2026-W53; 2026-W53 跨年周在旧页照旧可写, 0.8.10a) */
 export function isLegacyWeek(key, startDate = START_DATE) {
   const m = mondayOf(key)
   return !!m && m < startDate

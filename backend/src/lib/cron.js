@@ -48,7 +48,7 @@ export function startCronJobs() {
 
   // 周 OKR: 每小时一次 —— 保证本周周期存在(下周一自动生成新周期), 把过完的周归档(主管重开的不动)。幂等
   // 紧接着跑周一提醒: 自己判断「上海周一 10:00 后 + 本周 PLANNING」, 按通知表去重, 一周每人最多一条
-  // 0.8.10 OKR-16: 周 OKR 已归档 / 停用的周(2026-W53 起)不再发「周 OKR 未提交」提醒
+  // 0.8.10 OKR-16: 周 OKR 已归档 / 停用的周(2027-W01 起; 2026-W53 跨年周照旧提醒, 0.8.10a)不再发「周 OKR 未提交」提醒
   const okrHourly = () => okrTick().then(async (t) => {
     const sw = await weeklySwitchOf(isoWeekOf())
     if (sw.state) return { ...t, remind: { skipped: `weekly-okr-${sw.state.toLowerCase()}` } }

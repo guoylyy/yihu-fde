@@ -253,16 +253,24 @@ export function autoItemStatus(item, { task = null, doc = null } = {}) {
 // ---------------------------------------------------------------- 新旧切换(OKR-16)
 
 /**
- * 周 OKR 的这一周在新体系下的状态:
- *   周一早于 okr27.startDate → 'ARCHIVED'(2026 年及以前, 含 2026-W53, 写接口 409)
- *   周一不早于 startDate     → 'RETIRED'(2027-W01 起周 OKR 停用, 写接口 410)
+ * 周 OKR 的这一周在新体系下的状态(三态, 0.8.10a 起按需求 §5.5):
+ *   整周都在 okr27.startDate 之前(周日 < startDate)→ 'ARCHIVED'(如 2026-W52 及以前, 写接口 409)
+ *   周一不早于 startDate                         → 'RETIRED'(2027-W01 起周 OKR 停用, 写接口 410)
+ *   跨过起始日的那一周(2026-W53: 12-28 ~ 01-03)  → null(属于 2026 年, 照旧按旧的周 OKR 可写, 新体系时间规划不开)
  *   startDate 为 'off'(回滚开关)或这一年在 bypassYears 里 → null(照旧可写)
  * bypassYears 只给测试后端用(环境变量 OKR27_SWITCH_BYPASS_YEARS), 生产不设
  */
 export function weeklySwitchState(weekStartKey, { startDate, enabled = true, year = null, bypassYears = null } = {}) {
   if (!enabled || !startDate) return null
   if (year != null && bypassYears && bypassYears.has(Number(year))) return null
-  return weekStartKey < startDate ? 'ARCHIVED' : 'RETIRED'
+  if (weekStartKey >= startDate) return 'RETIRED'
+  if (addDays(weekStartKey, 6) < startDate) return 'ARCHIVED'
+  return null // 桥接周
+}
+
+/** 跨过新体系起始日的那一周(周一早于起始日、周日不早于): 旧周 OKR 照旧可写, 时间规划不开 */
+export function isBridgeWeek(weekStartKey, startDate) {
+  return !!startDate && weekStartKey < startDate && addDays(weekStartKey, 6) >= startDate
 }
 
 /** '2000-2025,2028-2999' → Set<year>; 坏段忽略 */

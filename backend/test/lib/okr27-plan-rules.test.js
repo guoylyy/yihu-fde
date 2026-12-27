@@ -3,7 +3,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseWorkdayConfig, weekWorkdays, defaultAvailableHours, isLateSubmit, deadlineOf, normalizeTimePlan, duplicateItems,
-  planSummary, submitErrors, autoItemStatus, weeklySwitchState, parseYearRanges, switchMessage, CATEGORY_LABEL
+  planSummary, submitErrors, autoItemStatus, weeklySwitchState, isBridgeWeek, parseYearRanges, switchMessage, CATEGORY_LABEL
 } from '../../src/services/okr27PlanRules.js'
 import { weekRange } from '../../src/services/okrRules.js'
 
@@ -122,11 +122,19 @@ describe('条目状态 / 新旧切换', () => {
     assert.equal(autoItemStatus({ kind: 'CHORE', status: 'DOING' }), 'DOING')
   })
 
-  test('切换: 周一早于起始日 ARCHIVED(含 2026-W53), 否则 RETIRED; off 回滚; 测试放行年份', () => {
+  test('切换三态(0.8.10a): 整周在起始日前 ARCHIVED; 跨起始日的 2026-W53 照旧可写(null); 周一不早于起始日 RETIRED; off 回滚; 测试放行年份', () => {
     const opt = { startDate: '2027-01-01' }
     assert.equal(weeklySwitchState('2026-12-07', opt), 'ARCHIVED') // 2026-W50
-    assert.equal(weeklySwitchState('2026-12-28', opt), 'ARCHIVED') // 2026-W53
+    assert.equal(weeklySwitchState('2026-12-21', opt), 'ARCHIVED') // 2026-W52(周日 12-27 仍在起始日前)
+    assert.equal(weeklySwitchState('2026-12-28', opt), null) // 2026-W53: 12-28 ~ 01-03 跨过起始日 → 旧周 OKR 照旧可写
     assert.equal(weeklySwitchState('2027-01-04', opt), 'RETIRED') // 2027-W01
+    assert.equal(weeklySwitchState('2027-01-11', opt), 'RETIRED')
+    // 边界: 起始日正好是周日 / 周一
+    assert.equal(weeklySwitchState('2026-12-28', { startDate: '2027-01-03' }), null) // 周日 = 起始日 → 桥接
+    assert.equal(weeklySwitchState('2026-12-28', { startDate: '2027-01-04' }), 'ARCHIVED') // 起始日是下周一 → 整周在前
+    assert.equal(weeklySwitchState('2027-01-04', { startDate: '2027-01-04' }), 'RETIRED')
+    assert.ok(isBridgeWeek('2026-12-28', '2027-01-01'))
+    assert.ok(!isBridgeWeek('2026-12-21', '2027-01-01') && !isBridgeWeek('2027-01-04', '2027-01-01') && !isBridgeWeek('2026-12-28', null))
     assert.equal(weeklySwitchState('2027-01-04', { ...opt, enabled: false }), null)
     const by = parseYearRanges('2000-2002, 2990 ,坏,2999-2998')
     assert.deepEqual([...by].sort(), [2000, 2001, 2002, 2990, 2998, 2999])

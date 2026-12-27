@@ -1,7 +1,7 @@
 // OKR 2.0(okr27)周时间规划(OKR-06 / 07 / 08 / 09)与「我的本周」的数据(OKR-13 的计划 h / 已用 h)。路由 routes/okr27.js。
 //
 // 一人一周一张规划(okr27_time_plans, 唯一 user + 周期), 条目整张替换(删掉的软删)。周 = okr27_periods 的 WEEK(ISO 周)。
-//   - 只有新体系的周才有规划: 周一早于 okr27.startDate(2027-01-01)的周 → 422 PLAN_NOT_AVAILABLE(旧周 OKR 只读归档)
+//   - 只有新体系的周才有规划: 周一早于 okr27.startDate(2027-01-01)的周 → 422 PLAN_NOT_AVAILABLE(旧周 OKR; 跨年的 2026-W53 在旧周 OKR 照旧可写, 0.8.12)
 //   - 过去的周只读(409 PLAN_WEEK_CLOSED); 本周与未来周可编辑; 已结算(SETTLED, P0-b)409 PLAN_SETTLED
 //   - 草稿只查格式; 提交(及提交后的每次保存)按 OKR-09 校验: 合计 ≤ 可用工时(PLAN_OVER_CAPACITY 带小时数)、
 //     每条挂功能或需求文档(事务类除外)、每条挂 KR 或写了 4–100 字说明的未归属。未归属只提示不拦(Q3)
@@ -22,7 +22,7 @@ import { matchTimesheets, itemActual, hoursOf, cents, weekSettleAt } from './okr
 import { progressMap } from './okr27Calc.js'
 import {
   parseWorkdayConfig, defaultAvailableHours, weekWorkdays, isLateSubmit, deadlineOf, normalizeTimePlan, duplicateItems,
-  planSummary, submitErrors, throwPlanErrors, autoItemStatus, WORK_CATEGORIES, CATEGORY_LABEL, REASON_TYPE_LABEL
+  planSummary, submitErrors, throwPlanErrors, autoItemStatus, isBridgeWeek, WORK_CATEGORIES, CATEGORY_LABEL, REASON_TYPE_LABEL
 } from './okr27PlanRules.js'
 
 export const WORKDAYS_KEY = 'okr27.workdays'
@@ -44,7 +44,12 @@ export async function resolveWeekPeriod(raw, now = new Date()) {
   const startDate = await okr27StartDate()
   const start = weekStartKey(week)
   if (start < startDate) {
-    throw new Okr27Error('PLAN_NOT_AVAILABLE', `${startDate.slice(0, 4)} 年起每周提交时间规划；${weekKey(week)} 属于旧的周 OKR（已归档只读），请到「历史周 OKR」查看`, { week: weekKey(week), startDate })
+    // 0.8.10a: 跨过起始日的那一周(2026-W53)属于旧年份, 旧的周 OKR 照旧可写 —— 提示去那儿交, 而不是「已归档只读」
+    const bridge = isBridgeWeek(start, startDate)
+    const msg = bridge
+      ? `${weekKey(week)} 属于 ${week.year} 年，仍按旧的周 OKR 填写和提交；${startDate.slice(0, 4)} 年起每周提交时间规划`
+      : `${startDate.slice(0, 4)} 年起每周提交时间规划；${weekKey(week)} 属于旧的周 OKR（已归档只读），请到「历史周 OKR」查看`
+    throw new Okr27Error('PLAN_NOT_AVAILABLE', msg, { week: weekKey(week), startDate, bridge })
   }
   const period = await prisma.okr27Period.findUnique({ where: { type_year_seq: { type: 'WEEK', year: week.year, seq: week.weekNo } } })
   if (!period) throw new Okr27Error('PERIOD_NOT_FOUND', `${week.year} 年的 OKR 周期还没生成，请管理员在「OKR 设置 → 周期」里生成`)

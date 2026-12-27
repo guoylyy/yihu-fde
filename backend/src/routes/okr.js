@@ -115,7 +115,7 @@ function humanOnly(what) {
   }
 }
 
-// 0.8.10 OKR-16 新旧切换: 写接口先看这一周落在 okr27.startDate 哪一边 —— 2026 年及以前(含 2026-W53)409 ARCHIVED,
+// 0.8.10 OKR-16 新旧切换: 写接口先看这一周落在 okr27.startDate 哪一边 —— 2026-W52 及以前 409 ARCHIVED(2026-W53 跨年周照旧可写, 0.8.10a),
 // 2027-W01 起 410 WEEKLY_OKR_RETIRED(助手调用也一样, 所以放在 humanOnly 前面; 要权限点的评分 / 归档接口放在权限校验之后, 没权限的先 403)。读与导出照常。口径见 services/okr27Switch.js。
 // resolve(req) 拿不到周(参数不合法 / 对象不存在 / 年 / 季 / 月目标)时放行, 交给原接口报它自己的错
 function switchGuard(resolve) {

@@ -35,7 +35,7 @@
 
     <p v-if="loadError" class="mw-bar is-danger" role="alert" data-test="okr27-week-error">
       {{ loadError }}
-      <router-link v-if="notAvailable" to="/admin/okr/weekly" class="mw-link">{{ $t('okr27.week.legacy_link') }}</router-link>
+      <router-link v-if="notAvailable" :to="{ path: '/admin/okr/weekly', query: { week: weekKeyNow } }" class="mw-link" data-test="okr27-week-go-legacy">{{ $t('okr27.week.legacy_link') }}</router-link>
     </p>
 
     <template v-if="view">
