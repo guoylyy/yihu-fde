@@ -9,6 +9,7 @@ import { i18n } from '../../src/i18n/index.js'
 import { selfCell } from '../../src/views/okr/okrClose.js'
 import { editButtonState, showCard } from '../../src/views/okr/okr27Review.js'
 import { PAGE_SCOPES, defaultMonth } from '../../src/views/okr/okr27P1b.js'
+import { yearTemplateContent, weekTemplateContent, mobileCard, sheetKrOptions, QUICK_HOURS } from '../../src/views/okr/okr27P2.js'
 
 export function compileView(relPath) {
   const file = new URL(`../../src/${relPath}`, import.meta.url)
@@ -27,7 +28,9 @@ const STUBS = ['el-input', 'el-button', 'el-tag', 'el-progress', 'el-avatar', 'e
   'LoadError', 'router-link', 'TaskDetailDialog', 'el-date-picker', 'el-checkbox', 'el-switch', 'Okr27CopyLastDialog', 'Okr27SuggestPanel',
   'Okr27SettlementCard', 'Okr27PlanAuditDrawer', 'Okr27KrNoteDialog', 'Okr27KrReviewDialog', 'Okr27ChangeReasonDialog',
   // 0.8.15 P1-b
-  'el-drawer', 'el-radio', 'Okr27RiskBar', 'Okr27ExportButton', 'Okr27TeamRisk', 'Okr27AlignSelect', 'Okr27AlignGoalDialog']
+  'el-drawer', 'el-radio', 'Okr27RiskBar', 'Okr27ExportButton', 'Okr27TeamRisk', 'Okr27AlignSelect', 'Okr27AlignGoalDialog',
+  // 0.8.16 P2
+  'Okr27TemplateDialog', 'el-input-number']
 
 // OKR 前端第五批(导出 / 连续未达成)在 MyOkr / TeamOkr / O 卡里加的 setup 名字: 给「什么都没有」的缺省值,
 // 老用例手给的 state 不用逐个补; 新用例自己传值覆盖(决策 / 团队风险面板 / 项目导出已在精简第二轮下线)
@@ -83,9 +86,16 @@ export const OKR27_P1A_DEFAULTS = {
 // 0.8.15 P1-b 风险条 / 导出 / 对齐在「我的本周」、团队页、树里加的 setup 名字
 export const OKR27_P1B_DEFAULTS = { riskKey: 0, PAGE_SCOPES, defaultMonth }
 
+// 0.8.16 P2 价值列 / 模板 / 手机卡片在树、团队页、编辑抽屉、目标抽屉里加的 setup 名字: 缺省「没有价值、弹窗没开」
+export const OKR27_P2_DEFAULTS = {
+  valueData: null, valueSum: null, valueRows: {}, showValue: false, tplOpen: false, onTemplate() {},
+  yearTemplateContent, weekTemplateContent, mobileCard, sheetKrOptions, QUICK_HOURS,
+  sheetOpen: false, sheetIndex: -1, sheetItem: null, openSheet() {}, setHours() {}, setKr() {}, sheetMove() {}, sheetRemove() {}
+}
+
 /** 渲染; el-table 把 data 逐行喂给列的默认插槽, 列头插槽也渲染(看 tooltip 文案) */
 export async function renderView(render, state, extra = {}) {
-  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...TIMELINE_DEFAULTS, ...OKR27_B2_DEFAULTS, ...OKR27_P1A_DEFAULTS, ...OKR27_P1B_DEFAULTS, ...state }) })
+  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...TIMELINE_DEFAULTS, ...OKR27_B2_DEFAULTS, ...OKR27_P1A_DEFAULTS, ...OKR27_P1B_DEFAULTS, ...OKR27_P2_DEFAULTS, ...state }) })
   app.use(i18n) // 测试环境语言为 en(Node 没有中文浏览器语言)
   for (const name of STUBS) app.component(name, passthrough)
   // extra: { 组件名: 组件 | true(透传 div) }, 给页面里自带的子组件(如 OkrWeekBar)用

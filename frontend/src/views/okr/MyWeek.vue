@@ -6,7 +6,8 @@
        0.8.13: 空状态多「复制上周未完成项」; 有团队范围 / 项目负责人显示「团队 →」; 项目负责人看别人时只显示挂在自己项目上的条目(?projectId=)
        0.8.14: 过去的周顶部「结算卡」(OKR-19, 功能 / 文档 / 工时 + 补充说明); 已提交的规划「修改」(保存要原因, OKR-18), 右上「修改记录」;
        已结算的周「修改」置灰「本周已结算，不能修改」
-       0.8.15: 顶部风险条(OKR-20, 只看自己时); 右上「导出」(OKR-22: 周规划明细 / 个人年度); 链接多「对齐 →」(OKR-21) -->
+       0.8.15: 顶部风险条(OKR-20, 只看自己时); 右上「导出」(OKR-22: 周规划明细 / 个人年度); 链接多「对齐 →」(OKR-21)
+       0.8.16 OKR-25: 手机上「编辑规划」固定在底部; 编辑抽屉里条目变卡片 + 底部弹窗 -->
   <div class="mw" v-loading="loading" data-test="okr27-week-page">
     <header class="mw-head">
       <div class="mw-head-text">
@@ -406,11 +407,16 @@ a.mw-item-title:hover, .mw-kr-link:hover { color: var(--el-color-primary); }
 .mw-un-content { color: var(--el-text-color-regular); }
 .mw-un-h { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
-  .mw { padding: 12px; }
+  /* 0.8.16 OKR-25: 「编辑规划 / 修改」固定在屏幕底部(页面底部留出空间, 不挡最后一张卡片) */
+  .mw { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
+  .mw-acts > .mw-edit, .mw-acts > span.mw-edit {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 20; width: auto; margin: 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .16);
+  }
   .mw-stats { grid-template-columns: repeat(2, 1fr); }
   .mw-arrow { width: 44px; height: 44px; }
   .mw-week { flex: 1; min-width: 0; }
-  .mw-edit { margin-left: 0; width: 100%; min-height: 44px; }
+  .mw-edit { min-height: 48px; }
   span.mw-edit :deep(.el-button) { width: 100%; min-height: 44px; }
   .mw-audit { margin-left: 0; min-height: 44px; }
   .mw-links a { min-height: 44px; display: inline-flex; align-items: center; }

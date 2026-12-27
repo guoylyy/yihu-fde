@@ -86,6 +86,8 @@
         <!-- 0.8.9 OKR 2.0「OKR 设置 → 周期」: 年 / 季 / 月 / 周 + 生成下一年 -->
         <el-card shadow="never" class="block-card">
           <Okr27PeriodSettings />
+          <!-- 0.8.16 OKR-23「OKR 设置 → 价值口径」A / B / C(默认 C) -->
+          <Okr27ValueSettings />
         </el-card>
         <el-card shadow="never" class="block-card">
           <OkrLimitSettings />
@@ -113,6 +115,7 @@ import LlmConfigs from './LlmConfigs.vue'
 import OkrLimitSettings from '@/components/okr/OkrLimitSettings.vue'
 import OkrExemptSettings from '@/components/okr/OkrExemptSettings.vue'
 import Okr27PeriodSettings from '@/components/okr/Okr27PeriodSettings.vue'
+import Okr27ValueSettings from '@/components/okr/Okr27ValueSettings.vue'
 import { currentUser } from '@/views/okr/okrPeople.js'
 
 const isAdmin = currentUser().role === 'ADMIN'

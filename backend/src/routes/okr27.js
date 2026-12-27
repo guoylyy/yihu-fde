@@ -57,6 +57,16 @@
 //   GET  /align?year=                           对齐树: 公司 O → 部门 O → 个人 O, 达成 % + 投入 h(子节点之和); 看不了的人只显示「1 人」
 //   GET  /export?scope=personal-year|team-month|week-plan&format=xlsx|docx&year=&month=&week=&userId=&team=
 //                                               导出(权限同个人页 / 团队页; 无权 403「无权导出该成员」; >5000 行按月拆表, 响应头 X-Okr-Export-Split)
+//
+// 0.8.16(P2): 价值折算(OKR-23)、目标 / 规划模板(OKR-24)。移动端打磨(OKR-25)只改前端。口径见 services/okr27Value.js / okr27Templates.js
+//   GET  /value?scope=person&userId=&year=&period=   个人交付价值: total + byMonth + byProject + byKr(本人 / 主管评分范围 / ADMIN, 其余 403 VALUE_FORBIDDEN)
+//   GET  /value?scope=team&period=2027-W02&userIds=1,2,3   团队列: 只返回看得见的人(rows[userId]), 看不见的人不返回字段
+//   GET  /value-settings                             当前口径(A / B / C, 默认 C)+ 上次重算
+//   PUT  /value-settings { method, year? }           切换口径(ADMIN): 存 app_settings okr27.valueMethod → 全年重算, 返回人数 / 耗时
+//   GET  /templates?kind=YEAR_GOAL|WEEK_PLAN         内置 + 公共 + 我的
+//   GET  /templates/:id                              单份(预览)
+//   POST /templates { kind, name, roleTag?, isPublic?, content }   建(公共只有 ADMIN)
+//   PUT  /templates/:id · DELETE /templates/:id      改 / 删(公共只有 ADMIN, 私有只有本人, 其余 403 TEMPLATE_FORBIDDEN; 内置不能改)
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -81,6 +91,8 @@ import { myRisks, teamRisks, okr27RiskTick, parseAsOf } from '../services/okr27R
 import { teamMemberIds } from '../services/okr27Team.js'
 import { createAlignGoal, updateAlignGoal, deleteAlignGoal, listAlignGoals, setAlignment, alignTree } from '../services/okr27Align.js'
 import { export27, SPLIT_NOTICE } from '../services/okr27Export.js'
+import { personValue, teamValue, valueSettings, setValueMethod, periodByKey, valueScope, canSeeValue } from '../services/okr27Value.js'
+import { listTemplates27, getTemplate27, createTemplate27, updateTemplate27, deleteTemplate27 } from '../services/okr27Templates.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -618,6 +630,75 @@ router.get('/export', async (req, res) => {
     }
     res.end(r.buffer)
   } catch (e) { fail(res, e, 'export') }
+})
+
+// ---------------------------------------------------------------- 交付价值(OKR-23)
+
+router.get('/value', async (req, res) => {
+  try {
+    const scope = String(req.query.scope || 'person').toLowerCase()
+    if (scope === 'team') {
+      const ids = String(req.query.userIds || '').split(',').map(s => s.trim()).filter(Boolean)
+      if (!ids.length) throw new Okr27Error('BAD_REQUEST', 'userIds 必填(逗号分隔)')
+      if (ids.length > 300) throw new Okr27Error('BAD_REQUEST', 'userIds 最多 300 个')
+      const period = await periodByKey(req.query.period ?? req.query.week ?? req.query.month)
+      return ok(res, await teamValue({ viewer: req.user, userIds: ids, period }))
+    }
+    if (scope !== 'person') throw new Okr27Error('BAD_REQUEST', 'scope 只能是 person / team')
+    const ownerId = subjectOf(req)
+    await assertSubject(req, ownerId)
+    if (!canSeeValue(req.user, ownerId, await valueScope(req.user))) throw new Okr27Error('VALUE_FORBIDDEN', '交付价值只对本人、主管和管理员可见')
+    const period = req.query.period ? await periodByKey(req.query.period) : null
+    const year = period ? period.year : await yearParam(req.query.year)
+    ok(res, { ownerId, ...(await personValue({ ownerId, year, period })) })
+  } catch (e) { fail(res, e, 'value') }
+})
+
+router.get('/value-settings', async (req, res) => {
+  try { ok(res, await valueSettings(req.user, { viaAssistant: viaAssistant(req) })) } catch (e) { fail(res, e, 'value-settings') }
+})
+
+router.put('/value-settings', humanOnly('切换价值口径'), async (req, res) => {
+  try {
+    const year = await yearParam(req.body?.year)
+    const r = await setValueMethod({ viewer: req.user, method: req.body?.method, year })
+    await logInternalAction(req, 'okr27.value.method', { resourceType: 'appSetting', details: { from: r.previous, to: r.method, year, people: r.recalc.people, ms: r.recalc.ms, errors: r.recalc.errors } })
+    ok(res, { ...r, settings: await valueSettings(req.user) })
+  } catch (e) { fail(res, e, 'value-settings put') }
+})
+
+// ---------------------------------------------------------------- 目标 / 规划模板(OKR-24)
+
+router.get('/templates', async (req, res) => {
+  try { ok(res, await listTemplates27({ viewer: req.user, kind: req.query.kind })) } catch (e) { fail(res, e, 'templates') }
+})
+
+router.get('/templates/:id', async (req, res) => {
+  try { ok(res, await getTemplate27({ viewer: req.user, id: req.params.id })) } catch (e) { fail(res, e, 'templates/:id') }
+})
+
+router.post('/templates', humanOnly('建模板'), async (req, res) => {
+  try {
+    const r = await createTemplate27({ viewer: req.user, body: req.body || {} })
+    await logInternalAction(req, 'okr27.template.create', { resourceType: 'okr_template', resourceId: r.id, details: { kind: r.kind, name: r.name, isPublic: r.isPublic } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'templates post') }
+})
+
+router.put('/templates/:id', humanOnly('改模板'), async (req, res) => {
+  try {
+    const r = await updateTemplate27({ viewer: req.user, id: req.params.id, body: req.body || {} })
+    await logInternalAction(req, 'okr27.template.update', { resourceType: 'okr_template', resourceId: r.id, details: { kind: r.kind, name: r.name, isPublic: r.isPublic } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'templates put') }
+})
+
+router.delete('/templates/:id', humanOnly('删模板'), async (req, res) => {
+  try {
+    const r = await deleteTemplate27({ viewer: req.user, id: req.params.id })
+    await logInternalAction(req, 'okr27.template.delete', { resourceType: 'okr_template', resourceId: r.id })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'templates delete') }
 })
 
 export default router

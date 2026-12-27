@@ -9,6 +9,11 @@
     data-test="okr27-drawer" @update:model-value="$emit('update:modelValue', $event)" @open="reset"
   >
     <p class="okr27-d-rules">{{ level === 'YEAR' ? $t('okr27.rules_year') : $t('okr27.rules_sub') }}</p>
+    <!-- 0.8.16 OKR-24 年度目标「套用模板」: 追加进草稿(不覆盖已有), 提示「已追加 4 条」; 也能把当前草稿存为模板 -->
+    <div v-if="level === 'YEAR' && mode !== 'change'" class="okr27-d-tpl">
+      <el-button size="small" data-test="okr27-goal-tpl" @click="tplOpen = true">{{ $t('okr27.tpl.apply_btn') }}</el-button>
+      <small v-if="form.length > 3" class="okr27-d-err" role="alert" data-test="okr27-goal-tpl-too-many">{{ $t('okr27.tpl.too_many_o', { p0: form.length }) }}</small>
+    </div>
     <p v-for="msg in topErrors" :key="msg" class="okr27-d-err okr27-d-err-top" role="alert" data-test="okr27-top-error">{{ msg }}</p>
 
     <section v-for="(o, i) in form" :key="i" class="okr27-d-o" :class="{ 'is-bad': objectiveErrors(errors, i).length }" :data-test="`okr27-o-${i}`">
@@ -95,12 +100,16 @@
         <el-button v-else type="primary" :loading="busy === 'save'" data-test="okr27-save" @click="emit('save')">{{ $t('okr27.save') }}</el-button>
       </div>
     </template>
+    <Okr27TemplateDialog v-if="level === 'YEAR'" v-model="tplOpen" kind="YEAR_GOAL" :mobile="isMobile" :save-content="yearTemplateContent(form)" @apply="onTemplate" />
   </el-drawer>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { $t } from '@/i18n'
+import Okr27TemplateDialog from './Okr27TemplateDialog.vue'
+import { applyYearTemplate, yearTemplateContent, appliedMessage } from '@/views/okr/okr27P2.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import {
   METRIC_OPTIONS, isAutoMetric, emptyKr, emptyObjective, toForm, toPayload, onMetricChange, weightSum, objectiveErrors, krError
@@ -137,15 +146,22 @@ function reset() {
   reason.value = ''
 }
 
+const tplOpen = ref(false)
+function onTemplate(tpl) {
+  const r = applyYearTemplate(form.value, tpl)
+  ElMessage.success(appliedMessage('YEAR_GOAL', r, $t))
+}
+
 function emit(kind) {
   emits(kind, { objectives: toPayload(form.value, props.level), reason: reason.value.trim() })
 }
 
-defineExpose({ form, reason, reset })
+defineExpose({ form, reason, reset, tplOpen, onTemplate })
 </script>
 
 <style scoped>
 .okr27-d-rules { margin: 0 0 10px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5; }
+.okr27-d-tpl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
 .okr27-d-o { border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
 .okr27-d-o.is-bad { border-color: var(--el-color-danger-light-5); }
 .okr27-d-orow, .okr27-d-krhead { display: flex; align-items: flex-end; gap: 8px; }

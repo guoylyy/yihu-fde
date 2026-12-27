@@ -88,7 +88,12 @@ export const ERR = Object.freeze({
   ALIGN_GOAL_INVALID: { code: 8443, status: 422 },
   ALIGN_IN_USE: { code: 8444, status: 409 },
   EXPORT_FORBIDDEN: { code: 8445, status: 403 },
-  EXPORT_INVALID: { code: 8446, status: 400 }
+  EXPORT_INVALID: { code: 8446, status: 400 },
+  // 0.8.16 P2: 价值折算(OKR-23)、模板(OKR-24)。区间只剩 8447–8449: 模板不存在共用 8449(状态 404)
+  VALUE_FORBIDDEN: { code: 8447, status: 403 },
+  TEMPLATE_FORBIDDEN: { code: 8448, status: 403 },
+  TEMPLATE_INVALID: { code: 8449, status: 422 },
+  TEMPLATE_NOT_FOUND: { code: 8449, status: 404 }
 })
 
 export class Okr27Error extends OkrRuleError {

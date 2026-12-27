@@ -761,7 +761,17 @@ export const fde = {
     updateAlignGoal: (id, body) => request(`/api/okr/v27/align-goals/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
     deleteAlignGoal: (id) => request(`/api/okr/v27/align-goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     setAlignment: (objectiveId, parentObjectiveId) => request(`/api/okr/v27/goals/${encodeURIComponent(objectiveId)}/alignment`, { method: 'PUT', body: JSON.stringify({ parentObjectiveId: parentObjectiveId || null }) }),
-    alignTree: (year) => request('/api/okr/v27/align?' + new URLSearchParams(clean({ year })).toString())
+    alignTree: (year) => request('/api/okr/v27/align?' + new URLSearchParams(clean({ year })).toString()),
+    // 0.8.16 P2: 交付价值(OKR-23; 只对本人 / 主管 / ADMIN 返回)、价值口径(ADMIN 切换后全年重算)、目标 / 规划模板(OKR-24)
+    value: (params = {}) => request('/api/okr/v27/value?' + new URLSearchParams(clean({ scope: 'person', ...params })).toString()),
+    teamValue: (period, userIds) => request('/api/okr/v27/value?' + new URLSearchParams(clean({ scope: 'team', period, userIds: (userIds || []).join(',') })).toString()),
+    valueSettings: () => request('/api/okr/v27/value-settings'),
+    setValueMethod: (method, year) => request('/api/okr/v27/value-settings', { method: 'PUT', body: JSON.stringify(clean({ method, year })), timeout: 90000 }),
+    templates: (kind) => request('/api/okr/v27/templates?' + new URLSearchParams(clean({ kind })).toString()),
+    template: (id) => request(`/api/okr/v27/templates/${encodeURIComponent(id)}`),
+    createTemplate: (body) => request('/api/okr/v27/templates', { method: 'POST', body: JSON.stringify(body) }),
+    updateTemplate: (id, body) => request(`/api/okr/v27/templates/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+    deleteTemplate: (id) => request(`/api/okr/v27/templates/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
   reports: {
     projects: (params = {}) => {

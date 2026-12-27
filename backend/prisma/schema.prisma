@@ -1619,14 +1619,23 @@ model OkrProjectDoc {
 }
 
 // OKR 7.0: 个人 OKR 模板 —— 常用的周计划 Markdown, 前端选中后交给 /api/okr/plan/bulk-import。只归本人
+// 0.8.16 OKR-24: 加 kind —— WEEKLY_OKR(老的周 OKR Markdown, 默认) / YEAR_GOAL(年度目标: O + KR) / WEEK_PLAN(周时间规划: 固定事务条目);
+//   新两类的内容在 content_json(content_md 存空串)。is_public = ADMIN 维护的公共模板(全员可见可套用); 其余只归本人(改别人的 403)。
+//   role_tag: 年度目标模板的岗位(FDE 工程师 / 项目经理 / 销售 …, 自由文本)
 model OkrTemplate {
-  id        BigInt   @id @default(autoincrement())
-  userId    BigInt   @map("user_id")
-  name      String   @db.VarChar(100)
-  contentMd String   @map("content_md") @db.MediumText // 上限 20000 字(与批量导入同)
-  createdAt DateTime @default(now()) @map("created_at")
+  id          BigInt    @id @default(autoincrement())
+  userId      BigInt    @map("user_id")
+  name        String    @db.VarChar(100)
+  contentMd   String    @map("content_md") @db.MediumText // 上限 20000 字(与批量导入同)
+  kind        String    @default("WEEKLY_OKR") @db.VarChar(20)
+  isPublic    Boolean   @default(false) @map("is_public")
+  roleTag     String?   @map("role_tag") @db.VarChar(50)
+  contentJson Json?     @map("content_json")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime? @updatedAt @map("updated_at")
 
   @@index([userId])
+  @@index([kind, isPublic])
   @@map("okr_templates")
 }
 

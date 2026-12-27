@@ -2,7 +2,8 @@
   <!-- 0.8.11「我的 OKR」(OKR-14): 年 → 季 → 月 → 周 四层树, 默认展开当年 / 当季 / 当月。
        每层 O / KR 带进度条(数字来自后端自动计算, OKR-12), 旁边灰字「时间已过 x%」; 落后 0–20 个百分点黄、> 20 红。
        KR 右侧「明细」→ 抽屉(功能 · 工时 · 周规划)。年度目标没确认 → 顶部黄条「年度目标待主管确认」。员工改不了这些数字
-       0.8.15: 右上「导出」个人年度(OKR-22); 链接多「对齐 →」(OKR-21) -->
+       0.8.15: 右上「导出」个人年度(OKR-22); 链接多「对齐 →」(OKR-21)
+       0.8.16: 顶部「交付价值」全年 + 本月, 每条 KR 下「交付价值」(OKR-23, 只对本人 / 主管 / ADMIN) -->
   <div class="ot" v-loading="loading" data-test="okr27-tree-page">
     <header class="ot-head">
       <div class="ot-head-text">
@@ -35,6 +36,14 @@
         <router-link :to="goalLink(data.tree, ownerQuery)" class="ot-link">{{ $t('okr27.tree.go_goals') }}</router-link>
       </p>
 
+      <!-- 0.8.16 OKR-23 交付价值: 全年 + 本月(只对本人 / 主管 / ADMIN 返回, 否则整块不显示) -->
+      <div v-if="valueSum" class="ot-value" data-test="okr27-tree-value">
+        <b class="ot-value-k">{{ $t('okr27.value.title') }}</b>
+        <el-tag size="small" effect="plain">{{ $t(`okr27.value.name_${valueSum.method}`) }}</el-tag>
+        <span class="ot-value-i"><small class="ot-dim">{{ $t('okr27.value.summary_year', { p0: year }) }}</small> <Okr27ValueCell :value="valueSum.year" test-id="okr27-tree-value-year" /></span>
+        <span v-if="valueSum.month" class="ot-value-i"><small class="ot-dim">{{ $t('okr27.value.summary_month', { p0: valueSum.monthKey }) }}</small> <Okr27ValueCell :value="valueSum.month" test-id="okr27-tree-value-month" /></span>
+      </div>
+
       <!-- 年 -->
       <section class="ot-node ot-root" data-test="okr27-tree-year-node">
         <div class="ot-node-head" :class="{ 'is-current': data.tree.current }">
@@ -46,7 +55,7 @@
           <Okr27TreeBar :progress="data.tree.progress" :tone="data.tree.tone || ''" :time="data.tree.timeProgress" :test-id="`okr27-tree-bar-${data.tree.key}`" />
         </div>
         <div v-if="isOpen(data.tree)" class="ot-body">
-          <Okr27TreeObjectives :node="data.tree" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
+          <Okr27TreeObjectives :node="data.tree" :owner-query="ownerQuery" :can="data.can" :values="valueData?.byKr || null" @detail="openDetail" @note="openNote" @review="openReview" />
 
           <!-- 季 -->
           <section v-for="q in data.tree.children" :key="q.key" class="ot-node" :data-test="`okr27-tree-node-${q.key}`">
@@ -59,7 +68,7 @@
               <Okr27TreeBar :progress="q.progress" :tone="q.tone || ''" :time="q.timeProgress" :test-id="`okr27-tree-bar-${q.key}`" />
             </div>
             <div v-if="isOpen(q)" class="ot-body">
-              <Okr27TreeObjectives :node="q" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
+              <Okr27TreeObjectives :node="q" :owner-query="ownerQuery" :can="data.can" :values="valueData?.byKr || null" @detail="openDetail" @note="openNote" @review="openReview" />
 
               <!-- 月 -->
               <section v-for="mo in q.children" :key="mo.key" class="ot-node" :data-test="`okr27-tree-node-${mo.key}`">
@@ -72,7 +81,7 @@
                   <Okr27TreeBar :progress="mo.progress" :tone="mo.tone || ''" :time="mo.timeProgress" :test-id="`okr27-tree-bar-${mo.key}`" />
                 </div>
                 <div v-if="isOpen(mo)" class="ot-body">
-                  <Okr27TreeObjectives :node="mo" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
+                  <Okr27TreeObjectives :node="mo" :owner-query="ownerQuery" :can="data.can" :values="valueData?.byKr || null" @detail="openDetail" @note="openNote" @review="openReview" />
 
                   <!-- 周 -->
                   <ul v-if="mo.weeks?.length" class="ot-weeks" :data-test="`okr27-tree-weeks-${mo.key}`">
@@ -112,7 +121,9 @@ import Okr27TreeObjectives from '@/components/okr/Okr27TreeObjectives.vue'
 import Okr27KrNoteDialog from '@/components/okr/Okr27KrNoteDialog.vue'
 import Okr27KrReviewDialog from '@/components/okr/Okr27KrReviewDialog.vue'
 import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
+import Okr27ValueCell from '@/components/okr/Okr27ValueCell.vue'
 import { PAGE_SCOPES } from './okr27P1b.js'
+import { valueSummary } from './okr27P2.js'
 import { currentUser } from './okrPeople.js'
 import { PLAN_STATUS_TONE, START_DATE } from './okr27Week.js'
 import { defaultExpanded, periodLabel, settledLabel, weekLink, goalLink } from './okr27Tree.js'
@@ -161,9 +172,19 @@ const actKr = ref(null)
 function openNote(kr) { actKr.value = kr; noteOpen.value = true }
 function openReview(kr) { actKr.value = kr; reviewOpen.value = true }
 
+// 0.8.16 OKR-23: 交付价值(没权限 403 → 不显示; 不挡树)
+const valueData = ref(null)
+const shMonth = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7)
+const valueSum = computed(() => valueSummary(valueData.value, shMonth()))
+function loadValue() {
+  valueData.value = null
+  fde.okr27.value({ year: year.value, userId: isMine.value ? undefined : userId.value }).then((v) => { valueData.value = v }).catch(() => { valueData.value = null })
+}
+
 async function load(keepOpen) {
   loading.value = true
   loadError.value = ''
+  if (!keepOpen) loadValue()
   try {
     data.value = await fde.okr27.tree(year.value, isMine.value ? undefined : userId.value)
     // 写完备注 / 复核后重载: 保留展开状态
@@ -177,7 +198,7 @@ async function load(keepOpen) {
 watch(() => [year.value, userId.value], () => load(false))
 onMounted(() => load(false))
 
-defineExpose({ data, open, load, drawerOpen, drawerKr, openDetail, toggle, noteOpen, reviewOpen, actKr, openNote, openReview })
+defineExpose({ data, valueData, open, load, drawerOpen, drawerKr, openDetail, toggle, noteOpen, reviewOpen, actKr, openNote, openReview })
 </script>
 
 <style scoped>
@@ -196,6 +217,9 @@ defineExpose({ data, open, load, drawerOpen, drawerKr, openDetail, toggle, noteO
 .ot-bar.is-warn { background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); }
 .ot-bar.is-danger { background: var(--el-color-danger-light-9); color: var(--el-color-danger); }
 .ot-link { border: none; background: transparent; color: var(--el-color-primary); cursor: pointer; padding: 0 4px; font-size: 13px; text-decoration: none; }
+.ot-value { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--el-fill-color-lighter); font-size: 13px; }
+.ot-value-k { font-weight: 600; }
+.ot-value-i { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; flex-wrap: wrap; }
 .ot-node { border-left: 2px solid var(--el-border-color-lighter); padding-left: 10px; margin: 8px 0; }
 .ot-root { border-left: none; padding-left: 0; }
 .ot-node-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; }

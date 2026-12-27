@@ -4,7 +4,8 @@
        「我的 OKR」链接进 OKR 树(只读)。按权限显示「确认年度目标」「代填年度目标」「催交」(同一人 1 小时内只一次)。
        范围以后端为准: ADMIN 全部 / MANAGER 本团队 / 项目负责人只看自己项目上的条目与工时; 没权限 → 403 页面。手机(<768)表格变卡片
        0.8.15: 周选择器旁「风险 N」角标(OKR-20, 点开按规则分组的名单; ?risk=1 自动打开); 右上「导出」团队月度(OKR-22); 链接多「对齐 →」。
-       项目负责人模式(只看项目)不显示这两个(后端按团队范围, 会 403) -->
+       项目负责人模式(只看项目)不显示这两个(后端按团队范围, 会 403)
+       0.8.16: 「交付价值」列(OKR-23, 这一周; 只给看得见的人, 一个都没有就不显示) -->
   <div class="tw" v-loading="loading" data-test="okr27-team-page">
     <div v-if="forbidden" class="tw-403" role="alert" data-test="okr27-team-403">
       <b class="tw-403-code">403</b>
@@ -81,6 +82,7 @@
             <th class="num">{{ $t('okr27.team.col_done') }}</th>
             <th class="num">{{ $t('okr27.team.col_verified') }}</th>
             <th v-if="data.mode === 'TEAM'" class="num">{{ $t('okr27.team.col_month_kr') }}</th>
+            <th v-if="showValue" class="num" data-test="okr27-team-value-h">{{ $t('okr27.value.col') }}</th>
             <th class="tw-acts-h" />
           </tr>
         </thead>
@@ -97,6 +99,7 @@
             <td class="num">{{ rowCells(r).done }}</td>
             <td class="num">{{ rowCells(r).verified }}</td>
             <td v-if="data.mode === 'TEAM'" class="num" :data-test="`okr27-team-kr-${r.user.id}`">{{ rowCells(r).monthKr }}</td>
+            <td v-if="showValue" class="num tw-value" :data-test="`okr27-team-value-${r.user.id}`" @click.stop><Okr27ValueCell :value="valueRows[r.user.id] || null" :test-id="`okr27-team-value-cell-${r.user.id}`" /></td>
             <td class="tw-acts" @click.stop>
               <TeamRowActions :row="r" :data="data" :busy="busy" @remind="remind" @confirm="confirmYear" @settlement="openCard" />
             </td>
@@ -120,6 +123,7 @@
             <div><dt>{{ $t('okr27.team.col_done') }}</dt><dd>{{ rowCells(r).done }}</dd></div>
             <div><dt>{{ $t('okr27.team.col_verified') }}</dt><dd>{{ rowCells(r).verified }}</dd></div>
             <div v-if="data.mode === 'TEAM'"><dt>{{ $t('okr27.team.col_month_kr') }}</dt><dd>{{ rowCells(r).monthKr }}</dd></div>
+            <div v-if="showValue && valueRows[r.user.id]" class="tw-dl-wide"><dt>{{ $t('okr27.value.col') }}</dt><dd><Okr27ValueCell :value="valueRows[r.user.id]" :test-id="`okr27-team-card-value-${r.user.id}`" /></dd></div>
           </dl>
           <div class="tw-card-acts">
             <TeamRowActions :row="r" :data="data" :busy="busy" mobile @remind="remind" @confirm="confirmYear" @settlement="openCard" />
@@ -150,6 +154,7 @@ import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
 import Okr27TeamRisk from '@/components/okr/Okr27TeamRisk.vue'
 import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
+import Okr27ValueCell from '@/components/okr/Okr27ValueCell.vue'
 import { PAGE_SCOPES, defaultMonth } from './okr27P1b.js'
 import { shiftKey } from './okrUtils.js'
 import { defaultWeekKey, validWeekKey, isLegacyWeek, fmtH } from './okr27Week.js'
@@ -212,12 +217,24 @@ function go(patch) {
 function shift(d) { go({ week: shiftKey(weekKeyNow.value, d) }) }
 function setFilter(patch) { go(patch) }
 
+// 0.8.16 OKR-23「交付价值」列: 这一周每人的价值; 只返回看得见的人(本人 / 主管评分范围 / ADMIN), 一个都没有就不显示这一列
+const valueRows = ref({})
+const showValue = computed(() => Object.keys(valueRows.value).length > 0)
+function loadValues() {
+  const ids = (data.value?.rows || []).map(r => r.user.id)
+  valueRows.value = {}
+  if (!ids.length) return
+  const wk = weekKeyNow.value
+  fde.okr27.teamValue(wk, ids).then((v) => { if (wk === weekKeyNow.value) valueRows.value = v.rows || {} }).catch(() => { valueRows.value = {} })
+}
+
 async function load() {
   loading.value = true
   loadError.value = ''
   forbidden.value = false
   try {
     data.value = await fde.okr27.teamWeek(teamParams(weekKeyNow.value, filters.value))
+    loadValues()
   } catch (e) {
     data.value = null
     if (isForbidden(e)) forbidden.value = true
@@ -261,7 +278,7 @@ async function confirmYear(r) {
 watch(() => [weekKeyNow.value, filters.value.team, filters.value.project, filters.value.onlyUnsubmitted, filters.value.unplannedOver], load)
 onMounted(load)
 
-defineExpose({ data, forbidden, load, remind, confirmYear, openPerson, openCard, cardOpen, cardRow, cardWeek })
+defineExpose({ data, valueRows, showValue, forbidden, load, remind, confirmYear, openPerson, openCard, cardOpen, cardRow, cardWeek })
 </script>
 
 <style scoped>
@@ -312,6 +329,8 @@ defineExpose({ data, forbidden, load, remind, confirmYear, openPerson, openCard,
 .tw-dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 8px 0 0; font-size: 13px; }
 .tw-dl dt { color: var(--el-text-color-secondary); font-size: 12px; }
 .tw-dl dd { margin: 0; font-variant-numeric: tabular-nums; }
+.tw-dl-wide { grid-column: 1 / -1; }
+.tw-value { white-space: normal; max-width: 220px; }
 .tw-card-acts { margin-top: 10px; }
 .tw-card-acts :deep(.tw-acts-in) { justify-content: flex-start; }
 .tw-card-acts :deep(.el-button) { min-height: 44px; }
