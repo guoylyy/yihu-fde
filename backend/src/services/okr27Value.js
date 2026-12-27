@@ -1,5 +1,7 @@
 // OKR 2.0(okr27) 0.8.16 OKR-23 交付价值折算 —— 取数 + 汇总到 KR / 人 / 月; 口径规则在 okr27ValueRules.js
 //
+// 0.8.17: 月结时(okr27KrSettleTick)每人每月一行快照落 okr27_value_snapshots(三种口径都算, method = 结算时口径), 已结算月读快照;
+//        跨已结算月的区间(年 / 季 / 跨月周)由 rangeValue 拼段。下面「不落库」只指未结算的月。
 // 口径存 app_settings okr27.valueMethod(A / B / C, 没有 = C)。数字不落库, 每次请求实时算, 所以「切换口径」= 改设置 +
 // 跑一遍全年重算(recomputeYear: 把这一年有工时 / 有目标的人逐个算一遍, 记下人数与耗时到 okr27.valueRecalc), 页面上马上就是新口径。
 //
@@ -16,7 +18,8 @@ import { Okr27Error, parsePeriodKey, periodKey, dbDateKey, keyToDate, addDays } 
 import { computeOwnerYear } from './okr27Calc.js'
 import { linkSegments, krOfTimesheet, featureCandidates, verifiedIn } from './okr27CalcRules.js'
 import {
-  VALUE_METHODS, DEFAULT_VALUE_METHOD, VALUE_METHOD_KEY, VALUE_RECALC_KEY, normalizeMethod, valueOf, valueByProject, slimValue
+  VALUE_METHODS, DEFAULT_VALUE_METHOD, VALUE_METHOD_KEY, VALUE_RECALC_KEY, normalizeMethod, valueOf, valueByProject, slimValue,
+  splitByMonths, composeValue
 } from './okr27ValueRules.js'
 
 const LEVEL_ORDER = { MONTH: 0, QUARTER: 1, YEAR: 2 }
@@ -39,10 +42,13 @@ export async function lastRecalc(db = prisma) {
   try { return JSON.parse(row.value) } catch { return null }
 }
 
-export async function valueSettings(viewer, { viaAssistant = false } = {}) {
+export async function valueSettings(viewer, { viaAssistant = false, year = null } = {}) {
+  const edit = viewer?.role === 'ADMIN' && !viaAssistant
   return {
     method: await valueMethod(), methods: VALUE_METHODS, defaultMethod: DEFAULT_VALUE_METHOD,
-    recalc: await lastRecalc(), can: { edit: viewer?.role === 'ADMIN' && !viaAssistant }
+    recalc: await lastRecalc(), can: { edit, resettle: edit },
+    // 0.8.17: 该年已结算(价值已冻结)的期; 切换口径只影响其余的月
+    year, locks: year ? await valueLocks(year) : []
   }
 }
 
@@ -130,14 +136,13 @@ export async function periodByKey(raw) {
   return { id: String(p.id), type: p.type, year: p.year, seq: p.seq, key: periodKey(p), start: dbDateKey(p.startDate), end: dbDateKey(p.endDate) }
 }
 
-// ---------------------------------------------------------------- 个人(年 → 月 / KR / 项目)
+// ---------------------------------------------------------------- 个人: 取数(各口径共用)
 
 /**
- * 某人某年的交付价值: total(整年或指定期)+ byMonth(12 个月)+ byProject + byKr(每条年 / 季 / 月 KR)
- * opts.method: 不传 = 当前设置; opts.period: 只看这一期(周 / 月 / 季; 不传 = 整年)
+ * 某人某年算价值要的全部数据(与口径无关): 全年工时、验收功能、KR 归属(工时 / 功能集合)、项目上下文、日费率。
+ * personValue 和月结快照(settleValuePeriod)共用; calc 可传入已算好的 computeOwnerYear 结果
  */
-export async function personValue({ ownerId, year, method = null, period = null, now = new Date(), calc = null }) {
-  const m = normalizeMethod(method) || await valueMethod()
+export async function personBase({ ownerId, year, now = new Date(), calc = null, period = null }) {
   const c = calc || await computeOwnerYear(ownerId, year, { now })
   const d = c.data
   const engId = d.eng ? String(d.eng.id) : null
@@ -145,10 +150,8 @@ export async function personValue({ ownerId, year, method = null, period = null,
   const yearP = d.periods.find(p => p.type === 'YEAR')
   const YS = yearP ? dbDateKey(yearP.startDate) : `${year}-01-01`
   const YE = yearP ? dbDateKey(yearP.endDate) : `${year}-12-31`
-  const S = period ? period.start : YS
-  const E = period ? period.end : YE
-  const lo = S < YS ? S : YS
-  const hi = E > YE ? E : YE
+  const lo = period && period.start < YS ? period.start : YS
+  const hi = period && period.end > YE ? period.end : YE
   const ts = d.timesheets.filter(t => t.workDate >= lo && t.workDate <= hi)
   const feats = engId ? (await verifiedFeatures([engId], lo, hi)).get(engId) : []
 
@@ -192,29 +195,154 @@ export async function personValue({ ownerId, year, method = null, period = null,
   }
   const tsById = new Map(d.timesheets.map(t => [t.id, t]))
   const projects = await projectContext([...ts.map(t => t.projectId), ...feats.map(f => f.projectId), ...[...taskFeat.values()].map(f => f.projectId), ...[...tsSet.values()].flatMap(s => [...s].map(id => tsById.get(id)?.projectId))])
-  const ctx = { method: m, dailyRate: eng?.dailyRate == null ? null : Number(eng.dailyRate), projects }
+  return { d, engId, dailyRate: eng?.dailyRate == null ? null : Number(eng.dailyRate), YS, YE, ts, feats, krRows, periodById, tsSet, ftSet, taskFeat, tsById, projects }
+}
 
-  const rowsIn = (A, B) => ts.filter(t => t.workDate >= A && t.workDate <= B)
-  const totalRows = rowsIn(S, E)
-  const totalFeats = featuresIn(feats, S, E)
-  const total = valueOf(totalRows, totalFeats, ctx)
+/** 某个 KR 的价值(工时 / 功能按 OKR-12 归属) */
+function krValue(base, krId, ctx) {
+  const rows = [...base.tsSet.get(krId)].map(id => base.tsById.get(id)).filter(Boolean)
+  const fs = [...base.ftSet.get(krId)].map(id => base.taskFeat.get(id)).filter(Boolean)
+  return slimValue(valueOf(rows, fs, ctx))
+}
+
+// ---------------------------------------------------------------- 0.8.17 月结快照: 读
+
+const idsOf = (rows, feats) => ({
+  projectIds: [...new Set([...rows.map(r => r.projectId), ...feats.map(f => f.projectId)].filter(v => v != null).map(String))],
+  featureIds: [...new Set(feats.map(f => String(f.id)))]
+})
+/** 按项目拆, 每个项目带上自己的功能 id(拼段时按 id 去重) */
+const projectsOf = (rows, feats, ctx) => valueByProject(rows, feats, ctx).map(p => ({ ...slimProject(p), featureIds: feats.filter(f => String(f.projectId) === p.project.id).map(f => String(f.id)) }))
+
+/** 一段实时数据 → 拼段用的一段 */
+function livePart(key, rows, feats, ctx, withProjects) {
+  return { key, value: valueOf(rows, feats, ctx), ...idsOf(rows, feats), locked: null, byProject: withProjects ? projectsOf(rows, feats, ctx) : null }
+}
+const lockOf = snap => ({ method: snap.method, settledAt: snap.settledAt, source: snap.source })
+/** 快照里冻结的分子分母 → 计算上下文(已结算月里的一部分区间用) */
+function frozenCtx(snap, liveCtx) {
+  const projects = new Map(liveCtx.projects)
+  for (const [id, p] of snap.detail?.ctx?.projects || []) projects.set(String(id), p)
+  return { method: snap.method, dailyRate: snap.detail?.ctx?.dailyRate ?? null, projects }
+}
+
+/**
+ * 一段区间 [S, E] 的价值, 已结算的月读快照:
+ *   整月已结算 → 该月快照(结算时的口径与数字; 这人那个月没有快照 = 结算时没有数据 → 0, 也锁定)
+ *   已结算月里的一部分(如跨月的周)→ 用该月快照的口径和分母(日费率 / 预算 / 项目累计工时), 只计结算前录入的工时
+ *   未结算的部分 → 当前口径实时算(全部未结算时与 0.8.16 完全一样)
+ * months: 区间涉及的已结算月; snaps: Map<periodId, 快照行>(这个人的)
+ */
+export function rangeValue({ S, E, rows, feats, ctx, months = [], snaps = new Map(), withProjects = false }) {
+  const inR = (A, B) => rows.filter(t => t.workDate >= A && t.workDate <= B)
+  const fIn = (A, B) => feats.filter(f => verifiedIn(f, A, B))
+  const split = splitByMonths(S, E, months)
+  if (!split.whole.length && !split.partial.length) {
+    const r = inR(S, E)
+    const f = fIn(S, E)
+    return { value: valueOf(r, f, ctx), byProject: withProjects ? projectsOf(r, f, ctx) : null }
+  }
+  const parts = []
+  const zero = m => ({ key: m.key, value: valueOf([], [], ctx), projectIds: [], featureIds: [], locked: { method: ctx.method, settledAt: m.valueSettledAt, source: 'SETTLE', empty: true }, byProject: withProjects ? [] : null })
+  for (const m of split.whole) {
+    const snap = snaps.get(String(m.id))
+    if (!snap) { parts.push(zero(m)); continue }
+    parts.push({ key: m.key, value: snap.result?.total ?? valueOf([], [], ctx), projectIds: snap.detail?.projectIds || [], featureIds: snap.detail?.featureIds || [], locked: lockOf(snap), byProject: withProjects ? (snap.result?.byProject || []) : null })
+  }
+  for (const { month: m, start: a, end: b } of split.partial) {
+    const snap = snaps.get(String(m.id))
+    if (!snap) { parts.push(zero(m)); continue }
+    // 结算前录入的才算: 以快照行实际写入的时刻为界(updated_at, 墙上时间; 重算会刷新它)
+    const cut = new Date(snap.updatedAt || m.valueSettledAt).getTime()
+    const r = inR(a, b).filter(t => !t.createdAt || new Date(t.createdAt).getTime() <= cut)
+    const f = fIn(a, b)
+    parts.push({ ...livePart(m.key, r, f, frozenCtx(snap, ctx), withProjects), locked: lockOf(snap) })
+  }
+  if (split.live.length) {
+    const inLive = k => split.live.some(([a, b]) => k >= a && k <= b)
+    const r = rows.filter(t => inLive(t.workDate))
+    const f = feats.filter(x => split.live.some(([a, b]) => verifiedIn(x, a, b)))
+    parts.push(livePart('LIVE', r, f, ctx, withProjects))
+  }
+  const value = composeValue(parts, ctx.method)
+  let byProject = null
+  if (withProjects) {
+    const byPid = new Map()
+    for (const p of parts) {
+      for (const x of p.byProject || []) {
+        const pid = x.project.id
+        if (!byPid.has(pid)) byPid.set(pid, { project: x.project, parts: [] })
+        byPid.get(pid).parts.push({ key: p.key, value: x, projectIds: [pid], featureIds: x.featureIds || [], locked: p.locked })
+      }
+    }
+    byProject = [...byPid.values()].map(({ project, parts: ps }) => ({ project, ...slimValue(composeValue(ps, ctx.method)) }))
+      .sort((a, b) => (b.hours - a.hours) || a.project.id.localeCompare(b.project.id))
+  }
+  return { value, byProject }
+}
+
+/** 某段时间涉及的「价值已结算」的月(上海日期 key) */
+export async function settledMonths(S, E) {
+  const rows = await prisma.okr27Period.findMany({
+    where: { type: 'MONTH', valueSettledAt: { not: null }, startDate: { lte: keyToDate(E) }, endDate: { gte: keyToDate(S) } },
+    select: { id: true, type: true, year: true, seq: true, startDate: true, endDate: true, valueSettledAt: true }
+  })
+  return rows.map(p => ({ id: String(p.id), key: periodKey(p), start: dbDateKey(p.startDate), end: dbDateKey(p.endDate), valueSettledAt: p.valueSettledAt }))
+}
+
+/** 一批人在这些期的快照 → Map<userId, Map<periodId, 快照>> */
+export async function snapshotsOf(userIds, periodIds) {
+  const out = new Map()
+  if (!userIds.length || !periodIds.length) return out
+  const rows = await prisma.okr27ValueSnapshot.findMany({ where: { userId: { in: userIds.map(BigInt) }, periodId: { in: periodIds.map(BigInt) } } })
+  for (const r of rows) {
+    const u = String(r.userId)
+    if (!out.has(u)) out.set(u, new Map())
+    out.get(u).set(String(r.periodId), r)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- 个人(年 → 月 / KR / 项目)
+
+/**
+ * 某人某年的交付价值: total(整年或指定期)+ byMonth(12 个月)+ byProject + byKr(每条年 / 季 / 月 KR)
+ * opts.method: 不传 = 当前设置(只影响未结算的月); opts.period: 只看这一期(周 / 月 / 季; 不传 = 整年)
+ * 0.8.17: 已结算的月读快照(带 locked), 跨已结算月的合计带 lockedParts; 已结算期的 KR 读该期快照
+ */
+export async function personValue({ ownerId, year, method = null, period = null, now = new Date(), calc = null }) {
+  const m = normalizeMethod(method) || await valueMethod()
+  const base = await personBase({ ownerId, year, now, calc, period })
+  const { d, YS, YE } = base
+  const S = period ? period.start : YS
+  const E = period ? period.end : YE
+  const ctx = { method: m, dailyRate: base.dailyRate, projects: base.projects }
+  const lo = S < YS ? S : YS
+  const hi = E > YE ? E : YE
+  const months = await settledMonths(lo, hi)
+  // 本年已结算的季 / 年(KR 价值读快照)
+  const settledIds = [...months.map(x => x.id), ...d.periods.filter(p => p.valueSettledAt && p.type !== 'MONTH').map(p => String(p.id))]
+  const snaps = (await snapshotsOf([String(ownerId)], settledIds)).get(String(ownerId)) || new Map()
+  const range = (A, B, withProjects = false) => rangeValue({ S: A, E: B, rows: base.ts, feats: base.feats, ctx, months, snaps, withProjects })
+
+  const tot = range(S, E, true)
   const byMonth = period
     ? null
     : d.periods.filter(p => p.type === 'MONTH').sort((a, b) => a.seq - b.seq).map((p) => {
       const MS = dbDateKey(p.startDate)
       const ME = dbDateKey(p.endDate)
-      return { key: periodKey(p), start: MS, end: ME, ...slimValue(valueOf(rowsIn(MS, ME), featuresIn(feats, MS, ME), ctx)) }
+      return { key: periodKey(p), start: MS, end: ME, ...slimValue(range(MS, ME).value) }
     })
   const byKr = {}
-  for (const k of krRows) {
-    const rows = [...tsSet.get(k.id)].map(id => tsById.get(id)).filter(Boolean)
-    const fs = [...ftSet.get(k.id)].map(id => taskFeat.get(id)).filter(Boolean)
-    byKr[k.id] = slimValue(valueOf(rows, fs, ctx))
+  for (const k of base.krRows) {
+    const snap = snaps.get(k.periodId)
+    const frozen = snap?.result?.byKr?.[k.id]
+    byKr[k.id] = frozen ? { ...frozen, locked: { key: periodKey(base.periodById.get(k.periodId)), ...lockOf(snap) } } : krValue(base, k.id, ctx)
   }
   return {
     method: m, year, period: period ? { key: period.key, type: period.type, start: S, end: E } : { key: String(year), type: 'YEAR', start: S, end: E },
     dailyRate: m === 'A' ? ctx.dailyRate : undefined,
-    total: slimValue(total), byMonth, byProject: valueByProject(totalRows, totalFeats, ctx).map(slimProject), byKr
+    total: slimValue(tot.value), byMonth, byProject: tot.byProject, byKr
   }
 }
 
@@ -225,6 +353,7 @@ const slimProject = p => ({ project: p.project, ...slimValue(p) })
 /**
  * 团队页「交付价值」列: 一批人在 [S, E] 内的价值(批量取数, 不按人逐个查)。
  * 只返回看得见的人(本人 / 主管评分范围 / ADMIN); 其余人在 rows 里没有(页面那一格显示空)
+ * 0.8.17: 涉及已结算的月时按 rangeValue 读快照(过去的周 / 月不随补报工时变化)
  */
 export async function teamValue({ viewer, userIds, period, method = null }) {
   const m = normalizeMethod(method) || await valueMethod()
@@ -239,21 +368,130 @@ export async function teamValue({ viewer, userIds, period, method = null }) {
   const rows = engIds.length
     ? await prisma.timesheet.findMany({
       where: { engineerId: { in: engIds }, deletedAt: null, status: { in: TS_STATUSES }, workDate: { gte: keyToDate(period.start), lte: keyToDate(period.end) } },
-      select: { engineerId: true, projectId: true, hours: true }
+      select: { engineerId: true, projectId: true, hours: true, workDate: true, createdAt: true }
     })
     : []
   const feats = await verifiedFeatures(engIds.map(String), period.start, period.end)
   const projects = await projectContext([...rows.map(r => r.projectId), ...[...feats.values()].flat().map(f => f.projectId)])
+  const months = await settledMonths(period.start, period.end)
+  const snaps = months.length ? await snapshotsOf(visible, months.map(x => x.id)) : new Map()
   const byEng = new Map()
   for (const r of rows) {
     const k = String(r.engineerId)
     if (!byEng.has(k)) byEng.set(k, [])
-    byEng.get(k).push({ projectId: String(r.projectId), hours: Number(r.hours) })
+    byEng.get(k).push({ projectId: String(r.projectId), hours: Number(r.hours), workDate: dbDateKey(r.workDate), createdAt: r.createdAt })
   }
   for (const uid of visible) {
     const e = engOf.get(uid)
     const ctx = { method: m, dailyRate: e?.dailyRate == null ? null : Number(e.dailyRate), projects }
-    out.rows[uid] = slimValue(valueOf(e ? byEng.get(String(e.id)) || [] : [], e ? feats.get(String(e.id)) || [] : [], ctx))
+    const r = rangeValue({ S: period.start, E: period.end, rows: e ? byEng.get(String(e.id)) || [] : [], feats: e ? feats.get(String(e.id)) || [] : [], ctx, months, snaps: snaps.get(uid) || new Map() })
+    out.rows[uid] = slimValue(r.value)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- 0.8.17 月结快照: 写
+
+/**
+ * 给一期(月 / 季 / 年)落价值快照, 每人一行(okr27_value_snapshots), 三种口径都算(A / B / C), method = 当前口径(之后只按它展示)。
+ * 月: 这个月有工时(SUBMITTED / APPROVED)的人 ∪ 当年有个人目标的人; 季 / 年: 本期有个人目标的人(季 / 年只冻结 KR 价值, 合计永远由月拼出来)。
+ * 最后写 period.value_settled_at。okr27KrSettleTick 在标记期已结算之前调用; ADMIN「重算已结算月」也走这里(source = RECALC)。
+ */
+export async function settleValuePeriod(period, { now = new Date(), method = null, source = 'SETTLE', by = null, extraUserIds = [] } = {}) {
+  const m = normalizeMethod(method) || await valueMethod()
+  const S = dbDateKey(period.startDate)
+  const E = dbDateKey(period.endDate)
+  const owners = new Set(extraUserIds.map(String))
+  if (period.type === 'MONTH') {
+    const yearPeriods = await prisma.okr27Period.findMany({ where: { year: period.year, type: { in: ['YEAR', 'QUARTER', 'MONTH'] } }, select: { id: true } })
+    const [goalOwners, tsEngs] = await Promise.all([
+      prisma.okrObjective.findMany({ where: { periodId: { in: yearPeriods.map(p => p.id) }, level: 'PERSONAL' }, select: { ownerId: true }, distinct: ['ownerId'] }),
+      prisma.timesheet.findMany({ where: { deletedAt: null, status: { in: TS_STATUSES }, workDate: { gte: keyToDate(S), lte: keyToDate(E) } }, select: { engineerId: true }, distinct: ['engineerId'] })
+    ])
+    const engUsers = tsEngs.length ? await prisma.engineer.findMany({ where: { id: { in: tsEngs.map(r => r.engineerId) } }, select: { userId: true } }) : []
+    for (const o of goalOwners) owners.add(String(o.ownerId))
+    for (const e of engUsers) owners.add(String(e.userId))
+  } else {
+    const goalOwners = await prisma.okrObjective.findMany({ where: { periodId: period.id, level: 'PERSONAL' }, select: { ownerId: true }, distinct: ['ownerId'] })
+    for (const o of goalOwners) owners.add(String(o.ownerId))
+  }
+  let n = 0
+  for (const ownerId of owners) {
+    const base = await personBase({ ownerId, year: period.year, now, period: { start: S, end: E } })
+    const rows = base.ts.filter(t => t.workDate >= S && t.workDate <= E)
+    const feats = base.feats.filter(f => verifiedIn(f, S, E))
+    const krs = base.krRows.filter(k => k.periodId === String(period.id))
+    const results = {}
+    for (const mm of VALUE_METHODS) {
+      const ctx = { method: mm, dailyRate: base.dailyRate, projects: base.projects }
+      results[mm] = {
+        total: slimValue(valueOf(rows, feats, ctx)),
+        byProject: projectsOf(rows, feats, ctx),
+        byKr: Object.fromEntries(krs.map(k => [k.id, krValue(base, k.id, ctx)]))
+      }
+    }
+    const r = results[m]
+    const ids = idsOf(rows, feats)
+    const usedProjects = [...new Set([...ids.projectIds, ...krs.flatMap(k => [...base.tsSet.get(k.id)].map(id => base.tsById.get(id)?.projectId))].filter(Boolean).map(String))]
+    const detail = {
+      results: Object.fromEntries(VALUE_METHODS.map(mm => [mm, results[mm].total])),
+      ...ids,
+      ctx: { dailyRate: base.dailyRate, projects: usedProjects.map(id => [id, base.projects.get(id) ?? null]).filter(([, p]) => p) }
+    }
+    const data = {
+      method: m, hours: r.total.hours, amount: r.total.amount, features: r.total.features, projects: r.total.projects,
+      result: { total: r.total, byProject: r.byProject, byKr: r.byKr }, detail, source, settledAt: now, recalcBy: by ? BigInt(by) : null
+    }
+    await prisma.okr27ValueSnapshot.upsert({
+      where: { periodId_userId: { periodId: period.id, userId: BigInt(ownerId) } },
+      create: { periodId: period.id, userId: BigInt(ownerId), ...data },
+      update: data
+    })
+    n++
+  }
+  await prisma.okr27Period.update({ where: { id: period.id }, data: { valueSettledAt: now } })
+  return { period: periodKey(period), method: m, people: n }
+}
+
+/** 某期快照的合计(重算前后对比 / 设置页) */
+async function snapshotTotals(periodId) {
+  const rows = await prisma.okr27ValueSnapshot.findMany({ where: { periodId: BigInt(periodId) }, select: { method: true, hours: true, amount: true, features: true } })
+  const methods = {}
+  for (const r of rows) methods[r.method] = (methods[r.method] || 0) + 1
+  return {
+    people: rows.length, methods,
+    hours: Math.round(rows.reduce((s, r) => s + r.hours, 0) * 100) / 100,
+    amount: rows.some(r => r.amount != null) ? Math.round(rows.reduce((s, r) => s + (r.amount || 0), 0) * 100) / 100 : null,
+    features: rows.reduce((s, r) => s + r.features, 0)
+  }
+}
+
+/**
+ * ADMIN 显式「重算已结算月(写审计)」: 按当前口径、当前数据重算这一期的快照并覆盖(原来有快照的人也一起重算)。
+ * 只能重算已经做过价值快照的期(否则 409 VALUE_NOT_SETTLED)。返回前后合计, 路由写审计 okr27.value.resettle
+ */
+export async function resettleValuePeriod({ viewer, key, now = new Date() }) {
+  if (viewer?.role !== 'ADMIN') throw new Okr27Error('VALUE_FORBIDDEN', '只有管理员能重算已结算月的价值')
+  const k = parsePeriodKey(key)
+  if (!k || k.type === 'WEEK') throw new Okr27Error('BAD_REQUEST', 'period 格式: 2027-01 / 2027-Q1 / 2027')
+  const p = await prisma.okr27Period.findUnique({ where: { type_year_seq: { type: k.type, year: k.year, seq: k.seq } } })
+  if (!p) throw new Okr27Error('PERIOD_NOT_FOUND', `${periodKey(k)} 的 OKR 周期还没生成`)
+  if (!p.valueSettledAt) throw new Okr27Error('VALUE_NOT_SETTLED', `${periodKey(p)} 还没结算, 价值本来就是实时算的`)
+  const before = await snapshotTotals(p.id)
+  const existing = await prisma.okr27ValueSnapshot.findMany({ where: { periodId: p.id }, select: { userId: true } })
+  const r = await settleValuePeriod(p, { now, source: 'RECALC', by: viewer.id, extraUserIds: existing.map(x => String(x.userId)) })
+  const after = await snapshotTotals(p.id)
+  return { period: periodKey(p), method: r.method, people: r.people, before, after, settledAt: now }
+}
+
+/** 设置页: 某年已结算(价值已冻结)的期, 每期按口径的人数 */
+export async function valueLocks(year) {
+  const ps = await prisma.okr27Period.findMany({ where: { year, type: { in: ['MONTH', 'QUARTER', 'YEAR'] }, valueSettledAt: { not: null } }, orderBy: [{ type: 'asc' }, { seq: 'asc' }] })
+  const out = []
+  for (const p of ps.sort((a, b) => (LEVEL_ORDER[a.type] - LEVEL_ORDER[b.type]) || a.seq - b.seq)) {
+    const t = await snapshotTotals(p.id)
+    const src = await prisma.okr27ValueSnapshot.findFirst({ where: { periodId: p.id }, orderBy: { updatedAt: 'desc' }, select: { source: true } })
+    out.push({ key: periodKey(p), type: p.type, settledAt: p.valueSettledAt, people: t.people, methods: t.methods, source: src?.source ?? null })
   }
   return out
 }

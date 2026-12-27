@@ -1764,11 +1764,14 @@ model Okr27Period {
   monthOfWeek Int?      @map("month_of_week") // 只有 WEEK 有: 周四所在月 1-12
   status      String    @default("UPCOMING") @db.VarChar(20)
   settledAt   DateTime? @map("settled_at")
+  // 0.8.17 交付价值月结: 本期价值快照已落库的时刻(月 / 季 / 年随 KR 结算一起冻结; 为空 = 价值仍实时算)
+  valueSettledAt DateTime? @map("value_settled_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  objectives OkrObjective[]
-  timePlans  Okr27TimePlan[]
+  objectives     OkrObjective[]
+  timePlans      Okr27TimePlan[]
+  valueSnapshots Okr27ValueSnapshot[]
 
   @@unique([type, year, seq])
   @@index([parentId])
@@ -1898,6 +1901,34 @@ model Okr27KrSnapshot {
   @@index([periodId])
   @@index([ownerId])
   @@map("okr27_kr_snapshots")
+}
+
+// 0.8.17 交付价值月结快照(口径 A / B / C 同一张表): 月 / 季 / 年结算(次月 5 日 02:00, okr27KrSettleTick)时
+// 每人每期一行, 之后该期的价值只读快照, 不随补报工时 / 预算 / 费率变化, 也不随口径切换变化(method = 结算时在用的口径)。
+// result = 结算口径下的合计 + 按项目 + 本期 KR; detail = 三种口径的合计 + 项目 / 功能 id + 分子分母(日费率、各项目预算与累计工时)。
+// ADMIN 显式「重算已结算月」会按当前口径重算并覆盖(source = RECALC, 写审计 okr27.value.resettle)。
+model Okr27ValueSnapshot {
+  id        BigInt   @id @default(autoincrement())
+  periodId  BigInt   @map("period_id")
+  userId    BigInt   @map("user_id")
+  method    String   @db.VarChar(1)
+  hours     Float    @default(0)
+  amount    Float?
+  features  Int      @default(0)
+  projects  Int      @default(0)
+  result    Json
+  detail    Json
+  source    String   @default("SETTLE") @db.VarChar(10)
+  settledAt DateTime @map("settled_at")
+  recalcBy  BigInt?  @map("recalc_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  period Okr27Period @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, userId])
+  @@index([userId])
+  @@map("okr27_value_snapshots")
 }
 
 // 0.8.11 计划外工时「加入下周规划」: 先存成下周的建议(完整的复制上周 / 下周建议是 OKR-10)。

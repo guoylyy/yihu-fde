@@ -83,6 +83,8 @@
 <script setup>
 import { computed, defineComponent, h, ref } from 'vue'
 import { ElCheckbox, ElTooltip } from 'element-plus'
+import 'element-plus/es/components/checkbox/style/css' // 0.8.17 render 函数里用的组件, 插件引不到样式, 手动引
+import 'element-plus/es/components/tooltip/style/css' // 0.8.17 render 函数里用的组件, 插件引不到样式, 手动引
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { CANDIDATE_TABS, candidateKey, inForm } from '@/views/okr/okr27Week.js'

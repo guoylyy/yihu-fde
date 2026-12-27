@@ -35,10 +35,52 @@ export function valueCell(v, t = k => k) {
   return { text: fmtMoney(v.amount), missing: false, partial: !!v.partial, hint: v.partial ? t('okr27.value.partial', { p0: names }) : '' }
 }
 
+/** 上海日期 MM-DD(快照时间) */
+const shMd = at => {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return ''
+  return new Date(d.getTime() + 8 * 3600e3).toISOString().slice(5, 10)
+}
+
+/**
+ * 0.8.17 月结快照标记: 已结算月(v.locked)→「按 B 口径 · 02-05 快照」; 跨已结算月的合计(v.lockedParts)→「含已结算月(读快照)：2027-01(B)」。
+ * 没有 → null
+ */
+export function valueLock(v, t = k => k) {
+  if (!v) return null
+  if (v.locked) {
+    const key = v.locked.source === 'RECALC' ? 'okr27.value.locked_tip_recalc' : 'okr27.value.locked_tip'
+    return { part: false, text: t(key, { p0: v.locked.method || v.method, p1: shMd(v.locked.settledAt) }) }
+  }
+  if (v.lockedParts?.length) {
+    return { part: true, text: t('okr27.value.locked_parts', { p0: v.lockedParts.map(x => `${x.key}（${x.method}）`).join('、') }) }
+  }
+  return null
+}
+
+/** 拼段公式里的一段: 金额 / C 的计数 */
+function partText(p, t) {
+  if (p.method === 'C') {
+    const f = p.formula || {}
+    return t('okr27.value.c_cell', { p0: f.projects ?? 0, p1: f.features ?? 0, p2: fmtH(p.hours) })
+  }
+  return p.amount == null ? (p.hours ? '—' : fmtMoney(0)) : fmtMoney(p.amount)
+}
+
 /** 悬停公式(OKR-23「悬停显示折算公式」) */
 export function valueFormula(v, t = k => k) {
   if (!v?.formula) return ''
   const f = v.formula
+  if (f.composed) {
+    // 0.8.17 拼段: 已结算的月按快照(各自的口径), 其余实时
+    const parts = (f.parts || []).map(p => t('okr27.value.formula_part', {
+      p0: p.key === 'LIVE' ? t('okr27.value.part_live') : p.key,
+      p1: p.locked ? t('okr27.value.locked_tip', { p0: p.method, p1: shMd(p.settledAt) }) : t('okr27.value.method_tag', { p0: p.method }),
+      p2: partText(p, t)
+    }))
+    const total = v.method === 'C' ? t('okr27.value.c_cell', { p0: v.projects, p1: v.features, p2: fmtH(v.hours) }) : fmtMoney(v.amount)
+    return `${parts.join('；')} ＝ ${total}`
+  }
   if (f.method === 'C') return t('okr27.value.formula_c', { p0: f.projects, p1: f.features, p2: fmtH(f.hours) })
   if (f.method === 'A') {
     if (f.rate == null) return t('okr27.value.formula_a_missing', { p0: fmtH(f.hours) })

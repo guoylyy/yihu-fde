@@ -25,7 +25,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { fde } from '@/api/index.js'
 import { auditLine } from '@/views/okr/okr27Review.js'
 
@@ -42,6 +42,8 @@ async function load() {
   error.value = ''
   try { groups.value = (await fde.okr27.planAudit(props.week, props.userId || undefined)).groups } catch (e) { error.value = e.message; groups.value = [] } finally { loading.value = false }
 }
+// 0.8.17 页面第一次打开时才挂载本组件, 挂上时已打开 → el-drawer 不发 open, 这里补一次 load
+onMounted(() => { if (props.modelValue) load() })
 defineExpose({ load, groups })
 </script>
 

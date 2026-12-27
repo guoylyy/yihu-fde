@@ -148,6 +148,7 @@
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { ElButton, ElMessage } from 'element-plus'
+import 'element-plus/es/components/button/style/css' // 0.8.17 render 函数里用的组件, 插件引不到样式, 手动引
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'

@@ -93,7 +93,9 @@ export const ERR = Object.freeze({
   VALUE_FORBIDDEN: { code: 8447, status: 403 },
   TEMPLATE_FORBIDDEN: { code: 8448, status: 403 },
   TEMPLATE_INVALID: { code: 8449, status: 422 },
-  TEMPLATE_NOT_FOUND: { code: 8449, status: 404 }
+  TEMPLATE_NOT_FOUND: { code: 8449, status: 404 },
+  // 0.8.17: 价值月结快照。8400–8449 已用完, 顺延 8450
+  VALUE_NOT_SETTLED: { code: 8450, status: 409 }
 })
 
 export class Okr27Error extends OkrRuleError {

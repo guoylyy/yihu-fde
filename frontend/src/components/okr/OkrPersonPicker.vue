@@ -70,6 +70,6 @@ function pick(id) {
 
 <style>
 @media (max-width: 640px) {
-  .okr-pp-popper .el-select-dropdown__item { min-height: 44px; line-height: 44px; height: auto; }
+  html .okr-pp-popper .el-select-dropdown__item { min-height: 44px; line-height: 44px; height: auto; }
 }
 </style>

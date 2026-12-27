@@ -1,7 +1,7 @@
-// 0.8.16 OKR-23 交付价值折算 —— 纯规则(okr27ValueRules.js)
-import { test } from 'node:test'
+// 0.8.16 OKR-23 交付价值折算 —— 纯规则(okr27ValueRules.js); 0.8.17 月结快照的切月 / 拼段
+import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { valueOf, valueByProject, normalizeMethod, DEFAULT_VALUE_METHOD } from '../../src/services/okr27ValueRules.js'
+import { valueOf, valueByProject, normalizeMethod, DEFAULT_VALUE_METHOD, splitByMonths, composeValue } from '../../src/services/okr27ValueRules.js'
 
 const projects = new Map([
   ['1', { id: '1', name: 'P1', budget: 100000, totalHours: 200 }],
@@ -46,4 +46,53 @@ test('C = 项目数 + 验收功能数 + 工时(功能所在项目也算项目)',
 test('按项目拆: 每个项目一行, 缺预算的那行 amount null', () => {
   const list = valueByProject(rows, [], { method: 'B', projects })
   assert.deepEqual(list.map(r => [r.project.id, r.hours, r.amount]), [['1', 12.5, 6250], ['2', 4, null]])
+})
+
+// ---------------------------------------------------------------- 0.8.17 月结快照: 切月 / 拼段
+
+describe('0.8.17 splitByMonths / composeValue', () => {
+  const JAN = { id: '1', key: '2027-01', start: '2027-01-01', end: '2027-01-31', valueSettledAt: 'x' }
+  const FEB = { id: '2', key: '2027-02', start: '2027-02-01', end: '2027-02-28', valueSettledAt: 'x' }
+
+  test('整年: 已结算的 1、2 月整月, 其余实时; 没有已结算月 = 整段实时', () => {
+    const r = splitByMonths('2027-01-01', '2027-12-31', [FEB, JAN])
+    assert.deepEqual(r.whole.map(m => m.key), ['2027-01', '2027-02'])
+    assert.deepEqual(r.partial, [])
+    assert.deepEqual(r.live, [['2027-03-01', '2027-12-31']])
+    assert.deepEqual(splitByMonths('2027-03-01', '2027-03-31', [JAN]), { whole: [], partial: [], live: [['2027-03-01', '2027-03-31']] })
+  })
+
+  test('跨月周: 1 月那几天是已结算月的一部分, 2 月那几天实时', () => {
+    const r = splitByMonths('2027-01-25', '2027-02-07', [JAN])
+    assert.deepEqual(r.whole, [])
+    assert.deepEqual(r.partial.map(p => [p.month.key, p.start, p.end]), [['2027-01', '2027-01-25', '2027-01-31']])
+    assert.deepEqual(r.live, [['2027-02-01', '2027-02-07']])
+  })
+
+  test('拼段: 1 月锁定 B 50000 + 2 月实时 B 25000 → 75000, 项目 / 功能去重, lockedParts', () => {
+    const v = composeValue([
+      { key: '2027-01', value: { method: 'B', hours: 10, amount: 50000, features: 1, projects: 1 }, projectIds: ['7'], featureIds: ['9'], locked: { method: 'B', settledAt: 's' } },
+      { key: 'LIVE', value: { method: 'B', hours: 5, amount: 25000, features: 1, projects: 1 }, projectIds: ['7'], featureIds: ['9'], locked: null }
+    ], 'B')
+    assert.deepEqual({ amount: v.amount, hours: v.hours, projects: v.projects, features: v.features, partial: v.partial }, { amount: 75000, hours: 15, projects: 1, features: 1, partial: false })
+    assert.deepEqual(v.lockedParts, [{ key: '2027-01', method: 'B', settledAt: 's' }])
+    assert.equal(v.formula.composed, true)
+    assert.deepEqual(v.formula.parts.map(p => [p.key, p.locked]), [['2027-01', true], ['LIVE', false]])
+  })
+
+  test('拼段: 1 月按 C 结算(没有金额)+ 2 月 B → 金额只算 2 月, 标 partial; 当前口径 C → 不出金额', () => {
+    const parts = [
+      { key: '2027-01', value: { method: 'C', hours: 10, amount: null, features: 0, projects: 1 }, projectIds: ['7'], featureIds: [], locked: { method: 'C' } },
+      { key: 'LIVE', value: { method: 'B', hours: 5, amount: 25000, features: 0, projects: 1 }, projectIds: ['8'], featureIds: [], locked: null }
+    ]
+    const b = composeValue(parts, 'B')
+    assert.deepEqual({ amount: b.amount, partial: b.partial, projects: b.projects }, { amount: 25000, partial: true, projects: 2 })
+    assert.equal(composeValue(parts, 'C').amount, null)
+  })
+
+  test('只有一段: 原样返回, 带 locked(key + 口径)', () => {
+    const v = composeValue([{ key: '2027-01', value: { method: 'B', hours: 6, amount: 60000 }, locked: { method: 'B', settledAt: 's' } }], 'A')
+    assert.equal(v.amount, 60000)
+    assert.deepEqual(v.locked, { key: '2027-01', method: 'B', settledAt: 's' })
+  })
 })

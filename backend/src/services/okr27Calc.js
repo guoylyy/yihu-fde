@@ -78,7 +78,8 @@ async function loadOwnerYear(ownerId, year) {
   const rows = eng
     ? await prisma.timesheet.findMany({
       where: { engineerId: eng.id, deletedAt: null, status: { in: ['SUBMITTED', 'APPROVED'] }, workDate: { gte: keyToDate(from), lte: keyToDate(to) } },
-      select: { id: true, taskId: true, projectId: true, workCategory: true, workDate: true, hours: true, status: true, workContent: true },
+      // createdAt: 0.8.17 价值月结 —— 已结算月里的「部分区间」(周视图)只认结算前录入的工时
+      select: { id: true, taskId: true, projectId: true, workCategory: true, workDate: true, hours: true, status: true, workContent: true, createdAt: true },
       orderBy: [{ workDate: 'asc' }, { id: 'asc' }]
     })
     : []
@@ -281,7 +282,7 @@ export async function progressMap(ownerId, year) {
 
 /**
  * 到点的月 / 季 / 年周期(期末次月 5 日 02:00 已过、还没结算)逐个结算: 该期有目标的每个人重算一遍(只计 APPROVED),
- * 每条 KR upsert 一份 SETTLED 快照(value / progress / detail), 期 settled_at 落库。按 月 → 季 → 年 的顺序(季度汇总用已结算的月)。
+ * 每条 KR upsert 一份 SETTLED 快照(value / progress / detail), 再落价值快照(0.8.17), 期 settled_at 落库。按 月 → 季 → 年 的顺序(季度汇总用已结算的月)。
  * opts.years: 只给测试用(注入未来时间时只碰自己的测试年份); 缺省 = 不早于 okr27.startDate 的年份
  */
 export async function okr27KrSettleTick(now = new Date(), { years = null } = {}) {
@@ -312,8 +313,14 @@ export async function okr27KrSettleTick(now = new Date(), { years = null } = {})
         snaps++
       }
     }
+    // 0.8.17: 同时冻结「交付价值」(okr27_value_snapshots, 每人一行, 三种口径都算)。失败只记日志、不挡 KR 结算(该期价值继续实时算)
+    let value = null
+    try {
+      const { settleValuePeriod } = await import('./okr27Value.js')
+      value = await settleValuePeriod(p, { now })
+    } catch (e) { console.error('[okr27 value settle]', periodKey(p), e.message) }
     await prisma.okr27Period.update({ where: { id: p.id }, data: { settledAt: now, status: 'SETTLED' } })
-    out.push({ period: periodKey(p), owners: owners.length, snapshots: snaps })
+    out.push({ period: periodKey(p), owners: owners.length, snapshots: snaps, value: value ? value.people : null })
   }
   return { settled: out }
 }

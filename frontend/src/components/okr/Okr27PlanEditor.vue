@@ -211,7 +211,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
@@ -255,6 +255,8 @@ const groups = computed(() => krGroups(props.view))
 const emptyHint = computed(() => krEmptyHint(props.view))
 const submitted = computed(() => ['SUBMITTED', 'IN_PROGRESS'].includes(props.view?.status))
 
+// 0.8.17 页面改成第一次打开时才挂载本组件: 挂上时已经是打开状态, el-drawer 不会再发 open 事件, 这里补一次 reset
+onMounted(() => { if (props.modelValue) reset() })
 function reset() {
   form.value = formFromView(props.view)
   errs.value = {}

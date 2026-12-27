@@ -63,6 +63,9 @@
 //   GET  /value?scope=team&period=2027-W02&userIds=1,2,3   团队列: 只返回看得见的人(rows[userId]), 看不见的人不返回字段
 //   GET  /value-settings                             当前口径(A / B / C, 默认 C)+ 上次重算
 //   PUT  /value-settings { method, year? }           切换口径(ADMIN): 存 app_settings okr27.valueMethod → 全年重算, 返回人数 / 耗时
+//   0.8.17: 月结(次月 5 日 02:00)时价值也冻结到 okr27_value_snapshots; 已结算月读快照(带 locked), 切换口径只影响未结算月。
+//   GET  /value-settings?year= 多返回 locks(该年已冻结的期 / 人数 / 口径)
+//   POST /value-settings/resettle { period }         ADMIN 重算已结算月(按当前口径覆盖快照, 写审计 okr27.value.resettle); 未结算 409 VALUE_NOT_SETTLED
 //   GET  /templates?kind=YEAR_GOAL|WEEK_PLAN         内置 + 公共 + 我的
 //   GET  /templates/:id                              单份(预览)
 //   POST /templates { kind, name, roleTag?, isPublic?, content }   建(公共只有 ADMIN)
@@ -91,7 +94,7 @@ import { myRisks, teamRisks, okr27RiskTick, parseAsOf } from '../services/okr27R
 import { teamMemberIds } from '../services/okr27Team.js'
 import { createAlignGoal, updateAlignGoal, deleteAlignGoal, listAlignGoals, setAlignment, alignTree } from '../services/okr27Align.js'
 import { export27, SPLIT_NOTICE } from '../services/okr27Export.js'
-import { personValue, teamValue, valueSettings, setValueMethod, periodByKey, valueScope, canSeeValue } from '../services/okr27Value.js'
+import { personValue, teamValue, valueSettings, setValueMethod, resettleValuePeriod, periodByKey, valueScope, canSeeValue } from '../services/okr27Value.js'
 import { listTemplates27, getTemplate27, createTemplate27, updateTemplate27, deleteTemplate27 } from '../services/okr27Templates.js'
 
 const router = express.Router()
@@ -655,7 +658,10 @@ router.get('/value', async (req, res) => {
 })
 
 router.get('/value-settings', async (req, res) => {
-  try { ok(res, await valueSettings(req.user, { viaAssistant: viaAssistant(req) })) } catch (e) { fail(res, e, 'value-settings') }
+  try {
+    const year = await yearParam(req.query.year)
+    ok(res, await valueSettings(req.user, { viaAssistant: viaAssistant(req), year }))
+  } catch (e) { fail(res, e, 'value-settings') }
 })
 
 router.put('/value-settings', humanOnly('切换价值口径'), async (req, res) => {
@@ -663,8 +669,16 @@ router.put('/value-settings', humanOnly('切换价值口径'), async (req, res) 
     const year = await yearParam(req.body?.year)
     const r = await setValueMethod({ viewer: req.user, method: req.body?.method, year })
     await logInternalAction(req, 'okr27.value.method', { resourceType: 'appSetting', details: { from: r.previous, to: r.method, year, people: r.recalc.people, ms: r.recalc.ms, errors: r.recalc.errors } })
-    ok(res, { ...r, settings: await valueSettings(req.user) })
+    ok(res, { ...r, settings: await valueSettings(req.user, { year }) })
   } catch (e) { fail(res, e, 'value-settings put') }
+})
+
+router.post('/value-settings/resettle', humanOnly('重算已结算月的价值'), async (req, res) => {
+  try {
+    const r = await resettleValuePeriod({ viewer: req.user, key: req.body?.period })
+    await logInternalAction(req, 'okr27.value.resettle', { resourceType: 'okr27_period', details: { period: r.period, method: r.method, people: r.people, before: r.before, after: r.after } })
+    ok(res, { ...r, settings: await valueSettings(req.user, { year: Number(r.period.slice(0, 4)) }) })
+  } catch (e) { fail(res, e, 'value-settings resettle') }
 })
 
 // ---------------------------------------------------------------- 目标 / 规划模板(OKR-24)

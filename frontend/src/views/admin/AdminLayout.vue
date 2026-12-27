@@ -178,13 +178,14 @@
       </div>
     </el-drawer>
     <!-- AI 助手: 右下角气泡 → 抽屉, 所有后台页面可用(只出草稿, 人确认后才落库) -->
-    <AssistantDrawer v-if="moduleEnabled('agent')" />
+    <!-- 0.8.17 助手抽屉(连带 markdown / 草稿卡里的日期选择等)不进首屏: 打开时或页面空闲后再加载 -->
+    <AssistantDrawer v-if="moduleEnabled('agent') && (assistant.open || assistantIdle)" />
   </el-container>
 </template>
 
 <script setup>
 import { $t } from '@/i18n'
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick, Timer, Notebook, Stamp, Flag, Calendar } from '@element-plus/icons-vue'
 // 0.7.0 P2-b 铃铛「查看全部」去完整通知列表(通知菜单已摘, 直连 /admin/notifications 是「已并入顶栏铃铛」提示页)
@@ -213,7 +214,7 @@ function onVersionClick() {
   else window.open(releaseNotesUrl(appVersion.value), '_blank', 'noopener')
 }
 import BrandMark from '@/components/common/BrandMark.vue'
-import AssistantDrawer from '@/components/assistant/AssistantDrawer.vue'
+const AssistantDrawer = defineAsyncComponent(() => import('@/components/assistant/AssistantDrawer.vue'))
 import { useAssistant } from '@/composables/useAssistant.js'
 import { openLink } from '@/utils/links.js'
 import { ElMessage } from 'element-plus'
@@ -225,6 +226,17 @@ const mobileMenuVisible = ref(false)
 
 // AI 助手: 右上角按钮是唯一入口, 再点一次收起
 const { state: assistant, openPanel: openAssistantPanel } = useAssistant()
+// 助手抽屉不跟首屏抢带宽: 点开按钮立刻加载; 没点的话页面稳定 6 秒后、浏览器空闲时再悄悄挂上(挂上后它自己去拉 /assistant/status)
+const assistantIdle = ref(false)
+let assistantTimer = null
+onMounted(() => {
+  const go = () => { assistantIdle.value = true }
+  assistantTimer = setTimeout(() => {
+    if (typeof window !== 'undefined' && window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 })
+    else go()
+  }, 6000)
+})
+onUnmounted(() => clearTimeout(assistantTimer))
 function openAssistant() {
   mobileMenuVisible.value = false
   openAssistantPanel()

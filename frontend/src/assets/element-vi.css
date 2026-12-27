@@ -48,52 +48,54 @@ html:root {
   --el-box-shadow-light: 0 2px 12px 0 rgba(28, 25, 23, 0.06);
 }
 
+/* 0.8.17: 下面的覆盖都带 html 前缀(多一级优先级)。element-plus 样式改成按组件懒加载后, 表格 / 卡片等的样式会插在本文件之后,
+   不加前缀的话同优先级会被它们盖回默认值。 */
 /* VI: 重要文字链虎橙 —— link 型主按钮用橙而不是墨 */
-.el-button.is-link.el-button--primary {
+html .el-button.is-link.el-button--primary {
   --el-button-text-color: #d2521e;
   --el-button-hover-link-text-color: #b3450f;
 }
 
 /* 表格: 表头米白底 + 弱文本 (对照控制台版式) */
-.el-table th.el-table__cell {
+html .el-table th.el-table__cell {
   background: #faf9f7;
   color: #8f8a82;
   font-weight: 600;
 }
-.el-table {
+html .el-table {
   --el-table-border-color: #f2f0eb;
   --el-table-header-bg-color: #faf9f7;
   --el-table-row-hover-bg-color: #fdf8f6;  /* 虎橙 4% 的不透明等效色, 半透明会让固定列透视 */
 }
 
 /* 卡片: 细描边无重阴影 */
-.el-card {
+html .el-card {
   --el-card-border-color: #eae7e2;
   --el-card-border-radius: 12px;
   box-shadow: none !important;
 }
 
 /* 分页/单选激活等保持墨色系, tag plain 描边化 */
-.el-tag--plain {
+html .el-tag--plain {
   --el-tag-border-color: #ddd9d2;
 }
 
 /* 数字用 Manrope (统计/金额等常用类) */
-.num, .el-statistic__number {
+html .num, html .el-statistic__number {
   font-family: 'Manrope', 'Noto Sans SC', sans-serif;
 }
 
 /* v1.2.8: fixed 列防透视修复 ——
    页面里半透明 hover 覆盖 + EP 固定列 background:inherit 会把被盖住的列透出来。
    方案: 固定列背景绑定行级 CSS 变量, hover/斑马纹只改变量, 天然同步不打优先级架 */
-.el-table tr { --yh-row-bg: #fff; }
-.el-table .el-table__row--striped { --yh-row-bg: var(--el-table-striped-row-bg-color, #fafafa); }
-.el-table .el-table__row:hover, .el-table tr.hover-row { --yh-row-bg: var(--el-table-row-hover-bg-color, #fdf8f6); }
-.el-table thead tr { --yh-row-bg: var(--el-table-header-bg-color, #faf9f7); }
-.el-table td.el-table-fixed-column--right,
-.el-table td.el-table-fixed-column--left,
-.el-table th.el-table-fixed-column--right,
-.el-table th.el-table-fixed-column--left {
+html .el-table tr { --yh-row-bg: #fff; }
+html .el-table .el-table__row--striped { --yh-row-bg: var(--el-table-striped-row-bg-color, #fafafa); }
+html .el-table .el-table__row:hover, html .el-table tr.hover-row { --yh-row-bg: var(--el-table-row-hover-bg-color, #fdf8f6); }
+html .el-table thead tr { --yh-row-bg: var(--el-table-header-bg-color, #faf9f7); }
+html .el-table td.el-table-fixed-column--right,
+html .el-table td.el-table-fixed-column--left,
+html .el-table th.el-table-fixed-column--right,
+html .el-table th.el-table-fixed-column--left {
   background-color: var(--yh-row-bg, #fff) !important;
   z-index: 5 !important;
 }

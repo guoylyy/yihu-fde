@@ -208,20 +208,21 @@
       </p>
     </template>
 
-    <Okr27PlanAuditDrawer v-if="view?.plan" v-model="auditOpen" :week="weekKeyNow" :user-id="isMine ? '' : userId" :mobile="isMobile" />
-    <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" :auto-copy="autoCopy" @saved="onSaved" />
+    <!-- 0.8.17 编辑器 / 变更记录抽屉第一次打开时才加载(编辑器连带下拉 / 数字框 / 复选 / 模板等一整套, 首屏用不到) -->
+    <Okr27PlanAuditDrawer v-if="view?.plan && (auditOpen || auditLoaded)" v-model="auditOpen" :week="weekKeyNow" :user-id="isMine ? '' : userId" :mobile="isMobile" />
+    <Okr27PlanEditor v-if="view && (editorOpen || editorLoaded)" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" :auto-copy="autoCopy" @saved="onSaved" />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
-import Okr27PlanEditor from '@/components/okr/Okr27PlanEditor.vue'
-import Okr27PlanAuditDrawer from '@/components/okr/Okr27PlanAuditDrawer.vue'
+const Okr27PlanEditor = defineAsyncComponent(() => import('@/components/okr/Okr27PlanEditor.vue'))
+const Okr27PlanAuditDrawer = defineAsyncComponent(() => import('@/components/okr/Okr27PlanAuditDrawer.vue'))
 import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
 import Okr27RiskBar from '@/components/okr/Okr27RiskBar.vue'
 import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
@@ -289,7 +290,11 @@ function addSuggested(sg) {
   preset.value = [c]
   editorOpen.value = true
 }
-watch(editorOpen, (v) => { if (!v) { preset.value = []; autoCopy.value = false } })
+watch(editorOpen, (v) => { if (v) editorLoaded.value = true; else { preset.value = []; autoCopy.value = false } })
+// 打开过一次就一直挂着(关闭动画、再次打开都不用重新加载)
+const editorLoaded = ref(false)
+const auditLoaded = ref(false)
+watch(auditOpen, (v) => { if (v) auditLoaded.value = true })
 
 function go(patch) {
   const q = { ...route.query, ...patch }

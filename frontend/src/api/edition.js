@@ -52,8 +52,10 @@ export function moduleEnabled(code) {
 /** 应用启动时拉一次, 失败保持上次缓存(或按全量走) */
 export async function refreshEdition() {
   try {
-    const res = await fetch('/api/public/edition')
-    const data = await res.json()
+    // 0.8.17 index.html 里已经提前发出的那一次(只用一回, 之后的调用照常重新取)
+    const early = typeof window !== 'undefined' ? window.__FDE_EDITION__ : null
+    if (early) window.__FDE_EDITION__ = null
+    const data = early ? await early : await (await fetch('/api/public/edition')).json()
     if (data.code !== 0) return getEdition()
     localStorage.setItem(KEY, JSON.stringify(data.data))
     applyBrand(data.data.brand)

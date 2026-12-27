@@ -8,6 +8,20 @@ function getInternalToken() {
   return localStorage.getItem('fde_internal_token') || ''
 }
 
+// 0.8.17 首屏预热: 启动时(页面 chunk 还在下载)就用页面自己会发的同一个调用先把 GET 发出去(router/prefetch.js warmRouteData),
+// 页面挂载后再发同一个地址时直接接住这次的结果(只接一次, 15 秒内有效)。只对不带任何选项的普通 GET 生效。
+// 预热阶段只存「状态码 + 返回体」, 报错文案等页面真正要的时候再生成(那时语言包已经到了)。
+const WARM_TTL = 15000
+const warmed = new Map()
+let warming = false
+export function warmUp(fn) {
+  warming = true
+  try { fn() } catch { /* 预热失败无所谓 */ } finally { warming = false }
+}
+/** 测试用: 清空预热缓存 */
+export function clearWarm() { warmed.clear() }
+const isPlainGet = options => !Object.keys(options).length
+
 async function request(url, options = {}) {
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
   const headers = {
@@ -16,6 +30,21 @@ async function request(url, options = {}) {
   }
   if (getInternalToken() && !headers.Authorization) {
     headers.Authorization = 'Bearer ' + getInternalToken()
+  }
+  if (warming) {
+    if (!isPlainGet(options) || !headers.Authorization) return null
+    const p = fetch(url, { headers }).then(r => r.json().catch(() => ({})).then(data => ({ status: r.status, data })))
+    p.catch(() => {})
+    warmed.set(url, { at: Date.now(), p })
+    return null
+  }
+  const w = isPlainGet(options) ? warmed.get(url) : null
+  if (w) {
+    warmed.delete(url)
+    if (Date.now() - w.at <= WARM_TTL) {
+      const hit = await w.p.catch(() => null)
+      if (hit) return finish(hit.status, hit.data, options)
+    }
   }
   const timeout = options.timeout || 20000
   const controller = new AbortController()
@@ -50,6 +79,11 @@ async function request(url, options = {}) {
   }
   clearTimeout(timer)
   const data = await res.json().catch(() => ({}))
+  return finish(res.status, data, options)
+}
+
+/** 返回体 → 业务数据 / 抛出带友好文案的错误 */
+function finish(status, data, options) {
   if (data.code !== 0) {
     // 2026-07-07 P2-2: 错误码映射为人类可读提示
     // v1.4.x bugfix: 各路由业务 code 与鉴权错误码撞号(如 1001='无工程师档案'),
@@ -65,9 +99,9 @@ async function request(url, options = {}) {
       9004: $t('common.resource_doesnt_exist_or_was_deleted')
     }[data.code]
     // 401 是登录态问题, 用统一文案; 403 后端会说清楚缺什么权限、该找谁, 优先用后端的话
-    const message = res.status === 401
+    const message = status === 401
       ? (friendly || data.message || $t('index.session_expired_please_sign_in_again'))
-      : res.status === 403 ? (data.message || friendly) : (data.message || friendly || `HTTP ${res.status}`)
+      : status === 403 ? (data.message || friendly) : (data.message || friendly || `HTTP ${status}`)
     const err = new Error(message)
     err.code = data.code
     err.data = data
@@ -765,7 +799,9 @@ export const fde = {
     // 0.8.16 P2: 交付价值(OKR-23; 只对本人 / 主管 / ADMIN 返回)、价值口径(ADMIN 切换后全年重算)、目标 / 规划模板(OKR-24)
     value: (params = {}) => request('/api/okr/v27/value?' + new URLSearchParams(clean({ scope: 'person', ...params })).toString()),
     teamValue: (period, userIds) => request('/api/okr/v27/value?' + new URLSearchParams(clean({ scope: 'team', period, userIds: (userIds || []).join(',') })).toString()),
-    valueSettings: () => request('/api/okr/v27/value-settings'),
+    valueSettings: (year) => request('/api/okr/v27/value-settings' + (year ? `?year=${encodeURIComponent(year)}` : '')),
+    // 0.8.17: ADMIN 重算已结算月(按当前口径覆盖快照, 写审计)
+    resettleValue: (period) => request('/api/okr/v27/value-settings/resettle', { method: 'POST', body: JSON.stringify({ period }), timeout: 90000 }),
     setValueMethod: (method, year) => request('/api/okr/v27/value-settings', { method: 'PUT', body: JSON.stringify(clean({ method, year })), timeout: 90000 }),
     templates: (kind) => request('/api/okr/v27/templates?' + new URLSearchParams(clean({ kind })).toString()),
     template: (id) => request(`/api/okr/v27/templates/${encodeURIComponent(id)}`),

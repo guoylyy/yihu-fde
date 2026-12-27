@@ -73,8 +73,8 @@ async function pick(v) {
 </style>
 <style>
 /* 弹层 teleport 到 body, 不能 scoped; 375 下日历不超出屏幕 */
-.quick-date-pop.el-popover.el-popper { max-width: calc(100vw - 16px); box-sizing: border-box; }
-.quick-date-pop .el-picker-panel { width: 100%; box-shadow: none; }
-.quick-date-pop .el-picker-panel__body { min-width: 0; }
-.quick-date-pop .el-date-table { width: 100%; }
+html .quick-date-pop.el-popover.el-popper { max-width: calc(100vw - 16px); box-sizing: border-box; }
+html .quick-date-pop .el-picker-panel { width: 100%; box-shadow: none; }
+html .quick-date-pop .el-picker-panel__body { min-width: 0; }
+html .quick-date-pop .el-date-table { width: 100%; }
 </style>

@@ -5,6 +5,7 @@ import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
+import { isEpBase, firstScreenPreload } from './build/vitePerf.js'
 
 // 0.7.8 页面自带的版本号(构建时写死): 与服务端 /api/public/edition 的 version 对不上 = 浏览器还在用旧页面
 const BUILD_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
@@ -15,13 +16,18 @@ export default defineConfig({
   define: { __FDE_BUILD_VERSION__: JSON.stringify(BUILD_VERSION) },
   plugins: [
     vue(),
+    firstScreenPreload(),
+    // 0.8.17: 组件 / 指令连同各自的样式按需引入(importStyle: 'css'), 不再整份 theme-chalk(350 KB)。
+    // 主题覆盖(element-vi.css)都加了 html 前缀: 懒加载页面的 el 样式插在后面也盖不过它
     AutoImport({
-      resolvers: [ElementPlusResolver()]
+      resolvers: [ElementPlusResolver({ importStyle: 'css' })]
     }),
     Components({
-      resolvers: [ElementPlusResolver()]
+      resolvers: [ElementPlusResolver({ importStyle: 'css' })]
     })
   ],
+  // 0.8.17 语言包这类大 JSON 产出成 JSON.parse("...")(比同样内容的 JS 对象字面量解析快得多, 手机 4× 降速下差上百毫秒)
+  json: { stringify: true },
   build: {
     rollupOptions: {
       output: {
@@ -29,8 +35,10 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return
           if (/node_modules\/(echarts|zrender)\//.test(id)) return 'vendor-echarts'
-          if (/node_modules\/(element-plus|@element-plus)\//.test(id)) return 'vendor-element'
           if (/node_modules\/(vue|@vue|vue-router|pinia|vue-i18n|@intlify)\//.test(id)) return 'vendor-vue'
+          // 0.8.17: element-plus 不再整包并成一个 vendor(927 KB, 每页一上来都下)。后台每页都要的(主布局 + 输入类小组件)并成 vendor-ep,
+          // 其余组件(表格 / 日期 / 上传 / 树 ...)交给 rollup 跟着用到它们的页面走
+          if (isEpBase(id)) return 'vendor-ep'
         }
       }
     }

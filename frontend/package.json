@@ -6,8 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test --test-reporter=spec test/**/*.test.js",
-    "test:single": "node --test --test-reporter=spec"
+    "test": "node --test --import ./test/setup-i18n.js --test-reporter=spec test/**/*.test.js",
+    "test:single": "node --test --import ./test/setup-i18n.js --test-reporter=spec"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.1",

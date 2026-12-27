@@ -224,7 +224,7 @@ describe('② 渲染', () => {
 
   test('价值口径设置: A / B / C 三项 + 默认标; 非管理员按钮置灰 + 「只有管理员能切换口径」; 上次重算一行', async () => {
     const render = compileView('components/okr/Okr27ValueSettings.vue')
-    const base = { VALUE_METHODS, DEFAULT_VALUE_METHOD, methodDesc, loading: false, busy: false, method: 'C', saved: 'C', save() {} }
+    const base = { VALUE_METHODS, DEFAULT_VALUE_METHOD, methodDesc, loading: false, busy: false, method: 'C', saved: 'C', save() {}, locks: [], year: 2027, lockText: () => '', resettling: '', resettle() {} }
     const html = await renderView(render, { ...base, can: { edit: true }, recalcText: 'R' })
     for (const m of VALUE_METHODS) assert.match(html, new RegExp(`okr27-value-method-${m}`))
     assert.match(html, /A Labour cost/)
@@ -341,7 +341,7 @@ describe('③ 接线', () => {
       assert.deepEqual(keys(zh.okr27[sec]).sort(), keys(en.okr27[sec]).sort(), sec)
     }
     assert.equal(zh.okr27.value.missing, '该项目缺少费率/预算')
-    assert.match(zh.okr27.value.confirm_text, /^切换口径会重算 \{p0\} 年全部价值数字/)
+    assert.match(zh.okr27.value.confirm_text, /^切换口径会重算 \{p0\} 年未结算月份的价值数字/)
     assert.equal(zh.okr27.value.col, '交付价值')
     assert.equal(zh.okr27.tpl.applied, '已追加 {p0} 条')
     assert.equal(zh.okr27.tpl.apply_btn, '套用模板')
