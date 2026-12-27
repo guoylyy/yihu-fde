@@ -36,6 +36,15 @@
 //   POST /team/remind { week, userId }           催交(同一人 1 小时内只一次, 429)
 //   POST /admin/year-lock-tick                    ADMIN 手动跑一次年度自动锁定(cron 每天 02:00 跑同一个)
 //   GET /time-plan、/time-plan/actuals 多一个 projectId: 项目负责人看别人时只给挂在自己项目上的条目与工时
+//
+// 0.8.14(P1-a): 自评备注 + 主管复核(OKR-17)、计划变更留痕(OKR-18)、周结算卡(OKR-19)。口径见 services/okr27Review.js / okr27PlanChange.js / okr27Settlement.js
+//   POST /krs/:id/note   { periodId?, content }                       自评备注(本人; ≤500 字, 空 = 清掉; 不改数字)
+//   POST /krs/:id/review { periodId?, reviewedProgress(0–1), reason }  主管复核(主管评分范围 / ADMIN; 原因 10–500 字, 否则 422; 只增不改)
+//   GET  /krs/:id/reviews                                              复核记录(原值 / 新值 / 原因 / 操作人 / 时间; 看这条 KR 的范围)
+//   PUT  /time-plan 多一个 changeReason: 已提交的规划有改动时必填(4–200 字, 422), 字段级旧 → 新写进 okr_plan_audit(TIME_PLAN / TIME_ITEM); 已结算 409 PLAN_SETTLED
+//   GET  /time-plan/audit?week=&userId=                                时间规划修改记录(本人 / 主管, 其余 403)
+//   GET  /week-settlement?week=&userId=                                周结算卡(本人 / 主管 / ADMIN): 功能 · 文档 · 工时(按项目 / KR / 计划外)· 计划 vs 实际 · 补充说明
+//   POST /week-settlement/note { week, content }                       结算卡补充说明(本人, ≤500 字)
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -52,6 +61,10 @@ import { ownerTree, krBreakdown } from '../services/okr27Calc.js'
 import { copyLast, nextWeekSuggestions } from '../services/okr27Carry.js'
 import { teamWeek, remindPlan, projectScopeFor, teamAccess, REMIND_ACTION } from '../services/okr27Team.js'
 import { okr27YearLockTick, yearLockDate } from '../services/okr27YearLock.js'
+import { saveNote, reviewKr, reviewHistory, canReview, loadKr } from '../services/okr27Review.js'
+import { planAudit, assertCanSeePlanAudit } from '../services/okr27PlanChange.js'
+import { weekSettlement, saveWeeklyNote } from '../services/okr27Settlement.js'
+import { pushNotification } from '../lib/notify.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -256,6 +269,8 @@ router.get('/time-plan', async (req, res) => {
     const view = await planView({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId, wk, projectScope })
     // 0.8.13: 「OKR → 团队」入口(ADMIN / 有团队范围 / 项目负责人才显示)
     if (ownerId === String(req.user.id) && !viaAssistant(req)) view.can.teamView = (await teamAccess(req.user)).any
+    // 0.8.14 OKR-18「修改记录」入口: 本人 / 主管
+    view.can.audit = !projectScope && await assertCanSeePlanAudit(req.user, ownerId, { viaAssistant: viaAssistant(req) }).then(() => true, () => false)
     ok(res, view)
   } catch (e) { fail(res, e, 'time-plan') }
 })
@@ -277,11 +292,12 @@ async function writePlan(req, res, submit) {
   if (r.submitted || r.resaved) {
     await logInternalAction(req, r.submitted ? 'okr27.timeplan.submit' : 'okr27.timeplan.save', {
       resourceType: 'okr27_time_plan', resourceId: r.planId,
-      details: { week: `${wk.week.year}-W${String(wk.week.weekNo).padStart(2, '0')}`, status: r.status, lateSubmit: r.lateSubmit, plannedHours: r.summary.plannedHours, availableHours: r.summary.availableHours, items: r.summary.itemCount, unassignedHours: r.summary.unassignedHours, links: r.links }
+      details: { week: `${wk.week.year}-W${String(wk.week.weekNo).padStart(2, '0')}`, status: r.status, lateSubmit: r.lateSubmit, plannedHours: r.summary.plannedHours, availableHours: r.summary.availableHours, items: r.summary.itemCount, unassignedHours: r.summary.unassignedHours, links: r.links, ...(r.changes?.length ? { changes: r.changes.length } : {}) }
     })
   }
   const view = await planView({ viewer: req.user, ownerId: String(req.user.id), wk })
-  ok(res, { ...view, saved: { submitted: r.submitted, resaved: r.resaved, lateSubmit: r.lateSubmit, links: r.links } })
+  view.can.audit = true
+  ok(res, { ...view, saved: { submitted: r.submitted, resaved: r.resaved, lateSubmit: r.lateSubmit, links: r.links, changes: r.changes || [] } })
 }
 
 router.put('/time-plan', planHumanOnly('编辑时间规划'), async (req, res) => {
@@ -308,6 +324,33 @@ router.get('/time-plan/actuals', async (req, res) => {
     const live = ['1', 'true'].includes(String(req.query.live || ''))
     ok(res, await actuals({ ownerId, wk, live, projectIds: projectScope }))
   } catch (e) { fail(res, e, 'time-plan/actuals') }
+})
+
+// 0.8.14 OKR-18 时间规划修改记录(本人 / 主管; 其他人 403)
+router.get('/time-plan/audit', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const ownerId = subjectOf(req)
+    await assertCanSeePlanAudit(req.user, ownerId, { viaAssistant: viaAssistant(req) })
+    ok(res, await planAudit({ ownerId, wk, limit: req.query.limit }))
+  } catch (e) { fail(res, e, 'time-plan/audit') }
+})
+
+// ---------------------------------------------------------------- 周结算卡(OKR-19)
+
+router.get('/week-settlement', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    ok(res, await weekSettlement({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId: subjectOf(req), wk }))
+  } catch (e) { fail(res, e, 'week-settlement') }
+})
+
+router.post('/week-settlement/note', planHumanOnly('写结算卡补充说明'), async (req, res) => {
+  try {
+    if (req.body?.userId != null && String(req.body.userId) !== String(req.user.id)) throw new Okr27Error('PLAN_FORBIDDEN', '结算卡的补充说明只能本人写')
+    const wk = await resolveWeekPeriod(weekParam(req))
+    ok(res, await saveWeeklyNote({ userId: req.user.id, wk, content: req.body?.content }))
+  } catch (e) { fail(res, e, 'week-settlement/note') }
 })
 
 // 0.8.13 OKR-10 复制上周未完成项(只算不写, 本人; 页面把结果加进编辑表单, 保存时才落库)
@@ -405,7 +448,9 @@ router.get('/tree', async (req, res) => {
     if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Okr27Error('BAD_REQUEST', 'year 要是 2000–2999 的整数')
     const ownerId = subjectOf(req)
     await assertSubject(req, ownerId)
-    ok(res, await ownerTree({ ownerId, year }))
+    // 0.8.14 OKR-17: 「写备注」只给本人, 「复核」只给主管评分范围 / ADMIN(不能复核自己的, ADMIN 除外)
+    const can = { note: ownerId === String(req.user.id) && !viaAssistant(req), review: await canReview(req.user, ownerId, { viaAssistant: viaAssistant(req) }) }
+    ok(res, await ownerTree({ ownerId, year, can }))
   } catch (e) { fail(res, e, 'tree') }
 })
 
@@ -417,6 +462,43 @@ router.get('/krs/:id/breakdown', async (req, res) => {
     await assertSubject(req, String(kr.objective.ownerId))
     ok(res, await krBreakdown({ krId: req.params.id }))
   } catch (e) { fail(res, e, 'krs/breakdown') }
+})
+
+// ---------------------------------------------------------------- 自评备注 / 主管复核(OKR-17)
+
+router.post('/krs/:id/note', humanOnly('写自评备注'), async (req, res) => {
+  try {
+    const r = await saveNote({ viewer: req.user, krId: req.params.id, periodId: req.body?.periodId, content: req.body?.content })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'krs/note') }
+})
+
+router.post('/krs/:id/review', humanOnly('复核 KR'), async (req, res) => {
+  try {
+    const r = await reviewKr({ viewer: req.user, krId: req.params.id, periodId: req.body?.periodId, reviewedProgress: req.body?.reviewedProgress, reason: req.body?.reason })
+    const { kr, ownerId } = await loadKr(req.params.id)
+    await logInternalAction(req, 'okr27.kr.review', {
+      resourceType: 'okr_key_result', resourceId: String(kr.id),
+      details: { ownerId, period: r.review.period, autoProgress: r.review.autoProgress, reviewedProgress: r.review.reviewedProgress, reason: r.review.reason, reviewId: r.review.id }
+    })
+    const pct = v => (v == null ? '—' : `${Math.round(v * 100)}%`)
+    const me = await prisma.user.findUnique({ where: { id: BigInt(req.user.id) }, select: { name: true, username: true } })
+    await pushNotification({
+      userId: ownerId, actorId: String(req.user.id), type: 'OKR27_KR_REVIEWED', channels: ['site'], data: { krId: String(kr.id), reviewId: r.review.id },
+      title: `KR「${kr.title}」已被复核为 ${pct(r.review.reviewedProgress)}`,
+      body: `${me?.name || me?.username || '主管'} 把 ${r.review.period} 的 KR「${kr.title}」从系统值 ${pct(r.review.autoProgress)} 修正为 ${pct(r.review.reviewedProgress)}，原因：${r.review.reason}`,
+      link: `/admin/okr/tree?year=${kr.objective.period.year}`
+    }).catch(e => console.error('[okr27 review notify]', e.message))
+    ok(res, r)
+  } catch (e) { fail(res, e, 'krs/review') }
+})
+
+router.get('/krs/:id/reviews', async (req, res) => {
+  try {
+    const { ownerId } = await loadKr(req.params.id)
+    await assertSubject(req, ownerId)
+    ok(res, { ...(await reviewHistory(req.params.id)), ownerId, can: { review: await canReview(req.user, ownerId, { viaAssistant: viaAssistant(req) }) } })
+  } catch (e) { fail(res, e, 'krs/reviews') }
 })
 
 export default router

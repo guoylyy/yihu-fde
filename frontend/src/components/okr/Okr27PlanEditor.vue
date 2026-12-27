@@ -126,6 +126,7 @@
 
     <Okr27PickDialog v-model="pickOpen" :week="week" :form="form" :mobile="mobile" @add="onAdd" />
     <Okr27CopyLastDialog v-model="copyOpen" :week="week" :targets="formTargets(form)" :mobile="mobile" @apply="onCarry" />
+    <Okr27ChangeReasonDialog ref="changeDlg" v-model="changeOpen" :diff="changeDiff" :mobile="mobile" :busy="changeBusy" @confirm="onChangeConfirm" />
   </el-drawer>
 </template>
 
@@ -137,6 +138,8 @@ import { fde } from '@/api/index.js'
 import Okr27PickDialog from './Okr27PickDialog.vue'
 import Okr27CopyLastDialog from './Okr27CopyLastDialog.vue'
 import Okr27SuggestPanel from './Okr27SuggestPanel.vue'
+import Okr27ChangeReasonDialog from './Okr27ChangeReasonDialog.vue'
+import { planDiff } from '@/views/okr/okr27Review.js'
 import {
   ITEM_STATUSES, REASON_TYPES, UNASSIGNED, fmtH, formFromView, toPlanPayload, formSummary, overCapacityParams, unassignedConfirm,
   availableChanged, addToForm, moveTo, krGroups, krEmptyHint, planErrorsOf, itemError, missingReasons, formTargets, addCarried, copyLastState
@@ -200,7 +203,14 @@ function onAdd(picked) {
   else if (added) ElMessage.success($t('okr27.week.added', { p0: added }))
 }
 
-async function save(submit) {
+// 0.8.14 OKR-18: 已提交的规划保存 → 先列本次 diff 并要原因(4–200 字), 确定后带 changeReason 再存
+const changeOpen = ref(false)
+const changeDiff = ref([])
+const changeDlg = ref(null)
+const changeBusy = ref(false)
+function onChangeConfirm(reason) { save(false, reason) }
+
+async function save(submit, changeReason = null) {
   errs.value = {}
   topError.value = ''
   const s = sum.value
@@ -225,22 +235,36 @@ async function save(submit) {
       } catch { return }
     }
   }
+  if (!submit && changeReason == null && props.view?.can?.changeNeedsReason) {
+    const d = planDiff(props.view, form.value, $t)
+    if (d.length) { changeDiff.value = d; changeOpen.value = true; return }
+  }
   busy.value = submit ? 'submit' : 'save'
+  changeBusy.value = changeReason != null
   try {
-    const body = toPlanPayload(form.value)
+    const body = { ...toPlanPayload(form.value), ...(changeReason ? { changeReason } : {}) }
     const v = submit ? await fde.okr27.submitTimePlan(props.week, body) : await fde.okr27.saveTimePlan(props.week, body)
-    ElMessage.success(submit ? $t('okr27.week.submitted_ok', { p0: props.week }) : (submitted.value ? $t('okr27.week.saved_ok') : $t('okr27.week.draft_ok')))
+    const logged = !submit && v?.saved?.changes?.length
+    ElMessage.success(submit ? $t('okr27.week.submitted_ok', { p0: props.week }) : logged ? $t('okr27.change.saved_ok') : (submitted.value ? $t('okr27.week.saved_ok') : $t('okr27.week.draft_ok')))
+    changeOpen.value = false
     emit('saved', v)
     emit('update:modelValue', false)
   } catch (e) {
     // 网络失败: 已填内容不丢, 提示重试
     if (['NETWORK', 'TIMEOUT'].includes(e.code)) { topError.value = $t('okr27.week.save_failed'); return }
+    // 后端也认为要原因(前端没算出 diff 的字段): 弹原因框; 弹着的时候把错误塞回去
+    if (e.data?.error === 'CHANGE_REASON_REQUIRED') {
+      if (changeOpen.value) changeDlg.value?.setError(e.message)
+      else { changeDiff.value = planDiff(props.view, form.value, $t); changeOpen.value = true }
+      return
+    }
+    changeOpen.value = false
     errs.value = planErrorsOf(e)
     if (!Object.keys(errs.value).length || e.data?.error === 'PLAN_OVER_CAPACITY') topError.value = e.message
-  } finally { busy.value = '' }
+  } finally { busy.value = ''; changeBusy.value = false }
 }
 
-defineExpose({ form, errs, save, reset, copyOpen, onCarry })
+defineExpose({ form, errs, save, reset, copyOpen, onCarry, changeOpen, changeDiff, onChangeConfirm })
 </script>
 
 <style scoped>

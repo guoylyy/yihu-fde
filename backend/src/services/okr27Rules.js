@@ -74,7 +74,14 @@ export const ERR = Object.freeze({
   // 0.8.13 团队向下看(OKR-15)与催交
   TEAM_FORBIDDEN: { code: 8432, status: 403 },
   REMIND_TOO_SOON: { code: 8433, status: 429 },
-  REMIND_NOT_NEEDED: { code: 8434, status: 409 }
+  REMIND_NOT_NEEDED: { code: 8434, status: 409 },
+  // 0.8.14 P1-a: 复核 / 备注(OKR-17)、计划变更留痕(OKR-18)、周结算卡(OKR-19)
+  REVIEW_INVALID: { code: 8435, status: 422 },
+  KR_FORBIDDEN: { code: 8436, status: 403 },
+  NOTE_INVALID: { code: 8437, status: 422 },
+  CHANGE_REASON_REQUIRED: { code: 8438, status: 422 },
+  PLAN_AUDIT_FORBIDDEN: { code: 8439, status: 403 },
+  WEEK_NOT_STARTED: { code: 8440, status: 409 }
 })
 
 export class Okr27Error extends OkrRuleError {

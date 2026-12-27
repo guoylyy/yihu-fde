@@ -743,7 +743,16 @@ export const fde = {
     yearLock: (year) => request('/api/okr/v27/year-lock?' + new URLSearchParams(clean({ year })).toString()),
     // 项目负责人看别人: 只给挂在这个项目上的条目与工时
     timePlanScoped: (week, userId, projectId) => request('/api/okr/v27/time-plan?' + new URLSearchParams(clean({ week, userId, projectId })).toString()),
-    actualsScoped: (week, userId, projectId) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId, projectId })).toString())
+    actualsScoped: (week, userId, projectId) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId, projectId })).toString()),
+    // 0.8.14 OKR-17 自评备注 / 主管复核(reviewedProgress 0–1, 原因 10–500 字)/ 复核记录
+    krNote: (krId, content, periodId) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/note`, { method: 'POST', body: JSON.stringify(clean({ content, periodId })) }),
+    krReview: (krId, { reviewedProgress, reason, periodId }) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/review`, { method: 'POST', body: JSON.stringify(clean({ reviewedProgress, reason, periodId })) }),
+    krReviews: (krId) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/reviews`),
+    // 0.8.14 OKR-18 时间规划修改记录(本人 / 主管)
+    planAudit: (week, userId) => request('/api/okr/v27/time-plan/audit?' + new URLSearchParams(clean({ week, userId })).toString()),
+    // 0.8.14 OKR-19 周结算卡 + 补充说明
+    weekSettlement: (week, userId) => request('/api/okr/v27/week-settlement?' + new URLSearchParams(clean({ week, userId })).toString()),
+    saveSettlementNote: (week, content) => request('/api/okr/v27/week-settlement/note', { method: 'POST', body: JSON.stringify({ week, content }) })
   },
   reports: {
     projects: (params = {}) => {

@@ -10,6 +10,9 @@
 // 结算: 月 / 季 / 年周期过完后次月 5 日 02:00(okr27KrSettleTick, cron 每小时补跑)给该期每条 KR 写 okr27_kr_snapshots(SETTLED),
 //   之后这条 KR 的数字只认快照(补录 / 审批工时不再改); period.settled_at 落库, 页面显示锁标「1 月已结算」。
 // 单条 KR 算出异常时不抛给整页: 该条 error=true, 页面显示「计算失败」(不显示 0)。
+// 0.8.14 OKR-17 主管复核: 某条 KR 有复核记录(okr27_kr_reviews, 只增不改, 最新一条生效)时, 这条 KR 的达成率 = 复核值,
+//   系统值留在 systemProgress(页面灰显); 往上的季 / 年汇总、O、个人某期都按复核值重算(已结算的上级快照不动)。
+//   结算快照 / auto_progress 写回存的都是系统值, 复核在读的时候套上去。
 import prisma from '../lib/prisma.js'
 import { shanghaiDateKey, krProgress, objectiveProgress, personProgress, parseMilestones, weekKey } from './okrRules.js'
 import { Okr27Error, isAutoMetric, periodKey, dbDateKey, keyToDate, addDays, effectiveRollupWeights } from './okr27Rules.js'
@@ -45,15 +48,30 @@ async function loadOwnerYear(ownerId, year) {
     ? await prisma.okrObjective.findMany({ where: { ownerId: uid, periodId: { in: goalPeriods.map(p => p.id) } }, include: { keyResults: { orderBy: { seq: 'asc' } } }, orderBy: { seq: 'asc' } })
     : []
   const krIds = objs.flatMap(o => o.keyResults.map(k => k.id))
-  const [snapshots, links, eng, state] = await Promise.all([
+  const [snapshots, links, eng, state, reviewRows, noteRows] = await Promise.all([
     krIds.length ? prisma.okr27KrSnapshot.findMany({ where: { krId: { in: krIds }, kind: 'SETTLED' } }) : [],
     krIds.length ? prisma.okr27KrLink.findMany({ where: { ownerId: uid, krId: { in: krIds } } }) : [],
     prisma.engineer.findUnique({ where: { userId: uid }, select: { id: true } }),
     (() => {
       const yp = periods.find(p => p.type === 'YEAR')
       return yp ? prisma.okr27GoalState.findUnique({ where: { periodId_ownerId: { periodId: yp.id, ownerId: uid } } }) : null
-    })()
+    })(),
+    krIds.length ? prisma.okr27KrReview.findMany({ where: { krId: { in: krIds } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [],
+    krIds.length ? prisma.okr27KrNote.findMany({ where: { krId: { in: krIds }, userId: uid } }) : []
   ])
+  // 复核: 每条 KR(按它自己的期)最新一条生效, count = 这条 KR 的复核次数
+  const krPeriodOf = new Map(objs.flatMap(o => o.keyResults.map(k => [String(k.id), String(o.periodId)])))
+  const reviews = new Map()
+  for (const r of reviewRows) {
+    const id = String(r.krId)
+    if (String(r.periodId) !== krPeriodOf.get(id)) continue
+    if (reviews.has(id)) reviews.get(id).count++
+    else reviews.set(id, { ...r, count: 1 })
+  }
+  const reviewers = reviews.size ? await prisma.user.findMany({ where: { id: { in: [...new Set([...reviews.values()].map(r => r.reviewerId))] } }, select: USER_SELECT }) : []
+  const reviewerMap = new Map(reviewers.map(u => [String(u.id), brief(u)]))
+  for (const r of reviews.values()) r.reviewer = reviewerMap.get(String(r.reviewerId)) ?? { id: String(r.reviewerId), name: null }
+  const notes = new Map(noteRows.filter(n => String(n.periodId) === krPeriodOf.get(String(n.krId))).map(n => [String(n.krId), { content: n.content, updatedAt: n.updatedAt }]))
   // 全年工时(前后各多取 7 天: 跨年的周); 只取本人、未删、SUBMITTED / APPROVED
   const from = addDays(`${year}-01-01`, -7)
   const to = addDays(`${year}-12-31`, 7)
@@ -79,7 +97,7 @@ async function loadOwnerYear(ownerId, year) {
   const docs = new Map(docRows.map(d => [String(d.id), d]))
   const taskDoc = new Map([...tasks.values()].filter(t => t.requirementDocId).map(t => [t.id, t.requirementDocId]))
   return {
-    year, periods, objs, snapshots, eng, state, timesheets, tasks, docs, taskDoc,
+    year, periods, objs, snapshots, eng, state, timesheets, tasks, docs, taskDoc, reviews, notes,
     links: links.map(l => ({ id: String(l.id), krId: String(l.krId), targetType: l.targetType, targetId: String(l.targetId), validFrom: dbDateKey(l.validFrom), validTo: dbDateKey(l.validTo), planId: sid(l.planId) }))
   }
 }
@@ -119,6 +137,17 @@ export async function computeOwnerYear(ownerId, year, { now = new Date(), settle
   }
   const engId = d.eng ? String(d.eng.id) : null
   const out = new Map()
+  const reviews = d.reviews || new Map()
+  /** 有复核: 达成率换成复核值, 系统值留在 systemProgress(上级汇总读 out 里的 progress, 所以自然按复核值重算) */
+  const put = (id, r) => {
+    const rv = reviews.get(id)
+    if (rv && !r.error) {
+      r.systemProgress = r.progress
+      r.progress = r4(rv.reviewedProgress)
+      r.review = { id: String(rv.id), progress: r4(rv.reviewedProgress), systemProgress: r.systemProgress, autoProgressAtReview: rv.autoProgress == null ? null : r4(rv.autoProgress), reason: rv.reason, reviewer: rv.reviewer, at: rv.createdAt, count: rv.count }
+    }
+    out.set(id, r)
+  }
 
   const leaf = (k, p, settling) => {
     const S = dbDateKey(p.startDate)
@@ -170,7 +199,7 @@ export async function computeOwnerYear(ownerId, year, { now = new Date(), settle
     const base = { id: k.id, periodId: k.periodId, objectiveId: k.objectiveId, level: p.type, metricType: k.metricType, target: k.targetValue, unit: k.unit, auto: isAutoMetric(k.metricType) }
     try {
       if (snap) {
-        out.set(k.id, { ...base, value: snap.value, progress: r4(snap.progress), pendingHours: 0, settled: true, settledAt: snap.computedAt, source: 'SNAPSHOT', formula: snap.detail?.formula ?? null, detail: snap.detail ?? null, children: snap.detail?.children ?? null })
+        put(k.id, { ...base, value: snap.value, progress: r4(snap.progress), pendingHours: 0, settled: true, settledAt: snap.computedAt, source: 'SNAPSHOT', formula: snap.detail?.formula ?? null, detail: snap.detail ?? null, children: snap.detail?.children ?? null })
         continue
       }
       const kids = children.get(k.id) || []
@@ -180,14 +209,15 @@ export async function computeOwnerYear(ownerId, year, { now = new Date(), settle
         const same = kids.every(c => c.metricType === k.metricType) && isAutoMetric(k.metricType)
         const value = same ? hoursOf(parts.reduce((s, x) => s + cents(x.value), 0)) : null
         const pend = hoursOf(parts.reduce((s, x) => s + cents(x.pendingHours), 0))
-        out.set(k.id, { ...base, value, progress: r4(progress), pendingHours: pend, settled: false, source: 'ROLLUP', formula: { kind: 'ROLLUP', children: kids.length }, children: parts.map(x => ({ id: x.id, progress: r4(x.progress), weight: null })), detail: null })
+        const roll = { ...base, value, progress: r4(progress), pendingHours: pend, settled: false, source: 'ROLLUP', formula: { kind: 'ROLLUP', children: kids.length }, children: parts.map(x => ({ id: x.id, progress: r4(x.progress), weight: null, reviewed: !!out.get(x.id)?.review })), detail: null }
         // 生效权重(展示用)
         const ws = effectiveRollupWeights(kids)
-        out.get(k.id).children.forEach((c, i) => { c.weight = ws[i] })
+        roll.children.forEach((c, i) => { c.weight = ws[i] })
+        put(k.id, roll)
         continue
       }
       const r = leaf(k, p, settling)
-      out.set(k.id, { ...base, ...r, progress: r4(r.progress), settled: false })
+      put(k.id, { ...base, ...r, progress: r4(r.progress), settled: false })
     } catch (e) {
       console.error('[okr27Calc] KR', k.id, e)
       out.set(k.id, { ...base, value: null, progress: null, pendingHours: 0, settled: false, source: 'ERROR', error: true, formula: null, detail: null })
@@ -230,7 +260,9 @@ export function calcView(r) {
   return {
     value: r.value, target: r.target, progress: r.progress, pendingHours: r.pendingHours || 0, source: r.source,
     settled: !!r.settled, settledAt: r.settledAt ?? null, error: !!r.error, formula: r.formula,
-    timeProgress: r.timeProgress, tone: r.tone, children: r.children ?? null
+    timeProgress: r.timeProgress, tone: r.tone, children: r.children ?? null,
+    // 0.8.14 OKR-17: 有复核时 progress = 复核值, systemProgress = 系统值(灰显), review = 最新一条复核
+    systemProgress: r.systemProgress ?? r.progress ?? null, review: r.review ?? null
   }
 }
 
@@ -268,12 +300,15 @@ export async function okr27KrSettleTick(now = new Date(), { years = null } = {})
       for (const r of c.krs.values()) {
         if (r.periodId !== String(p.id)) continue
         const detail = { ...(r.detail || {}), formula: r.formula, ...(r.children ? { children: r.children } : {}), source: r.source, ...(r.error ? { error: true } : {}) }
+        // 快照存系统值(复核在读的时候套上去; 有复核时 detail.reviewed 留个记号)
+        const sys = r.systemProgress ?? r.progress
+        if (r.review) detail.reviewed = { progress: r.review.progress, reviewId: r.review.id }
         await prisma.okr27KrSnapshot.upsert({
           where: { krId_periodId_kind: { krId: BigInt(r.id), periodId: p.id, kind: 'SETTLED' } },
-          create: { krId: BigInt(r.id), periodId: p.id, ownerId, kind: 'SETTLED', value: r.value, target: r.target, progress: r.progress, detail, computedAt: now },
-          update: { value: r.value, target: r.target, progress: r.progress, detail, computedAt: now }
+          create: { krId: BigInt(r.id), periodId: p.id, ownerId, kind: 'SETTLED', value: r.value, target: r.target, progress: sys, detail, computedAt: now },
+          update: { value: r.value, target: r.target, progress: sys, detail, computedAt: now }
         })
-        if (r.auto) await prisma.okrKeyResult.update({ where: { id: BigInt(r.id) }, data: { autoValue: r.value, autoProgress: r.progress, autoComputedAt: now } })
+        if (r.auto) await prisma.okrKeyResult.update({ where: { id: BigInt(r.id) }, data: { autoValue: r.value, autoProgress: sys, autoComputedAt: now } })
         snaps++
       }
     }
@@ -300,7 +335,7 @@ export async function okr27CalcTick(now = new Date(), { userIds = null, year = n
     const c = await computeOwnerYear(ownerId, y, { now, config })
     for (const r of c.krs.values()) {
       if (!r.auto || r.settled || r.error) continue
-      await prisma.okrKeyResult.update({ where: { id: BigInt(r.id) }, data: { autoValue: r.value, autoProgress: r.progress, autoComputedAt: now } })
+      await prisma.okrKeyResult.update({ where: { id: BigInt(r.id) }, data: { autoValue: r.value, autoProgress: r.systemProgress ?? r.progress, autoComputedAt: now } })
       updated++
     }
   }
@@ -439,14 +474,16 @@ export async function krBreakdown({ krId, now = new Date() }) {
  * 年 → 季 → 月 → 周 四层树。每层 O / KR 带自动算出的进度、时间进度与颜色; 周是该周时间规划的计划 h / 实际 h。
  * banner: 年度目标还没有 → NO_YEAR_GOALS; 有但没确认(DRAFT / SUBMITTED)→ YEAR_UNCONFIRMED
  */
-export async function ownerTree({ ownerId, year, now = new Date() }) {
+export async function ownerTree({ ownerId, year, now = new Date(), can = null }) {
   const c = await computeOwnerYear(ownerId, year, { now })
   const d = c.data
   const today = c.today
   const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: USER_SELECT })
   const krView = (k, o) => ({
     id: String(k.id), seq: k.seq, title: k.title, metricType: k.metricType, unit: k.unit, targetValue: k.targetValue, weight: k.weight,
-    parentKrId: sid(k.parentKrId), objectiveId: String(o.id), calc: calcView(c.krs.get(String(k.id)))
+    parentKrId: sid(k.parentKrId), objectiveId: String(o.id), calc: calcView(c.krs.get(String(k.id))),
+    // 0.8.14 OKR-17 自评备注(本人写; 看得到这棵树的人都能看)
+    note: d.notes?.get(String(k.id)) ?? null
   })
   const objView = o => ({
     id: String(o.id), seq: o.seq, title: o.title, weight: o.weight, status: o.status, parentObjectiveId: sid(o.parentObjectiveId),
@@ -489,6 +526,8 @@ export async function ownerTree({ ownerId, year, now = new Date() }) {
   const banner = !yearObjs.length ? 'NO_YEAR_GOALS' : (['CONFIRMED', 'LOCKED'].includes(st) ? null : 'YEAR_UNCONFIRMED')
   return {
     year, today, owner: brief(owner),
+    // 0.8.14: 「写备注」(本人)/「复核」(主管评分范围 / ADMIN)按钮
+    can: can || { note: false, review: false },
     yearState: { status: yearObjs.length ? st : 'NONE', confirmedAt: d.state?.confirmedAt ?? null },
     banner,
     tree: {

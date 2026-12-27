@@ -11,8 +11,11 @@
 //   - 0.8.11 计划 vs 实际(OKR-11 / 5.3): actuals 按 ① 功能 → ② 需求文档 → ③ 事务类分类 匹配本周工时, 匹配不上的是计划外;
 //     下周一 02:00(okr27PlanSettleTick, cron 每小时补跑)把上周的计划 vs 实际存进 settle_snapshot, 状态 → SETTLED, 之后补录工时不改快照
 //   - 0.8.11 计划外工时「加入下周规划」: 先存成下周的建议(okr27_plan_suggestions), 下周的规划页显示; 完整的下周建议是 OKR-10
+//   - 0.8.14 OKR-18 已提交的规划再保存: 有计划层改动必须写原因(4–200 字, 422 CHANGE_REASON_REQUIRED), 字段级 旧 → 新 写进 okr_plan_audit
+//     (target_type TIME_PLAN / TIME_ITEM, 见 okr27PlanChange.js); 已结算的周先于「过去的周只读」判断 → 409 PLAN_SETTLED
 // 权限: 看 = 本人 / ADMIN / 主管评分范围 / 代管(同年度目标 assertCanView); 写 = 只有本人(助手只读, 路由 humanOnly)。
 import prisma from '../lib/prisma.js'
+import { pushNotification } from '../lib/notify.js'
 import { shanghaiDateKey, parseWeek, weekRange, weekKey, krProgress } from './okrRules.js'
 import { Okr27Error, periodKey, dbDateKey, keyToDate, addDays, isAutoMetric, quarterOfMonth } from './okr27Rules.js'
 import { okr27StartDate, periodView } from './okr27Periods.js'
@@ -20,6 +23,7 @@ import { assertCanView } from './okr27Goals.js'
 import { weekStartKey } from './okr27Switch.js'
 import { matchTimesheets, itemActual, hoursOf, cents, weekSettleAt } from './okr27CalcRules.js'
 import { progressMap } from './okr27Calc.js'
+import { planChangeDiff, checkChangeReason, diffNames, auditRows } from './okr27PlanChange.js'
 import {
   parseWorkdayConfig, defaultAvailableHours, weekWorkdays, isLateSubmit, deadlineOf, normalizeTimePlan, duplicateItems,
   planSummary, submitErrors, throwPlanErrors, autoItemStatus, isBridgeWeek, WORK_CATEGORIES, CATEGORY_LABEL, REASON_TYPE_LABEL
@@ -252,6 +256,9 @@ export async function planView({ viewer, viaAssistant = false, ownerId, wk, now 
     ...(projectScope ? { projectScope: [...projectScope] } : {}),
     can: {
       edit: writable,
+      // 0.8.14 OKR-18: 已结算的周「修改」按钮置灰「本周已结算，不能修改」; 已提交的规划保存要写原因; 本人 / 主管看修改记录
+      settled: status === 'SETTLED',
+      changeNeedsReason: writable && !!plan && plan.status !== 'DRAFT',
       // 草稿 / 还没建: 显示「提交规划」; 已提交后每次保存都按提交口径校验, 不再有单独的提交
       submit: writable && (status === 'NONE' || status === 'DRAFT')
     }
@@ -380,6 +387,8 @@ async function throwDuplicates(dups) {
  */
 export async function savePlan({ userId, wk, body, submit = false, now = new Date() }) {
   const today = shanghaiDateKey(now)
+  const settledRow = await prisma.okr27TimePlan.findUnique({ where: { userId_periodId: { userId: BigInt(userId), periodId: wk.period.id } }, select: { status: true } })
+  if (settledRow?.status === 'SETTLED') throw new Okr27Error('PLAN_SETTLED', `${weekKey(wk.week)} 已结算，不能修改`)
   if (weekPhase(wk, today) === 'PAST') throw new Okr27Error('PLAN_WEEK_CLOSED', `${weekKey(wk.week)} 已经过去，规划只读`)
   const cfg = await workdayConfig()
   const defaultHours = defaultAvailableHours(wk.start, cfg)
@@ -400,8 +409,22 @@ export async function savePlan({ userId, wk, body, submit = false, now = new Dat
       if (plan.status === 'SETTLED') throw new Okr27Error('PLAN_SETTLED', `${weekKey(wk.week)} 已结算，不能修改`)
       const effective = submit || plan.status !== 'DRAFT'
       if (effective) throwPlanErrors(submitErrors(input.items, input.availableHours))
-      await writeItems(tx, plan.id, input.items, plan.items, now)
       const firstSubmit = submit && plan.status === 'DRAFT'
+      // 0.8.14 OKR-18: 提交之后的保存 —— 逐字段 diff, 有改动就要原因并留痕
+      let changes = []
+      if (plan.status !== 'DRAFT') {
+        const names = await diffNames(tx, plan.items, input.items)
+        changes = planChangeDiff(
+          { availableHours: plan.availableHours, availableReasonType: plan.availableReasonType, availableReason: plan.availableReason, items: plan.items },
+          { availableHours: input.availableHours, availableReasonType: input.availableReasonType, availableReason: input.availableReason, items: input.items },
+          names
+        )
+        if (changes.length) {
+          const reason = checkChangeReason(body?.changeReason ?? body?.reason)
+          await tx.okrPlanAudit.createMany({ data: auditRows(changes, { periodId: wk.period.id, ownerId: userId, actorId: userId, reason, now }) })
+        }
+      }
+      await writeItems(tx, plan.id, input.items, plan.items, now)
       const lateSubmit = firstSubmit ? isLateSubmit(weekStartAt, now, { firstWeek: wk.firstWeek }) : plan.lateSubmit
       const saved = await tx.okr27TimePlan.update({
         where: { id: plan.id },
@@ -415,6 +438,7 @@ export async function savePlan({ userId, wk, body, submit = false, now = new Dat
       return {
         planId: String(saved.id), status: saved.status, submitted: firstSubmit, resaved: effective && !firstSubmit, lateSubmit: saved.lateSubmit,
         summary: planSummary(input.items, input.availableHours), links,
+        changes: changes.map(c => ({ action: c.action, targetType: c.targetType, targetRef: c.targetRef, field: c.field, before: c.before, after: c.after, line: c.line })),
         changedFrom: before ? { items: before.items.length, availableHours: Number(before.availableHours) } : null
       }
     }, { timeout: 20000 })
@@ -671,12 +695,12 @@ export async function computeWeekActuals({ ownerId, wk, plan, now = new Date(), 
   const docIds = [...new Set(planItems.filter(i => i.requirementDocId).map(i => String(i.requirementDocId)))]
   const docs = docIds.length ? await prisma.requirementDoc.findMany({ where: { id: { in: docIds.map(BigInt) } }, select: { id: true, execStatus: true, acceptedAt: true } }) : []
   const docMap = new Map(docs.map(d => [String(d.id), d]))
-  const items = planItems.map(i => ({ id: String(i.id), kind: i.kind, taskId: sid(i.taskId), requirementDocId: sid(i.requirementDocId), workCategory: i.workCategory, plannedHours: num(i.plannedHours), status: i.status, statusSource: i.statusSource }))
+  const items = planItems.map(i => ({ id: String(i.id), kind: i.kind, taskId: sid(i.taskId), requirementDocId: sid(i.requirementDocId), workCategory: i.workCategory, plannedHours: num(i.plannedHours), status: i.status, statusSource: i.statusSource, krId: sid(i.krId), projectId: sid(i.projectId) }))
   const m = matchTimesheets(items, rows, { taskDoc })
   const itemsOut = items.map((it) => {
     const a = m.items.get(it.id)
     const base = it.statusSource === 'MANUAL' ? it.status : autoItemStatus(it, { task: it.taskId ? taskMap.get(it.taskId) : null, doc: it.kind === 'REQ_DOC' ? docMap.get(it.requirementDocId) : null })
-    return { itemId: it.id, kind: it.kind, ...itemActual({ plannedHours: it.plannedHours, actualCents: a.cents, pendingCents: a.pendingCents, baseStatus: base, statusSource: it.statusSource, weekStart: wk.start, today }), via: a.via, timesheetIds: a.rowIds }
+    return { itemId: it.id, kind: it.kind, krId: it.krId, ...itemActual({ plannedHours: it.plannedHours, actualCents: a.cents, pendingCents: a.pendingCents, baseStatus: base, statusSource: it.statusSource, weekStart: wk.start, today }), via: a.via, timesheetIds: a.rowIds }
   })
   // 计划外明细: 日期、项目、功能、内容; 已经加入下周建议的标 suggested
   const projIds = [...new Set(m.unplanned.map(r => r.projectId).filter(Boolean))]
@@ -707,6 +731,11 @@ export async function computeWeekActuals({ ownerId, wk, plan, now = new Date(), 
     : []
   const verifiedIds = new Set([...verifiedTasks, ...viaDoc].map(t => String(t.id)))
   const approved = rows.filter(r => r.status === 'APPROVED').reduce((s, r) => s + cents(r.hours), 0)
+  // 0.8.14 OKR-19 结算卡「按项目」: 本周全部实际工时按 timesheet.project 汇总(合计 = total)
+  const byProj = new Map()
+  for (const r of rows) byProj.set(r.projectId ?? '', (byProj.get(r.projectId ?? '') || 0) + cents(r.hours))
+  const projIds2 = [...byProj.keys()].filter(k => k && !projMap.has(k))
+  if (projIds2.length) for (const p of await prisma.project.findMany({ where: { id: { in: projIds2.map(BigInt) } }, select: { id: true, name: true } })) projMap.set(String(p.id), p.name)
   // 兼容 0.8.10 的字段(按功能 / 分类汇总)
   const byTask = new Map()
   const byCat = new Map()
@@ -730,7 +759,8 @@ export async function computeWeekActuals({ ownerId, wk, plan, now = new Date(), 
     totalHours: hoursOf(m.totalCents), approvedHours: hoursOf(approved), pendingHours: hoursOf(m.totalCents - approved), count: rows.length,
     byTask: [...byTask].map(([taskId, c]) => ({ taskId, title: taskMap.get(taskId)?.title ?? null, hours: hoursOf(c) })).sort((a, b) => b.hours - a.hours),
     byCategory: [...byCat].map(([workCategory, c]) => ({ workCategory, label: CATEGORY_LABEL[workCategory] ?? workCategory, hours: hoursOf(c) })),
-    otherHours: hoursOf(other)
+    otherHours: hoursOf(other),
+    byProject: [...byProj].map(([projectId, c]) => ({ projectId: projectId || null, name: projectId ? projMap.get(projectId) ?? null : null, hours: hoursOf(c) })).sort((a, b) => b.hours - a.hours)
   }
 }
 
@@ -835,6 +865,7 @@ export async function okr27PlanSettleTick(now = new Date(), { userIds = null, ye
     include: { period: true, items: { where: { deletedAt: null }, orderBy: { seq: 'asc' } } }
   })
   let settled = 0
+  let notified = 0
   for (const p of plans) {
     if (weekSettleAt(dbDateKey(p.period.endDate)).getTime() > now.getTime()) continue
     const wk = wkOfPeriod(p.period)
@@ -843,6 +874,18 @@ export async function okr27PlanSettleTick(now = new Date(), { userIds = null, ye
     const snapshot = JSON.parse(JSON.stringify({ ...snap, source: 'SNAPSHOT', unsubmitted, settledAt: now, planned: unsubmitted ? [] : p.items.map(i => ({ itemId: String(i.id), plannedHours: num(i.plannedHours), krId: sid(i.krId) })) }))
     const r = await prisma.okr27TimePlan.updateMany({ where: { id: p.id, status: { not: 'SETTLED' } }, data: { status: 'SETTLED', settledAt: now, settleSnapshot: snapshot } })
     settled += r.count
+    // 0.8.14 OKR-19: 已提交规划的人收到「上周时间规划已结算」, 点进去是结算卡(草稿 / 没交的不发)
+    if (r.count && !unsubmitted) {
+      const key = periodKey(p.period)
+      await pushNotification({
+        userId: String(p.userId), actorId: null, type: SETTLED_NOTIFY, channels: ['site'], data: { week: key, planId: String(p.id) },
+        title: `${key} 时间规划已结算`,
+        body: `上周（${key}）的时间规划已结算：本周完成的功能、交付的文档和工时汇总已生成结算卡，可以补一段说明`,
+        link: `/admin/okr/week?week=${key}&card=1`
+      }).then(() => { notified++ }).catch(e => console.error('[okr27 settle notify]', e.message))
+    }
   }
-  return { settled }
+  return { settled, notified }
 }
+
+export const SETTLED_NOTIFY = 'OKR27_PLAN_SETTLED'

@@ -1908,6 +1908,53 @@ model Okr27PlanSuggestion {
   @@map("okr27_plan_suggestions")
 }
 
+// 0.8.14 OKR-17 员工自评备注: 每条 KR 每期一条(本人写, 可改), 不改数字
+model Okr27KrNote {
+  id        BigInt   @id @default(autoincrement())
+  krId      BigInt   @map("kr_id")
+  periodId  BigInt   @map("period_id")
+  userId    BigInt   @map("user_id")
+  content   String   @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([krId, periodId, userId])
+  @@index([userId])
+  @@map("okr27_kr_notes")
+}
+
+// 0.8.14 OKR-17 主管复核修正: 只增不改(最新一条生效)。auto_progress = 复核时的系统值(保留), reviewed_progress = 修正后的值(0–1)
+model Okr27KrReview {
+  id               BigInt   @id @default(autoincrement())
+  krId             BigInt   @map("kr_id")
+  periodId         BigInt   @map("period_id")
+  ownerId          BigInt   @map("owner_id")
+  autoProgress     Float?   @map("auto_progress")
+  reviewedProgress Float    @map("reviewed_progress")
+  reason           String   @db.VarChar(500)
+  reviewerId       BigInt   @map("reviewer_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([krId, periodId, createdAt])
+  @@index([ownerId])
+  @@index([reviewerId])
+  @@map("okr27_kr_reviews")
+}
+
+// 0.8.14 OKR-19 周结算卡「补充说明」: 一人一周一条(≤500), 没有规划的人也能写
+model Okr27WeeklyNote {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt   @map("user_id")
+  periodId  BigInt   @map("period_id")
+  content   String   @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, periodId])
+  @@index([periodId])
+  @@map("okr27_weekly_notes")
+}
+
 // OKR 5.0: O 挂项目(一个 O 可挂多个项目, 空 = 个人发展类 O)。结构化归属, 与 okr_project_docs(叙述)并存。
 // 不建外键: 项目被删时保留关联行, 查询时过滤掉不存在 / 已删的项目; O 被删时由 savePlan 一并删关联
 model OkrObjectiveProject {

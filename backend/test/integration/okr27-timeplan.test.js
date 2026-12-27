@@ -142,7 +142,7 @@ describe('0.8.10 OKR 2.0 周时间规划', () => {
     assert.deepEqual(r.data.krOptions.month.krs.map(k => k.title), ['本月投入 130h', '验收 3 个功能'])
     assert.deepEqual(r.data.krOptions.quarter.krs.map(k => k.title), ['本季投入 400h'])
     assert.equal(r.data.krOptions.month.krs[0].objectiveTitle, '月度交付')
-    assert.deepEqual(r.data.can, { edit: true, submit: true, teamView: false }, '0.8.13 起带 teamView(普通工程师没有团队页入口)')
+    assert.deepEqual(r.data.can, { edit: true, submit: true, teamView: false, settled: false, changeNeedsReason: false, audit: true }, '0.8.13 起带 teamView(普通工程师没有团队页入口); 0.8.14 带 settled / changeNeedsReason / audit')
   })
 
   test('② 草稿: 2 功能 + 1 事务 8+8+4=20h; 可用改 32 不写原因 → 422; 写原因(请假)保存成功', async () => {
@@ -228,7 +228,7 @@ describe('0.8.10 OKR 2.0 周时间规划', () => {
     assert.equal(r.data.saved.submitted, true)
     assert.equal(r.data.summary.unassignedCount, 2)
     assert.equal(r.data.summary.unassignedHours, 8)
-    assert.deepEqual(r.data.can, { edit: true, submit: false })
+    assert.deepEqual(r.data.can, { edit: true, submit: false, settled: false, changeNeedsReason: true, audit: true }, '0.8.14: 已提交的再保存要写原因')
     const links = await prisma.okr27KrLink.findMany({ where: { ownerId: BigInt(E.id), validTo: null }, orderBy: { id: 'asc' } })
     assert.equal(links.length, 2)
     assert.deepEqual(links.map(l => [l.targetType, String(l.targetId), String(l.krId)]), [['TASK', String(T.a.id), String(K.m1.id)], ['TASK', String(T.b.id), String(K.m2.id)]])
@@ -247,7 +247,7 @@ describe('0.8.10 OKR 2.0 周时间规划', () => {
 
     // 功能 A 换挂 m2: 本规划先前写的 A→m1 删掉, 新写 A→m2; 有效关联仍是 2 行, 状态仍 SUBMITTED
     const swap = r.data.items.map(i => (i.taskId === String(T.a.id) ? { ...i, krId: String(K.m2.id) } : i))
-    const s2 = await put(e, { availableHours: 32, availableReasonType: 'LEAVE', availableReason: '周五请假 1 天', items: swap })
+    const s2 = await put(e, { availableHours: 32, availableReasonType: 'LEAVE', availableReason: '周五请假 1 天', items: swap, changeReason: '功能 A 改算本月验收' })
     assert.equal(s2.status, 200, s2.message)
     assert.equal(s2.data.status, 'SUBMITTED')
     assert.equal(s2.data.saved.resaved, true)
@@ -315,7 +315,7 @@ describe('0.8.10 OKR 2.0 周时间规划', () => {
     const mgr = await m.get(url('/time-plan', { userId: E.id }))
     assert.equal(mgr.status, 200, mgr.message)
     assert.equal(mgr.data.items.length, 4)
-    assert.deepEqual(mgr.data.can, { edit: false, submit: false })
+    assert.deepEqual(mgr.data.can, { edit: false, submit: false, settled: false, changeNeedsReason: false, audit: true }, '0.8.14: 主管能看修改记录')
     const forOther = await m.put(url('/time-plan'), { userId: E.id, items: [] })
     assert.equal(forOther.status, 403)
     const old = await e.get('/api/okr/v27/time-plan?week=2026-W50')

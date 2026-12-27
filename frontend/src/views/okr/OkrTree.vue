@@ -43,7 +43,7 @@
           <Okr27TreeBar :progress="data.tree.progress" :tone="data.tree.tone || ''" :time="data.tree.timeProgress" :test-id="`okr27-tree-bar-${data.tree.key}`" />
         </div>
         <div v-if="isOpen(data.tree)" class="ot-body">
-          <Okr27TreeObjectives :node="data.tree" :owner-query="ownerQuery" @detail="openDetail" />
+          <Okr27TreeObjectives :node="data.tree" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
 
           <!-- 季 -->
           <section v-for="q in data.tree.children" :key="q.key" class="ot-node" :data-test="`okr27-tree-node-${q.key}`">
@@ -56,7 +56,7 @@
               <Okr27TreeBar :progress="q.progress" :tone="q.tone || ''" :time="q.timeProgress" :test-id="`okr27-tree-bar-${q.key}`" />
             </div>
             <div v-if="isOpen(q)" class="ot-body">
-              <Okr27TreeObjectives :node="q" :owner-query="ownerQuery" @detail="openDetail" />
+              <Okr27TreeObjectives :node="q" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
 
               <!-- 月 -->
               <section v-for="mo in q.children" :key="mo.key" class="ot-node" :data-test="`okr27-tree-node-${mo.key}`">
@@ -69,7 +69,7 @@
                   <Okr27TreeBar :progress="mo.progress" :tone="mo.tone || ''" :time="mo.timeProgress" :test-id="`okr27-tree-bar-${mo.key}`" />
                 </div>
                 <div v-if="isOpen(mo)" class="ot-body">
-                  <Okr27TreeObjectives :node="mo" :owner-query="ownerQuery" @detail="openDetail" />
+                  <Okr27TreeObjectives :node="mo" :owner-query="ownerQuery" :can="data.can" @detail="openDetail" @note="openNote" @review="openReview" />
 
                   <!-- 周 -->
                   <ul v-if="mo.weeks?.length" class="ot-weeks" :data-test="`okr27-tree-weeks-${mo.key}`">
@@ -91,6 +91,9 @@
     </template>
 
     <Okr27KrDrawer v-model="drawerOpen" :kr-id="drawerKr" :user-id="ownerQuery" :mobile="isMobile" />
+    <!-- 0.8.14 OKR-17: 写备注(本人)/ 复核(主管) -->
+    <Okr27KrNoteDialog v-model="noteOpen" :kr="actKr" :mobile="isMobile" @saved="load(true)" />
+    <Okr27KrReviewDialog v-model="reviewOpen" :kr="actKr" :mobile="isMobile" @saved="load(true)" />
   </div>
 </template>
 
@@ -103,6 +106,8 @@ import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27KrDrawer from '@/components/okr/Okr27KrDrawer.vue'
 import Okr27TreeBar from '@/components/okr/Okr27TreeBar.vue'
 import Okr27TreeObjectives from '@/components/okr/Okr27TreeObjectives.vue'
+import Okr27KrNoteDialog from '@/components/okr/Okr27KrNoteDialog.vue'
+import Okr27KrReviewDialog from '@/components/okr/Okr27KrReviewDialog.vue'
 import { currentUser } from './okrPeople.js'
 import { PLAN_STATUS_TONE, START_DATE } from './okr27Week.js'
 import { defaultExpanded, periodLabel, settledLabel, weekLink, goalLink } from './okr27Tree.js'
@@ -145,23 +150,29 @@ function openDetail(kr) {
   drawerKr.value = String(kr.id)
   drawerOpen.value = true
 }
+const noteOpen = ref(false)
+const reviewOpen = ref(false)
+const actKr = ref(null)
+function openNote(kr) { actKr.value = kr; noteOpen.value = true }
+function openReview(kr) { actKr.value = kr; reviewOpen.value = true }
 
-async function load() {
+async function load(keepOpen) {
   loading.value = true
   loadError.value = ''
   try {
     data.value = await fde.okr27.tree(year.value, isMine.value ? undefined : userId.value)
-    open.value = defaultExpanded(data.value.tree)
+    // 写完备注 / 复核后重载: 保留展开状态
+    if (!(keepOpen && open.value.size)) open.value = defaultExpanded(data.value.tree)
   } catch (e) {
     data.value = null
     loadError.value = e.message
   } finally { loading.value = false }
 }
 
-watch(() => [year.value, userId.value], load)
-onMounted(load)
+watch(() => [year.value, userId.value], () => load(false))
+onMounted(() => load(false))
 
-defineExpose({ data, open, load, drawerOpen, drawerKr, openDetail, toggle })
+defineExpose({ data, open, load, drawerOpen, drawerKr, openDetail, toggle, noteOpen, reviewOpen, actKr, openNote, openReview })
 </script>
 
 <style scoped>

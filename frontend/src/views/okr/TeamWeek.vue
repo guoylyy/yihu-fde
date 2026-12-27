@@ -90,7 +90,7 @@
             <td class="num">{{ rowCells(r).verified }}</td>
             <td v-if="data.mode === 'TEAM'" class="num" :data-test="`okr27-team-kr-${r.user.id}`">{{ rowCells(r).monthKr }}</td>
             <td class="tw-acts" @click.stop>
-              <TeamRowActions :row="r" :data="data" :busy="busy" @remind="remind" @confirm="confirmYear" />
+              <TeamRowActions :row="r" :data="data" :busy="busy" @remind="remind" @confirm="confirmYear" @settlement="openCard" />
             </td>
           </tr>
         </tbody>
@@ -114,12 +114,20 @@
             <div v-if="data.mode === 'TEAM'"><dt>{{ $t('okr27.team.col_month_kr') }}</dt><dd>{{ rowCells(r).monthKr }}</dd></div>
           </dl>
           <div class="tw-card-acts">
-            <TeamRowActions :row="r" :data="data" :busy="busy" mobile @remind="remind" @confirm="confirmYear" />
+            <TeamRowActions :row="r" :data="data" :busy="busy" mobile @remind="remind" @confirm="confirmYear" @settlement="openCard" />
           </div>
         </li>
       </ul>
 
       <p v-if="data" class="tw-foot">{{ $t('okr27.team.foot') }}</p>
+
+      <!-- 0.8.14 OKR-19 某人「上周结算」: 只读结算卡(团队页所选周的上一周) -->
+      <el-dialog
+        v-model="cardOpen" :title="cardRow ? $t('okr27.card.team_title', { p0: cardRow.user.name, p1: cardWeek }) : ''" :width="isMobile ? '100%' : 'min(94vw, 960px)'"
+        :fullscreen="isMobile" append-to-body destroy-on-close data-test="okr27-team-card-dialog"
+      >
+        <Okr27SettlementCard v-if="cardOpen && cardRow" :week="cardWeek" :user-id="String(cardRow.user.id)" readonly show-items />
+      </el-dialog>
     </template>
   </div>
 </template>
@@ -131,6 +139,7 @@ import { ElButton, ElMessage } from 'element-plus'
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
+import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
 import { shiftKey } from './okrUtils.js'
 import { defaultWeekKey, validWeekKey, isLegacyWeek, fmtH } from './okr27Week.js'
 import {
@@ -156,7 +165,7 @@ const initial = n => String(n || '?').slice(0, 1)
 /** 行尾按钮: 我的 OKR / 代填年度目标 / 确认年度目标 / 催交(表格与卡片共用) */
 const TeamRowActions = defineComponent({
   props: { row: Object, data: Object, busy: String, mobile: Boolean },
-  emits: ['remind', 'confirm'],
+  emits: ['remind', 'confirm', 'settlement'],
   setup(p, { emit }) {
     return () => {
       const r = p.row
@@ -164,6 +173,10 @@ const TeamRowActions = defineComponent({
       const size = p.mobile ? 'default' : 'small'
       const okr = personOkrLink(r, p.data)
       if (okr) out.push(h(RouterLink, { to: okr, class: 'tw-link', 'data-test': `okr27-team-okr-${r.user.id}` }, () => $t('okr27.team.view_okr')))
+      // 0.8.14 OKR-19「上周结算」: 看得到这个人 OKR 的人(ADMIN / 主管)才有
+      if (r.can?.viewOkr && p.data?.mode !== 'PROJECT') {
+        out.push(h('button', { type: 'button', class: 'tw-link tw-link-btn', 'data-test': `okr27-team-card-${r.user.id}-btn`, onClick: () => emit('settlement', r) }, $t('okr27.card.team_btn')))
+      }
       const proxy = proxyYearLink(r)
       if (proxy) out.push(h(RouterLink, { to: proxy, class: 'tw-link', 'data-test': `okr27-team-proxy-${r.user.id}` }, () => $t('okr27.team.proxy_year')))
       if (r.can?.confirmYear) {
@@ -201,6 +214,11 @@ async function load() {
   } finally { loading.value = false }
 }
 
+const cardOpen = ref(false)
+const cardRow = ref(null)
+const cardWeek = computed(() => shiftKey(weekKeyNow.value, -1))
+function openCard(r) { cardRow.value = r; cardOpen.value = true }
+
 function openPerson(r) {
   const to = personWeekLink(r, data.value)
   router.push({ ...to, query: { ...to.query, from: 'team' } })
@@ -232,7 +250,7 @@ async function confirmYear(r) {
 watch(() => [weekKeyNow.value, filters.value.team, filters.value.project, filters.value.onlyUnsubmitted, filters.value.unplannedOver], load)
 onMounted(load)
 
-defineExpose({ data, forbidden, load, remind, confirmYear, openPerson })
+defineExpose({ data, forbidden, load, remind, confirmYear, openPerson, openCard, cardOpen, cardRow, cardWeek })
 </script>
 
 <style scoped>
@@ -274,6 +292,7 @@ defineExpose({ data, forbidden, load, remind, confirmYear, openPerson })
 :deep(.tw-acts-in) { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 :deep(.tw-acts-in .el-button + .el-button) { margin-left: 0; }
 :deep(.tw-link) { color: var(--el-color-primary); text-decoration: none; font-size: 13px; }
+:deep(.tw-link-btn) { border: none; background: transparent; cursor: pointer; padding: 0; font-family: inherit; }
 .tw-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .tw-card { border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 12px; background: var(--el-bg-color); }
 .tw-card-head { width: 100%; display: flex; align-items: center; gap: 8px; border: none; background: transparent; padding: 0; min-height: 44px; cursor: pointer; text-align: left; font-size: 14px; color: var(--el-text-color-primary); }

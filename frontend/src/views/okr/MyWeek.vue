@@ -3,7 +3,9 @@
        周选择器左右切换; 本周与未来周「编辑规划」, 过去周只读。手机(<768)表格变卡片, 信息不丢。
        0.8.11 OKR-11: 条目表加「实际 h / 偏差」(偏差 > +30% 橙、实际 0 且过了周三灰「未开工」), 表下「计划外工时 6h」点开看明细,
        每行「加入下周规划」(先存成下周建议); 右上「工时更新于 10:32」; 已结算的周显示结算快照。
-       0.8.13: 空状态多「复制上周未完成项」; 有团队范围 / 项目负责人显示「团队 →」; 项目负责人看别人时只显示挂在自己项目上的条目(?projectId=) -->
+       0.8.13: 空状态多「复制上周未完成项」; 有团队范围 / 项目负责人显示「团队 →」; 项目负责人看别人时只显示挂在自己项目上的条目(?projectId=)
+       0.8.14: 过去的周顶部「结算卡」(OKR-19, 功能 / 文档 / 工时 + 补充说明); 已提交的规划「修改」(保存要原因, OKR-18), 右上「修改记录」;
+       已结算的周「修改」置灰「本周已结算，不能修改」 -->
   <div class="mw" v-loading="loading" data-test="okr27-week-page">
     <header class="mw-head">
       <div class="mw-head-text">
@@ -48,6 +50,9 @@
       </div>
       <p v-if="view.projectScope" class="mw-bar is-info" data-test="okr27-week-project-scope">{{ $t('okr27.team.project_scope_bar') }}</p>
 
+      <!-- 0.8.14 OKR-19 过去的周: 结算卡 -->
+      <Okr27SettlementCard v-if="showCard(view) && !view.projectScope" :week="weekKeyNow" :user-id="isMine ? '' : userId" :readonly="!isMine" />
+
       <!-- 顶部 4 个数 -->
       <ul class="mw-stats" data-test="okr27-week-stats">
         <li v-for="s in stats" :key="s.key" class="mw-stat" :data-test="`okr27-stat-${s.key}`">
@@ -62,9 +67,13 @@
           {{ $t('okr27.week.cap_available') }} {{ fmtH(view.summary.availableHours) }} · {{ $t('okr27.week.cap_planned') }} {{ fmtH(view.summary.plannedHours) }}
           <template v-if="view.plan.availableReasonLabel"> · {{ view.plan.availableReasonLabel }}<template v-if="view.plan.availableReason">（{{ view.plan.availableReason }}）</template></template>
         </span>
-        <span v-if="view.phase === 'PAST'" class="mw-readonly" data-test="okr27-week-readonly">{{ $t('okr27.week.past_readonly') }}</span>
-        <el-button v-if="view.can.edit" type="primary" class="mw-edit" data-test="okr27-week-edit" @click="openEditor(false)">
-          {{ view.plan ? $t('okr27.week.edit_plan') : $t('okr27.week.go_edit') }}
+        <span v-if="view.phase === 'PAST' && !editButtonState(view, isMine).settled" class="mw-readonly" data-test="okr27-week-readonly">{{ $t('okr27.week.past_readonly') }}</span>
+        <button v-if="view.plan && view.can?.audit" type="button" class="mw-link mw-audit" data-test="okr27-week-audit" @click="auditOpen = true">{{ $t('okr27.change.audit') }}</button>
+        <el-tooltip v-if="editButtonState(view, isMine).show && editButtonState(view, isMine).settled" :content="$t('okr27.change.settled_disabled')" placement="top">
+          <span class="mw-edit"><el-button type="primary" disabled data-test="okr27-week-edit-settled">{{ $t('okr27.change.settled_disabled') }}</el-button></span>
+        </el-tooltip>
+        <el-button v-else-if="editButtonState(view, isMine).show" type="primary" class="mw-edit" data-test="okr27-week-edit" @click="openEditor(false)">
+          {{ !view.plan ? $t('okr27.week.go_edit') : view.can.changeNeedsReason ? $t('okr27.change.edit') : $t('okr27.week.edit_plan') }}
         </el-button>
       </div>
 
@@ -192,6 +201,7 @@
       </p>
     </template>
 
+    <Okr27PlanAuditDrawer v-if="view?.plan" v-model="auditOpen" :week="weekKeyNow" :user-id="isMine ? '' : userId" :mobile="isMobile" />
     <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" :auto-copy="autoCopy" @saved="onSaved" />
   </div>
 </template>
@@ -204,6 +214,9 @@ import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27PlanEditor from '@/components/okr/Okr27PlanEditor.vue'
+import Okr27PlanAuditDrawer from '@/components/okr/Okr27PlanAuditDrawer.vue'
+import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
+import { editButtonState, showCard } from './okr27Review.js'
 import { currentUser } from './okrPeople.js'
 import { shiftKey } from './okrUtils.js'
 import {
@@ -232,6 +245,8 @@ const editorOpen = ref(false)
 const flash = ref('')
 
 const stats = computed(() => topStats(view.value, actuals.value))
+// 0.8.14: 结算卡(过去的周; 项目负责人只看项目条目时不显示, 模板里 showCard)/「修改」按钮状态(editButtonState)/ 修改记录抽屉
+const auditOpen = ref(false)
 const cells = computed(() => (view.value?.items || []).map(it => actualCell(it, actuals.value)))
 const unplanned = computed(() => unplannedLine(actuals.value))
 const unplannedOpen = ref(false)
@@ -305,7 +320,7 @@ onMounted(() => {
   load()
 })
 
-defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset, autoCopy, openEditor })
+defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset, autoCopy, openEditor, auditOpen })
 </script>
 
 <style scoped>
@@ -336,6 +351,8 @@ defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset, autoCopy,
 .mw-cap { font-size: 13px; color: var(--el-text-color-secondary); }
 .mw-readonly { font-size: 13px; color: var(--el-text-color-secondary); }
 .mw-edit { margin-left: auto; }
+.mw-audit { margin-left: auto; }
+.mw-audit + .mw-edit { margin-left: 0; }
 .mw-empty-btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .mw-empty-btns :deep(.el-button + .el-button) { margin-left: 0; }
 .mw-empty { text-align: center; color: var(--el-text-color-secondary); padding: 32px 0; border: 1px dashed var(--el-border-color); border-radius: 10px; }
@@ -383,6 +400,8 @@ a.mw-item-title:hover, .mw-kr-link:hover { color: var(--el-color-primary); }
   .mw-arrow { width: 44px; height: 44px; }
   .mw-week { flex: 1; min-width: 0; }
   .mw-edit { margin-left: 0; width: 100%; min-height: 44px; }
+  span.mw-edit :deep(.el-button) { width: 100%; min-height: 44px; }
+  .mw-audit { margin-left: 0; min-height: 44px; }
   .mw-links a { min-height: 44px; display: inline-flex; align-items: center; }
   .mw-empty :deep(.el-button) { min-height: 44px; }
   .mw-updated { margin-left: 0; width: 100%; }
