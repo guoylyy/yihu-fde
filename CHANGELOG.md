@@ -1,3 +1,30 @@
+## 0.8.14
+
+### OKR 2.0（P1-a）：KR 备注 / 主管复核 + 规划修改留痕 + 周结算卡
+- **起因**：`docs/需求-OKR-2027-v2.md` 的 OKR-17、OKR-18、OKR-19。OKR-20~25 不在本版。新增 migration `20270101000000_okr27_review_notes`（三张新表，不改旧表）。
+- **KR 备注 / 主管复核（OKR-17）**：
+  - 新表 `okr27_kr_notes`（每人每 KR 每周期一条，≤500 字，清空即删除）和 `okr27_kr_reviews`（只增不改，存系统值 `auto_progress`、复核值 `reviewed_progress`、原因、复核人）。
+  - `POST /krs/:id/note { periodId, content }` 只有 KR 负责人能写，别人 403（8436）。
+  - `POST /krs/:id/review { periodId, reviewedProgress, reason }`：`reviewedProgress` 取 0–1，原因 10–500 字，否则 422（8435）；权限 = managerScoreScope 覆盖 KR 负责人（ADMIN 全部，含自己），员工 403。
+  - 复核后 KR 达成率取最新复核值，系统值保留（`systemProgress`）；月 → 季 → 年、O、周期按复核值重算。结算快照仍存系统值，`detail.reviewed` 标记。
+  - 复核写审计 `okr27.kr.review`，并给 KR 负责人发必看通知 `OKR27_KR_REVIEWED`。`GET /krs/:id/reviews` 查复核记录。
+  - 页面：OKR 树的 KR 行有「写备注」（提示「已保存备注」）和「复核」按钮，按权限显示；复核过的 KR 显示「已复核 · 主管名」标签，悬停看原值和原因，系统值划线显示。复核弹窗显示系统值和计算明细，填「修正为 x%」和原因，提示「已修正，原值 62% 已留痕」。
+- **规划修改留痕（OKR-18）**：
+  - 已提交的规划仍可修改。每次保存逐字段对比（可用工时及原因、条目的计划工时 / 挂 KR / 预期产出 / 未归属原因、新增 / 删除条目），写入 `okr_plan_audit`（TIME_PLAN / TIME_ITEM，旧值 → 新值）。
+  - 有改动时必须带修改原因 `changeReason`（4–200 字），否则 422（8438）。只改状态或顺序不算改动，不要求原因、也不留痕。
+  - 已结算的周保存返回 409 PLAN_SETTLED。
+  - `GET /time-plan/audit?week=&userId=` 修改记录：本人和主管能看，别人 403（8439）。
+  - 页面：「修改」先弹窗列出本次改动（例如「功能 X 计划 8h → 12h」）并填原因；「修改记录」抽屉按时间线显示；已结算的周按钮置灰，写「本周已结算，不能修改」。
+- **周结算卡（OKR-19）**：
+  - `GET /week-settlement?week=&userId=`：功能（本周完成 / 验收，按已验收 / 待验收 / 验收打回分组）、需求文档（本周验收签回 / 上线）、工时（按项目、按 KR、未归属、计划外）。已结算的周取结算快照，之后补录或审批的工时不改这一周；工时合计和 OKR-11 实际工时一致。
+  - `POST /week-settlement/note { week, content }` 补充说明 ≤500 字，存新表 `okr27_weekly_notes`；周还没开始返回 409（8440），只能写自己的。
+  - 每周一 02:00 结算后，给提交过规划的人发通知「上周时间规划已结算」（`OKR27_PLAN_SETTLED`），未提交的不发。
+  - 页面：「我的本周」看过去的周时顶部显示结算卡；「团队」页每行有「上周结算」，弹窗只读。
+- 新错误码：8435 REVIEW_INVALID、8436 KR_FORBIDDEN、8437 NOTE_INVALID、8438 CHANGE_REASON_REQUIRED、8439 PLAN_AUDIT_FORBIDDEN、8440 WEEK_NOT_STARTED。新通知类型（必看）：OKR27_PLAN_SETTLED / OKR27_KR_REVIEWED。
+- 测试：
+  - 后端：集成测试 okr27-review（11），lib okr27-review（8）；okr27-timeplan 的 `can` 断言加上 `settled` / `changeNeedsReason` / `audit`，已提交后再保存带上修改原因。
+  - 前端：okr27-review（14）。
+
 ## 0.8.13
 
 ### OKR 2.0（P0-b2）：复制上周未完成项 / 下周建议 + 团队向下看 + 年度自动锁定
