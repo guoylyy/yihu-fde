@@ -1,3 +1,34 @@
+## 0.8.11
+
+### OKR 2.0（P0-b1）：工时自动匹配 + 自动达成计算与月结 + 我的 OKR 树
+- **起因**：`docs/需求-OKR-2027-v2.md` 的 OKR-11 / 12 / 14。复制上周 / 下周建议（OKR-10）、团队向下看（OKR-15）、OKR-17~22 留给 0.8.12。
+- **数据**：migration `20261231000000_okr27_actuals_settle`
+  - `tasks.verified_at`（加索引）：进入 VERIFIED 时写当前时间，离开时清空（批量改状态 / PUT / 批量验收 / 改状态接口 4 处）；存量 VERIFIED 按最近一次 verified 动态回填，没有动态的用 updated_at。
+  - `okr27_kr_snapshots`：月 / 季 / 年结算快照，唯一键 (kr_id, period_id, kind)，存 value / target / progress 和 detail（参与计算的工时 id、功能 id、公式、子 KR）。
+  - `okr27_plan_suggestions`：计划外工时「加入下周规划」的建议，唯一键 (user_id, period_id, target_key)。
+- **工时匹配（OKR-11）**：
+  - 统计范围：本人、work_date 落在本周、SUBMITTED / APPROVED、未删除；草稿和驳回不计。
+  - 匹配顺序：① 工时的 task_id = 功能条目；② 工时所属功能的需求文档 = 文档条目（该功能没被别的条目单独认领）；③ 事务类按 work_category。每条工时只匹配一次，剩下的算计划外。
+  - 每条给出 计划 h / 实际 h / 偏差 / 执行率 / 状态（自动状态的条目有工时就变「进行中」）。
+  - `GET /time-plan/actuals` 返回 `{ items, unplanned:{hours, rows}, total, check }`，按整数分求和，计划内 + 计划外 = 合计，误差 0。
+  - `POST /time-plan/suggestions`、`DELETE /time-plan/suggestions/:id`：计划外工时存为下周建议（幂等），下周的编辑抽屉里可一键加入。
+  - 周结：每小时 cron，周一 02:00（上海）后给上周规划写 settle_snapshot 并置 SETTLED，之后补录的工时不改快照；没提交的草稿规划也结算，标「未提交」，工时全算计划外。
+- **自动计算（OKR-12）**：
+  - AUTO_HOURS = min(1, 关联工时 ÷ 目标)；结算时只算 APPROVED，结算前显示「含待审 xh」。
+  - AUTO_FEATURES = min(1, 期内验收通过 ÷ 目标)：VERIFIED 且 verified_at 落在期内，或所属需求文档 accepted_at 落在期内；只算负责人是本人的功能。
+  - MILESTONE / BINARY / PERCENT / NUMBER 沿用 krProgress。
+  - 上卷：季 = Σ 月度子 KR × 拆解权重，年 = Σ 季度子 KR × 拆解权重；O = Σ KR × 权重，个人 = Σ O × 权重。
+  - 时间进度 = 已过工作日 ÷ 总工作日（`okr27.workdays` 配置）；达成 ≥ 时间进度绿，落后 0–20 个百分点黄，> 20 红。
+  - 月结：次月 5 日 02:00 给月 / 季 / 年周期每条 KR 写快照并置 SETTLED，结算后数字固定，界面显示锁标「1 月已结算」。
+  - `GET /krs/:id/breakdown`：功能、工时（按周）、关联的周规划条目。
+- **我的 OKR 树（OKR-14）**：
+  - 菜单「项目交付 → 我的 OKR」（`/admin/okr/tree`）：年 → 季 → 月 → 周四层，默认展开当年 / 当季 / 当月。每层 O / KR 有进度条和「时间已过 x%」，落后时变黄 / 红。
+  - KR「明细」抽屉分 3 个页签：功能 / 工时 / 周规划，每行可点进对应页面。
+  - 年度目标未确认时显示黄条「年度目标待主管确认」。
+  - `GET /tree?year=&userId=`：本人或有权查看的主管可用。
+- **我的本周**：新增实际 h / 偏差列，偏差超 +30% 橙色，过了周三还没有工时的显示灰色「未开工」；新增「计划外工时 xh」行，可展开明细并「加入下周规划」；右上角显示「工时更新于 HH:mm」。顶部「完成 / 验收」改用真实数字。
+- **定时任务**：每小时一次 `okr27Settle`：周结 → KR 结算 → 写回 KR 自动值。
+
 ## 0.8.10
 
 ### OKR 2.0（P0-a2）：周时间规划 + 我的本周 + 新旧切换
