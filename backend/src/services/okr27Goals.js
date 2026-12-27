@@ -27,6 +27,7 @@ import { diffPlans, ACTION_LABELS } from './okrPlanAudit.js'
 import { managersOf, assertCanDecide, isSelfDecide, SELF_DECIDE_MARK } from './okrPlanConfirm.js'
 import { exemptIds } from './okrExempt.js'
 import { findPeriod, periodView } from './okr27Periods.js'
+import { computeOwnerYear, calcView } from './okr27Calc.js'
 import {
   Okr27Error, GOAL_LEVELS, YEAR_READY_STATES, AUTO_KR_READONLY_MSG, isAutoMetric, parsePeriodKey, periodKey,
   normalizeGoals, throwGoalErrors, defaultChildTarget, effectiveRollupWeights, openDateOf, nextMonthHintWindow,
@@ -151,8 +152,10 @@ async function rollupWeightsOf(db, krs) {
   return out
 }
 
-function krView(k, rollup = new Map()) {
+function krView(k, rollup = new Map(), calc = null) {
   const auto = isAutoMetric(k.metricType)
+  // 0.8.11 OKR-12: 进度一律用系统算的(自动类型 / 逐级汇总 / 手填类同 krProgress); 算不出来时回落到旧口径
+  const c = calc?.get(String(k.id)) || null
   return {
     id: String(k.id), seq: k.seq, title: k.title, metricType: k.metricType, unit: k.unit,
     targetValue: k.targetValue,
@@ -164,20 +167,23 @@ function krView(k, rollup = new Map()) {
     rollupWeightEffective: rollup.get(String(k.id)) ?? null,
     auto, autoValue: k.autoValue ?? null, autoProgress: k.autoProgress ?? null, autoComputedAt: k.autoComputedAt ?? null,
     milestones: k.metricType === 'MILESTONE' ? parseMilestones(k.milestones) : null,
-    progress: r4(auto ? (k.autoProgress ?? 0) : krProgress(k))
+    progress: c && !c.error ? c.progress : r4(auto ? (k.autoProgress ?? 0) : krProgress(k)),
+    ...(c ? { calc: calcView(c), currentValue: auto ? (c.value ?? 0) : k.currentValue } : {})
   }
 }
 
 /** 自动类型按 autoProgress 算进度(O / 个人汇总用) */
 const forProgress = k => (isAutoMetric(k.metricType) ? { ...k, metricType: 'NUMBER', targetValue: 1, currentValue: k.autoProgress ?? 0, status: null } : k)
 
-function objectiveView(o, rollup) {
+function objectiveView(o, rollup, calc = null) {
   const krs = [...o.keyResults].sort((a, b) => a.seq - b.seq)
+  const co = calc?.objectives.get(String(o.id))
   return {
     id: String(o.id), seq: o.seq, title: o.title, description: o.description, weight: o.weight,
     parentObjectiveId: o.parentObjectiveId != null ? String(o.parentObjectiveId) : null,
-    progress: r4(objectiveProgress({ keyResults: krs.map(forProgress) })),
-    keyResults: krs.map(k => krView(k, rollup))
+    progress: co && co.progress != null ? co.progress : r4(objectiveProgress({ keyResults: krs.map(forProgress) })),
+    ...(co ? { tone: co.tone, timeProgress: co.timeProgress } : {}),
+    keyResults: krs.map(k => krView(k, rollup, calc?.krs))
   }
 }
 
@@ -240,12 +246,15 @@ export async function goalsView({ viewer, viaAssistant = false, ownerId, level, 
   const pending = year ? await prisma.okrPlanChange.findFirst({ where: { periodId: period.id, ownerId: owner.id, status: 'PENDING' }, select: { id: true, requestedBy: true, createdAt: true } }) : null
   const actor = (mine || proxy) && !viaAssistant
   const isAdmin = isAdminUser(viewer)
-  const views = objs.map(o => objectiveView(o, rollup))
+  const calc = objs.length ? await computeOwnerYear(owner.id, period.year, { now }).catch((e) => { console.error('[okr27 goalsView calc]', e); return null }) : null
+  const views = objs.map(o => objectiveView(o, rollup, calc))
+  const cp = calc?.periods.get(String(period.id))
   return {
     level, period: periodView(period, today), owner: brief(owner),
     state: year ? stateView(st, users) : null,
     objectives: views,
-    completion: r4(personProgress(objs.map(o => ({ ...o, status: 'ON_TRACK', keyResults: o.keyResults.map(forProgress) })))),
+    completion: cp && cp.progress != null ? cp.progress : r4(personProgress(objs.map(o => ({ ...o, status: 'ON_TRACK', keyResults: o.keyResults.map(forProgress) })))),
+    timeProgress: cp?.timeProgress ?? null,
     requirement: req,
     window: win,
     parentOptions: await parentOptionsOf(prisma, level, period, owner.id),

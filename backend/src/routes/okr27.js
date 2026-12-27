@@ -20,7 +20,14 @@
 //   PUT  /time-plan?week=  { availableHours?, availableReasonType?, availableReason?, note?, items }   保存(草稿只查格式; 已提交的按提交口径)
 //   POST /time-plan/submit { week, ...同 PUT; 不带 items = 按已存的提交 }                           提交(即生效, 不要主管确认)
 //   GET  /time-plan/candidates?week=&tab=tasks|pool|projects|chores|krs&q=&page=                    添加条目的 5 个来源
-//   GET  /time-plan/actuals?week=&userId=     本周 SUBMITTED + APPROVED 工时汇总(按功能 / 分类; 完整匹配是 P0-b)
+//   GET  /time-plan/actuals?week=&userId=&live=   计划 vs 实际(0.8.11 OKR-11 完整匹配: 功能 → 文档 → 事务类分类, 其余计划外);
+//                                              已结算的周返回结算快照(live=1 强制实时)
+//
+// 0.8.11(P0-b1): 工时自动匹配(OKR-11)、自动达成计算与月结(OKR-12)、我的 OKR 树(OKR-14)。口径见 services/okr27Calc.js
+//   POST   /time-plan/suggestions { week, timesheetId }   计划外工时「加入下周规划」(先存成下周建议; 只能本人)
+//   DELETE /time-plan/suggestions/:id                     删掉一条建议(只能本人)
+//   GET    /tree?year=&userId=                            我的 OKR 树: 年 → 季 → 月 → 周, 每层进度 + 时间进度 + 颜色(看别人同目标的范围)
+//   GET    /krs/:id/breakdown                             KR 明细抽屉: 功能 · 工时 · 周规划条目(看这条 KR 所属人的范围)
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -32,7 +39,8 @@ import {
   resolvePeriod, goalsView, saveGoals, confirmYear, lockYear, goalTeam, goalAudit, currentPayload, assertCanView
 } from '../services/okr27Goals.js'
 import prisma from '../lib/prisma.js'
-import { resolveWeekPeriod, planView, savePlan, candidates, actuals } from '../services/okr27Plan.js'
+import { resolveWeekPeriod, planView, savePlan, candidates, actuals, addSuggestion, removeSuggestion } from '../services/okr27Plan.js'
+import { ownerTree, krBreakdown } from '../services/okr27Calc.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -264,8 +272,53 @@ router.get('/time-plan/actuals', async (req, res) => {
       if (!owner) throw new Okr27Error('BAD_REQUEST', '用户不存在')
       await assertCanView(req.user, owner, { viaAssistant: viaAssistant(req) })
     }
-    ok(res, await actuals({ ownerId, wk }))
+    const live = ['1', 'true'].includes(String(req.query.live || ''))
+    ok(res, await actuals({ ownerId, wk, live }))
   } catch (e) { fail(res, e, 'time-plan/actuals') }
+})
+
+router.post('/time-plan/suggestions', planHumanOnly('加入下周规划'), async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const r = await addSuggestion({ userId: req.user.id, wk, timesheetId: req.body?.timesheetId })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'time-plan/suggestions') }
+})
+
+router.delete('/time-plan/suggestions/:id', planHumanOnly('删除下周建议'), async (req, res) => {
+  try { ok(res, await removeSuggestion({ userId: req.user.id, id: req.params.id })) } catch (e) { fail(res, e, 'time-plan/suggestions delete') }
+})
+
+// ---------------------------------------------------------------- 我的 OKR 树 / KR 明细(OKR-12 / 14)
+
+/** 看别人: 同年度目标的范围(本人 / ADMIN / 主管评分范围 / 代管), 其余 403 */
+async function assertSubject(req, ownerId) {
+  if (String(ownerId) === String(req.user.id)) return
+  const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: { id: true, role: true } })
+  if (!owner) throw new Okr27Error('BAD_REQUEST', '用户不存在')
+  await assertCanView(req.user, owner, { viaAssistant: viaAssistant(req) })
+}
+
+router.get('/tree', async (req, res) => {
+  try {
+    const start = await okr27StartDate()
+    const raw = req.query.year
+    const year = raw == null || raw === '' ? Math.max(Number(shanghaiDateKey().slice(0, 4)), Number(start.slice(0, 4))) : Number(raw)
+    if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Okr27Error('BAD_REQUEST', 'year 要是 2000–2999 的整数')
+    const ownerId = subjectOf(req)
+    await assertSubject(req, ownerId)
+    ok(res, await ownerTree({ ownerId, year }))
+  } catch (e) { fail(res, e, 'tree') }
+})
+
+router.get('/krs/:id/breakdown', async (req, res) => {
+  try {
+    if (!/^\d+$/.test(String(req.params.id))) throw new Okr27Error('BAD_REQUEST', 'KR id 不合法')
+    const kr = await prisma.okrKeyResult.findUnique({ where: { id: BigInt(req.params.id) }, select: { objective: { select: { ownerId: true, periodId: true } } } })
+    if (!kr || kr.objective?.periodId == null) throw new Okr27Error('BAD_REQUEST', 'KR 不存在或不是年 / 季 / 月目标的 KR')
+    await assertSubject(req, String(kr.objective.ownerId))
+    ok(res, await krBreakdown({ krId: req.params.id }))
+  } catch (e) { fail(res, e, 'krs/breakdown') }
 })
 
 export default router

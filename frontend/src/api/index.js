@@ -729,7 +729,12 @@ export const fde = {
     saveTimePlan: (week, body) => request('/api/okr/v27/time-plan?' + new URLSearchParams(clean({ week })).toString(), { method: 'PUT', body: JSON.stringify(body) }),
     submitTimePlan: (week, body = {}) => request('/api/okr/v27/time-plan/submit', { method: 'POST', body: JSON.stringify({ week, ...body }) }),
     candidates: (params = {}) => request('/api/okr/v27/time-plan/candidates?' + new URLSearchParams(clean(params)).toString()),
-    actuals: (week, userId) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId })).toString())
+    actuals: (week, userId, live) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId, live: live ? '1' : undefined })).toString()),
+    // 0.8.11 计划外「加入下周规划」(存成下周建议)/ 我的 OKR 树 / KR 明细抽屉
+    addSuggestion: (week, timesheetId) => request('/api/okr/v27/time-plan/suggestions', { method: 'POST', body: JSON.stringify({ week, timesheetId: String(timesheetId) }) }),
+    removeSuggestion: (id) => request(`/api/okr/v27/time-plan/suggestions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    tree: (year, userId) => request('/api/okr/v27/tree?' + new URLSearchParams(clean({ year, userId })).toString()),
+    breakdown: (krId) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/breakdown`)
   },
   reports: {
     projects: (params = {}) => {

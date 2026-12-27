@@ -9,7 +9,8 @@
 我的工作台                       /admin/workbench
 项目交付
   ├ 创意中心                     /admin/ideas              idea.view
-  ├ 我的本周（0.8.10）           /admin/okr/week           okr 模块开着就全员可见（周时间规划；/okr、/admin/okr 都落到这里）
+  ├ 我的本周（0.8.10）           /admin/okr/week           okr 模块开着就全员可见（周时间规划；/okr、/admin/okr 都落到这里；0.8.11 加实际 h / 偏差、计划外工时）
+  ├ 我的 OKR（0.8.11）           /admin/okr/tree           okr 模块开着就全员可见（年 → 季 → 月 → 周树，达成率系统算；KR「明细」抽屉：功能 · 工时 · 周规划）
   ├ OKR 目标（0.8.9）            /admin/okr/goals          okr 模块开着就全员可见（年 / 季 / 月目标 + 团队确认）
   ├ 历史周 OKR（2026 及以前）   /admin/okr/weekly         仅 ADMIN，且 okr 模块开着（原「周 OKR」；2026 年及以前只读，2027 起的周跳我的本周）
   ├ 需求文档                     /admin/requirement-docs   project.view

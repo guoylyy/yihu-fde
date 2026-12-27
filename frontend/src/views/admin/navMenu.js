@@ -2,13 +2,13 @@
 // 纯函数: 传入权限判断, 返回过滤后的分组, 方便单测; 图标用名字, 由 AdminLayout 映射成组件。
 //
 // 0.7.0 P2-b 导航最终形态(需求第八节, 写进 docs/UI-MAP.md, nav-menu.test.js 断言菜单项集合):
-//   我的工作台 / 项目交付(创意中心 · 我的本周(0.8.10) · OKR 目标(0.8.9) · 历史周 OKR(0.8.10 原周 OKR) · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批(0.8.5) · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
+//   我的工作台 / 项目交付(创意中心 · 我的本周(0.8.10) · 我的 OKR(0.8.11) · OKR 目标(0.8.9) · 历史周 OKR(0.8.10 原周 OKR) · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批(0.8.5) · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
 // 只摘入口, 路由全部保留:
 //   - 下线模块(资产 / 技能 / 派工 / 通知)直连落提示页「已并入 XX」, 见 retired/retiredModules.js
 //   - 工时: 0.7.1 放回菜单(功能之后), 大家要在里面看自己的报工; 功能详情里的「实际工时」照旧, 两个入口并存
 //   - 不在最终形态里的其余页面(成员卡片 / 能力矩阵 / 交付视图 / 经验库 / 会话)不再占菜单, 地址照常可用
 //     (我的工作台、项目详情里仍有去会话 / 交付视图的链接)
-// 可见性: 我的本周 / OKR 目标 okr 模块开着全员可见; 历史周 OKR 只给 ADMIN 且 okr 模块开着; 其余按各自权限点; 没有可见项的分组不返回
+// 可见性: 我的本周 / 我的 OKR / OKR 目标 okr 模块开着全员可见; 历史周 OKR 只给 ADMIN 且 okr 模块开着; 其余按各自权限点; 没有可见项的分组不返回
 
 /** 分组 index 单一来源: 模板 :index 与默认展开都用它 */
 export const NAV_GROUPS = { delivery: 'biz', docs: 'docs-center', config: 'base-config' }
@@ -36,6 +36,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         // 0.8.10「我的本周」(周时间规划)是 OKR 默认页, 人人要交 → okr 模块开着就全员可见;
         // 旧周 OKR 改名「历史周 OKR(2026 及以前)」只读归档, 仍只给 ADMIN 占菜单(员工从「我的本周」的链接进)
         { path: '/admin/okr/week', title: 'okr27.week.menu', icon: 'Calendar', show: moduleEnabled('okr') },
+        // 0.8.11 我的 OKR(年 → 季 → 月 → 周 树, 达成率系统算): 人人都有, okr 模块开着就全员可见
+        { path: '/admin/okr/tree', title: 'okr27.tree.menu', icon: 'DataAnalysis', show: moduleEnabled('okr') },
         // 0.8.9 OKR 2.0 年 / 季 / 月目标: 人人都要填年度目标(员工改自己的, 主管确认), 所以 okr 模块开着就全员可见
         { path: '/admin/okr/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled('okr') },
         { path: '/admin/okr/weekly', title: 'okr27.week.legacy_menu', icon: 'Aim', show: isAdmin && moduleEnabled('okr') },
@@ -84,8 +86,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
 export function activeMenuPath(path) {
   const p = String(path || '')
   const prefixes = ['/admin/projects', '/admin/requirement-docs', '/admin/knowledge', '/admin/okr', '/admin/ideas', '/admin/team/members', '/admin/conversations', '/admin/assets']
-  // 0.8.9 OKR 目标 / 0.8.10 我的本周 / 历史周 OKR 是独立菜单项, 先于 /admin/okr 前缀匹配
-  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly']) {
+  // 0.8.9 OKR 目标 / 0.8.10 我的本周 / 0.8.11 我的 OKR / 历史周 OKR 是独立菜单项, 先于 /admin/okr 前缀匹配
+  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly', '/admin/okr/tree']) {
     if (p === own || p.startsWith(own + '/')) return own
   }
   // /admin/okr 本身跳我的本周; 团队 / 历史 / 个人页属于旧周 OKR

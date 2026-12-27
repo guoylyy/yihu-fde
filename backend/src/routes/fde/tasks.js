@@ -208,6 +208,9 @@ function statusSideEffects(existing, status, now = new Date()) {
   const data = { status }
   if (status === 'DONE' && !existing.completedAt) data.completedAt = now
   if (status !== 'DONE' && status !== 'VERIFIED') data.completedAt = null
+  // 0.8.11 OKR-12: 验收时间(AUTO_FEATURES 按它落到周期里); 离开 VERIFIED 清空
+  if (status === 'VERIFIED' && existing.status !== 'VERIFIED') data.verifiedAt = now
+  if (status !== 'VERIFIED') data.verifiedAt = null
   if (status === 'QUEUED' && existing.status !== 'QUEUED') data.queuedAt = now
   if (status === 'IN_PROGRESS' && existing.status !== 'IN_PROGRESS') data.startedAt = now
   return data
@@ -949,6 +952,9 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
       data.status = status
       if (status === 'DONE' && !existing.completedAt) data.completedAt = new Date()
       if (status !== 'DONE') data.completedAt = null
+      // 0.8.11 OKR-12: 验收时间; 离开 VERIFIED 清空
+      if (status === 'VERIFIED' && existing.status !== 'VERIFIED') data.verifiedAt = new Date()
+      if (status !== 'VERIFIED') data.verifiedAt = null
       // v2.0.1(#391): 转等候生产不再强制计划起止(主人反馈这步多余), 传了就存; 流转时间留痕
       if (status === 'QUEUED' && existing.status !== 'QUEUED') {
         const ps = req.body.plannedStartAt || existing.plannedStartAt
@@ -1127,7 +1133,7 @@ router.post('/batch-verify', requirePermission('task.changeStatus'), async (req,
       if (!task) { failed.push({ id: String(id), reason: '任务不存在' }); continue }
       const why = verifyBlocked(req.user, task)
       if (why) { failed.push({ id: String(id), reason: why }); continue }
-      await prisma.task.update({ where: { id }, data: { status: 'VERIFIED' } })
+      await prisma.task.update({ where: { id }, data: { status: 'VERIFIED', ...(task.status !== 'VERIFIED' ? { verifiedAt: new Date() } : {}) } })
       await logStatusChange(prisma, { taskId: id, from: task.status, to: 'VERIFIED', operatorId: req.user.userId ?? req.user.id })   // DONE→VERIFIED 不重复记完成
       await recordActivity({
         actorId: req.user.id, entity: 'task', entityId: id,
@@ -1200,6 +1206,9 @@ router.post('/:id/status', requirePermission('task.changeStatus'), async (req, r
       status,
       completedAt: status === 'DONE' ? new Date() : (status === 'TODO' || status === 'IN_PROGRESS' || status === 'QUEUED' ? null : existing.completedAt)
     }
+    // 0.8.11 OKR-12: 验收时间(AUTO_FEATURES 按它落到周期里); 离开 VERIFIED 清空
+    if (status === 'VERIFIED' && existing.status !== 'VERIFIED') data.verifiedAt = new Date()
+    if (status !== 'VERIFIED') data.verifiedAt = null
     // v2.0.1(#391): 转等候生产不再强制计划起止(主人反馈这步多余), 传了就存; 各段流转时间留痕
     if (status === 'QUEUED' && existing.status !== 'QUEUED') {
       const ps = req.body.plannedStartAt || existing.plannedStartAt

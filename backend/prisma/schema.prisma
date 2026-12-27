@@ -712,6 +712,8 @@ model Task {
   // 0.8.1 交互要求(需求文档功能清单「交互要求」列 / 小节「交互：」块原文); 入库时显式豁免的标 interactionWaived(显示「交互待补」)
   interactionRequirement String? @map("interaction_requirement") @db.Text
   interactionWaived      Boolean @default(false) @map("interaction_waived")
+  // 0.8.11 OKR-12: 转 VERIFIED 时写(离开 VERIFIED 清空); AUTO_FEATURES 按它落到周期里。存量从活动记录回填, 回填不了的取 updated_at
+  verifiedAt             DateTime? @map("verified_at")
 
   // v2.8.0(#1143) 路径图: 我作为前置的边 / 我作为后继的边
   successorEdges   TaskDependency[] @relation("DepPredecessor")
@@ -726,6 +728,7 @@ model Task {
   @@index([requirementDocId])
   @@index([requirementDocId, sortOrder])
   @@index([detachedDocId])
+  @@index([verifiedAt])
   @@map("tasks")
 }
 
@@ -1860,6 +1863,49 @@ model Okr27KrLink {
   @@index([ownerId, targetType, targetId])
   @@index([krId])
   @@map("okr27_kr_links")
+}
+
+// 0.8.11 OKR-12 结算快照: 月 / 季 / 年周期过完后次月 5 日 02:00 给该期每条 KR 存一份(kind=SETTLED), 之后数字固定(补录工时不改)。
+// value = 自动类型的实际值(工时 h / 验收功能数)或手填类的当前值; progress 0–1; detail = { timesheetIds, taskIds, ... } 参与计算的明细
+model Okr27KrSnapshot {
+  id         BigInt   @id @default(autoincrement())
+  krId       BigInt   @map("kr_id")
+  periodId   BigInt   @map("period_id")
+  ownerId    BigInt   @map("owner_id")
+  kind       String   @default("SETTLED") @db.VarChar(10)
+  value      Float?
+  target     Float?
+  progress   Float?
+  detail     Json?
+  computedAt DateTime @map("computed_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([krId, periodId, kind])
+  @@index([periodId])
+  @@index([ownerId])
+  @@map("okr27_kr_snapshots")
+}
+
+// 0.8.11 计划外工时「加入下周规划」: 先存成下周的建议(完整的复制上周 / 下周建议是 OKR-10)。
+// target_key = T<taskId> / C<workCategory> / P<projectId>, 同一人同一周同一目标一条
+model Okr27PlanSuggestion {
+  id                BigInt   @id @default(autoincrement())
+  userId            BigInt   @map("user_id")
+  periodId          BigInt   @map("period_id")
+  targetKey         String   @map("target_key") @db.VarChar(40)
+  kind              String   @db.VarChar(10) // TASK|CHORE
+  taskId            BigInt?  @map("task_id")
+  projectId         BigInt?  @map("project_id")
+  workCategory      String?  @map("work_category") @db.VarChar(20)
+  sourceTimesheetId BigInt?  @map("source_timesheet_id")
+  sourceWeek        String?  @map("source_week") @db.VarChar(10)
+  hours             Decimal? @db.Decimal(5, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, periodId, targetKey])
+  @@index([periodId])
+  @@map("okr27_plan_suggestions")
 }
 
 // OKR 5.0: O 挂项目(一个 O 可挂多个项目, 空 = 个人发展类 O)。结构化归属, 与 okr_project_docs(叙述)并存。

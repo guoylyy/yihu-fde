@@ -129,7 +129,9 @@ const props = defineProps({
   modelValue: Boolean,
   week: { type: String, required: true },
   view: { type: Object, default: null },
-  mobile: Boolean
+  mobile: Boolean,
+  // 0.8.11 打开时先加进条目的候选(我的本周「下周建议」→ 加入规划)
+  preset: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
@@ -152,6 +154,7 @@ function reset() {
   errs.value = {}
   topError.value = ''
   unassignedTouched.value = false
+  if (props.preset?.length) addToForm(form.value, props.preset, $t)
 }
 function clearErr(path) {
   if (errs.value[path]) { const e = { ...errs.value }; delete e[path]; errs.value = e }

@@ -10,7 +10,8 @@ import { okrTick, okrMondayReminder } from '../services/okr.js'
 import { okrBlockerTick } from '../services/okrBlockers.js'
 import { okrRiskReminder } from '../services/okrRisk.js'
 import { okr27PeriodTick } from '../services/okr27Periods.js'
-import { okr27PlanTick } from '../services/okr27Plan.js'
+import { okr27PlanTick, okr27PlanSettleTick } from '../services/okr27Plan.js'
+import { okr27KrSettleTick, okr27CalcTick } from '../services/okr27Calc.js'
 import { weeklySwitchOf } from '../services/okr27Switch.js'
 import { isoWeekOf } from '../services/okrRules.js'
 
@@ -62,6 +63,11 @@ export function startCronJobs() {
   // 0.8.10 周时间规划: 每小时把「已提交且这周已开始(周一 00:00 起)」的规划推成进行中(误差 ≤ 1 小时)
   setTimeout(() => runWithCatch('okr27PlanTick', () => okr27PlanTick()), 30 * 1000)
   setInterval(() => runWithCatch('okr27PlanTick', () => okr27PlanTick()), 60 * 60 * 1000)
+  // 0.8.11 结算(每小时补跑, 到点才动, 幂等): 周 = 下周一 02:00 存计划 vs 实际快照 → SETTLED; 月 / 季 / 年 = 次月 5 日 02:00 给每条 KR 存快照;
+  // 随后把当年自动类型 KR 的系统值写回 okr_key_results(页面以实时计算为准)
+  const okr27Settle = () => okr27PlanSettleTick().then(async w => ({ week: w, kr: await okr27KrSettleTick(), calc: await okr27CalcTick() }))
+  setTimeout(() => runWithCatch('okr27Settle', okr27Settle), 35 * 1000)
+  setInterval(() => runWithCatch('okr27Settle', okr27Settle), 60 * 60 * 1000)
 
   // OKR 6.0 卡点到期提醒: 启动 10 分钟后一次, 之后每 24 小时。扫依赖截止日 ≤ 今天且 O 未完成的, 通知负责人与卡点人;
   // 按通知表去重(同一 O 同一天每人最多一条), 重启不重发。顺带把阶段逾期的阶段型 KR 推成 AT_RISK

@@ -8,6 +8,9 @@
 //   - 提交即生效, 不要主管确认(Q2)。周一 24:00 后提交记迟交, 新体系首周不计
 //   - 提交后按「人 + 功能 / 文档 → KR」写 okr27_kr_links(同一目标同一期只有一条有效关联, 换挂记 validTo)
 //   - 状态: DRAFT → SUBMITTED → IN_PROGRESS(进入该周周一 00:00, okr27PlanTick 每小时推进; 读的时候也按日期现算)
+//   - 0.8.11 计划 vs 实际(OKR-11 / 5.3): actuals 按 ① 功能 → ② 需求文档 → ③ 事务类分类 匹配本周工时, 匹配不上的是计划外;
+//     下周一 02:00(okr27PlanSettleTick, cron 每小时补跑)把上周的计划 vs 实际存进 settle_snapshot, 状态 → SETTLED, 之后补录工时不改快照
+//   - 0.8.11 计划外工时「加入下周规划」: 先存成下周的建议(okr27_plan_suggestions), 下周的规划页显示; 完整的下周建议是 OKR-10
 // 权限: 看 = 本人 / ADMIN / 主管评分范围 / 代管(同年度目标 assertCanView); 写 = 只有本人(助手只读, 路由 humanOnly)。
 import prisma from '../lib/prisma.js'
 import { shanghaiDateKey, parseWeek, weekRange, weekKey, krProgress } from './okrRules.js'
@@ -15,6 +18,8 @@ import { Okr27Error, periodKey, dbDateKey, keyToDate, addDays, isAutoMetric, qua
 import { okr27StartDate, periodView } from './okr27Periods.js'
 import { assertCanView } from './okr27Goals.js'
 import { weekStartKey } from './okr27Switch.js'
+import { matchTimesheets, itemActual, hoursOf, cents, weekSettleAt } from './okr27CalcRules.js'
+import { progressMap } from './okr27Calc.js'
 import {
   parseWorkdayConfig, defaultAvailableHours, weekWorkdays, isLateSubmit, deadlineOf, normalizeTimePlan, duplicateItems,
   planSummary, submitErrors, throwPlanErrors, autoItemStatus, WORK_CATEGORIES, CATEGORY_LABEL, REASON_TYPE_LABEL
@@ -96,7 +101,7 @@ function effectiveStatus(plan, wk, today) {
  * 这一周能挂的 KR: 本人、O 未 DROPPED、周期覆盖本周的月度 / 季度 KR。
  * 跨月的周按周四所在月归属(period.monthOfWeek): 2027-W13 只能挂 4 月 / Q2 的 KR(5.5)
  */
-export async function linkableKrs(ownerId, period) {
+export async function linkableKrs(ownerId, period, calc = null) {
   const month = period.monthOfWeek
   const year = period.year
   const [mp, qp] = await Promise.all([
@@ -115,7 +120,9 @@ export async function linkableKrs(ownerId, period) {
     level, period: p ? periodKey(p) : null, exists: !!p,
     krs: objs.filter(o => p && String(o.periodId) === String(p.id)).flatMap(o => o.keyResults.map(k => ({
       id: String(k.id), title: k.title, objectiveId: String(o.id), objectiveTitle: o.title, level, period: periodKey(p), periodId: String(p.id),
-      metricType: k.metricType, progress: r4(isAutoMetric(k.metricType) ? (k.autoProgress ?? 0) : krProgress(k))
+      metricType: k.metricType,
+      // 0.8.11: 有实时计算结果就用它(系统算, 含逐级汇总); 没有时回落到落库的 autoProgress / 人填进度
+      progress: calc?.has(String(k.id)) ? calc.get(String(k.id)).progress : r4(isAutoMetric(k.metricType) ? (k.autoProgress ?? 0) : krProgress(k))
     })))
   })
   const out = { month: group(mp, 'MONTH'), quarter: group(qp, 'QUARTER') }
@@ -192,8 +199,9 @@ export async function planView({ viewer, viaAssistant = false, ownerId, wk, now 
   const cfg = await workdayConfig()
   const defaultHours = defaultAvailableHours(wk.start, cfg)
   const plan = await loadPlan(prisma, owner.id, wk.period.id)
-  const krs = await linkableKrs(owner.id, wk.period)
+  const krs = await linkableKrs(owner.id, wk.period, await progressMap(owner.id, wk.period.year))
   const items = plan ? await decorate(plan.items, { ownerId: owner.id, krs }) : []
+  const suggestions = await suggestionsView(owner.id, wk.period.id, items)
   const available = plan ? Number(plan.availableHours) : defaultHours
   const phase = weekPhase(wk, today)
   const status = effectiveStatus(plan, wk, today)
@@ -220,6 +228,7 @@ export async function planView({ viewer, viaAssistant = false, ownerId, wk, now 
     items,
     summary: { ...planSummary(items, available), doneCount: items.filter(i => i.status === 'DONE').length },
     krOptions: { month: { ...krs.month }, quarter: { ...krs.quarter } },
+    suggestions,
     can: {
       edit: writable,
       // 草稿 / 还没建: 显示「提交规划」; 已提交后每次保存都按提交口径校验, 不再有单独的提交
@@ -472,7 +481,7 @@ export async function candidates({ userId, wk, tab, q: rawQ, page: rawPage }) {
     tasks: new Set((plan?.items || []).filter(i => i.taskId).map(i => String(i.taskId))),
     docs: new Set((plan?.items || []).filter(i => i.requirementDocId).map(i => String(i.requirementDocId)))
   }
-  const krs = await linkableKrs(userId, wk.period)
+  const krs = await linkableKrs(userId, wk.period, tab === 'krs' ? await progressMap(userId, wk.period.year) : null)
   const projectIds = [...ctx.projectIds].map(BigInt)
   const visibleTask = ctx.engineerId != null
     ? { OR: [{ assigneeId: ctx.engineerId }, { assigneeId: null, projectId: { in: projectIds } }] }
@@ -586,41 +595,174 @@ export async function candidates({ userId, wk, tab, q: rawQ, page: rawPage }) {
   throw new Okr27Error('BAD_REQUEST', 'tab 只能是 tasks / pool / projects / chores / krs')
 }
 
-// ---------------------------------------------------------------- 已用工时(OKR-13 顶部「已用 h」; 完整匹配留 P0-b)
+// ---------------------------------------------------------------- 计划 vs 实际(OKR-11 / 5.3)
+
+const TS_SELECT = { id: true, taskId: true, projectId: true, workCategory: true, workDate: true, hours: true, status: true, workContent: true }
+
+/** 计划外工时那一行要「加入下周规划」时的目标: 功能 T / 事务类 C / 只挂了项目 P */
+export function suggestionTarget(row) {
+  if (row.taskId != null) return { key: `T${row.taskId}`, kind: 'TASK' }
+  if (row.workCategory) return { key: `C${row.workCategory}`, kind: 'CHORE' }
+  return { key: `P${row.projectId}`, kind: 'CHORE' }
+}
+
+/** 下一周的周期行(没生成 → null) */
+async function nextWeekPeriod(wk) {
+  const k = addDays(wk.start, 7)
+  return prisma.okr27Period.findFirst({ where: { type: 'WEEK', startDate: keyToDate(k) } })
+}
 
 /**
- * 这个人本周 SUBMITTED + APPROVED、未删除的工时(work_date 落在周一到周日), 按功能 / 分类汇总。
- * 计划 vs 实际的完整匹配(按文档、计划外)是 P0-b 的 OKR-11
+ * 实时算一周的计划 vs 实际。plan = 规划行(含未删条目), null = 没有规划(全部计划外)。
+ * 返回 { items:[{ itemId, plannedHours, actualHours, diff, rate, status, flags }], unplanned:{ hours, ratio, rows }, total, plannedActualHours, ... }
+ * 不变式: plannedActualHours + unplanned.hours = total(按分累加, 误差 0)
  */
-export async function actuals({ ownerId, wk, now = new Date() }) {
+export async function computeWeekActuals({ ownerId, wk, plan, now = new Date() }) {
+  const today = shanghaiDateKey(now)
   const eng = await prisma.engineer.findUnique({ where: { userId: BigInt(ownerId) }, select: { id: true } })
-  const empty = { week: weekKey(wk.week), totalHours: 0, approvedHours: 0, pendingHours: 0, count: 0, byTask: [], byCategory: [], otherHours: 0, updatedAt: now }
-  if (!eng) return empty
-  const rows = await prisma.timesheet.findMany({
-    where: { engineerId: eng.id, deletedAt: null, status: { in: ['SUBMITTED', 'APPROVED'] }, workDate: { gte: keyToDate(wk.start), lte: keyToDate(wk.end) } },
-    select: { id: true, taskId: true, workCategory: true, hours: true, status: true }
+  const raw = eng
+    ? await prisma.timesheet.findMany({
+      where: { engineerId: eng.id, deletedAt: null, status: { in: ['SUBMITTED', 'APPROVED'] }, workDate: { gte: keyToDate(wk.start), lte: keyToDate(wk.end) } },
+      select: TS_SELECT, orderBy: [{ workDate: 'asc' }, { id: 'asc' }]
+    })
+    : []
+  const rows = raw.map(r => ({ ...r, id: String(r.id), taskId: sid(r.taskId), projectId: sid(r.projectId), workDate: dbDateKey(r.workDate), hours: Number(r.hours) }))
+  const planItems = plan?.items || []
+  const taskIds = [...new Set([...rows.filter(r => r.taskId).map(r => r.taskId), ...planItems.filter(i => i.taskId).map(i => String(i.taskId))])]
+  const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds.map(BigInt) } }, select: { id: true, title: true, status: true, requirementDocId: true, projectId: true } }) : []
+  const taskMap = new Map(tasks.map(t => [String(t.id), t]))
+  const taskDoc = new Map(tasks.filter(t => t.requirementDocId).map(t => [String(t.id), String(t.requirementDocId)]))
+  const docIds = [...new Set(planItems.filter(i => i.requirementDocId).map(i => String(i.requirementDocId)))]
+  const docs = docIds.length ? await prisma.requirementDoc.findMany({ where: { id: { in: docIds.map(BigInt) } }, select: { id: true, execStatus: true, acceptedAt: true } }) : []
+  const docMap = new Map(docs.map(d => [String(d.id), d]))
+  const items = planItems.map(i => ({ id: String(i.id), kind: i.kind, taskId: sid(i.taskId), requirementDocId: sid(i.requirementDocId), workCategory: i.workCategory, plannedHours: num(i.plannedHours), status: i.status, statusSource: i.statusSource }))
+  const m = matchTimesheets(items, rows, { taskDoc })
+  const itemsOut = items.map((it) => {
+    const a = m.items.get(it.id)
+    const base = it.statusSource === 'MANUAL' ? it.status : autoItemStatus(it, { task: it.taskId ? taskMap.get(it.taskId) : null, doc: it.kind === 'REQ_DOC' ? docMap.get(it.requirementDocId) : null })
+    return { itemId: it.id, kind: it.kind, ...itemActual({ plannedHours: it.plannedHours, actualCents: a.cents, pendingCents: a.pendingCents, baseStatus: base, statusSource: it.statusSource, weekStart: wk.start, today }), via: a.via, timesheetIds: a.rowIds }
   })
-  const r2 = n => Math.round(n * 100) / 100
+  // 计划外明细: 日期、项目、功能、内容; 已经加入下周建议的标 suggested
+  const projIds = [...new Set(m.unplanned.map(r => r.projectId).filter(Boolean))]
+  const projs = projIds.length ? await prisma.project.findMany({ where: { id: { in: projIds.map(BigInt) } }, select: { id: true, name: true } }) : []
+  const projMap = new Map(projs.map(p => [String(p.id), p.name]))
+  const nextP = await nextWeekPeriod(wk)
+  const sugg = nextP ? await prisma.okr27PlanSuggestion.findMany({ where: { userId: BigInt(ownerId), periodId: nextP.id }, select: { targetKey: true } }) : []
+  const suggested = new Set(sugg.map(x => x.targetKey))
+  const unplannedRows = m.unplanned.map(r => ({
+    id: r.id, workDate: r.workDate, hours: r.hours, status: r.status,
+    project: r.projectId ? { id: r.projectId, name: projMap.get(r.projectId) ?? null } : null,
+    task: r.taskId ? { id: r.taskId, title: taskMap.get(r.taskId)?.title ?? null } : null,
+    workCategory: r.workCategory, categoryLabel: r.workCategory ? CATEGORY_LABEL[r.workCategory] ?? r.workCategory : null,
+    content: String(r.workContent || '').slice(0, 200),
+    suggested: suggested.has(suggestionTarget(r).key)
+  }))
+  // 本周完成 / 验收的功能(负责人 = 本人): 完成 = completed_at 落在本周; 验收 = VERIFIED 且 verified_at 落在本周, 或所属文档本周签回验收
+  const range = weekRange(wk.week.year, wk.week.weekNo)
+  const [doneTasks, verifiedTasks, acceptedDocs] = eng
+    ? await Promise.all([
+      prisma.task.count({ where: { assigneeId: eng.id, deletedAt: null, status: { in: ['DONE', 'VERIFIED'] }, completedAt: { gte: range.start, lte: range.end } } }),
+      prisma.task.findMany({ where: { assigneeId: eng.id, deletedAt: null, status: 'VERIFIED', verifiedAt: { gte: range.start, lte: range.end } }, select: { id: true } }),
+      prisma.requirementDoc.findMany({ where: { deletedAt: null, acceptedAt: { gte: range.start, lte: range.end } }, select: { id: true } })
+    ])
+    : [0, [], []]
+  const viaDoc = acceptedDocs.length && eng
+    ? await prisma.task.findMany({ where: { assigneeId: eng.id, deletedAt: null, requirementDocId: { in: acceptedDocs.map(d => d.id) } }, select: { id: true } })
+    : []
+  const verifiedIds = new Set([...verifiedTasks, ...viaDoc].map(t => String(t.id)))
+  const approved = rows.filter(r => r.status === 'APPROVED').reduce((s, r) => s + cents(r.hours), 0)
+  // 兼容 0.8.10 的字段(按功能 / 分类汇总)
   const byTask = new Map()
   const byCat = new Map()
   let other = 0
   for (const r of rows) {
-    const h = Number(r.hours)
-    if (r.taskId != null) byTask.set(String(r.taskId), (byTask.get(String(r.taskId)) || 0) + h)
-    else if (r.workCategory) byCat.set(r.workCategory, (byCat.get(r.workCategory) || 0) + h)
-    else other += h
+    if (r.taskId != null) byTask.set(r.taskId, (byTask.get(r.taskId) || 0) + cents(r.hours))
+    else if (r.workCategory) byCat.set(r.workCategory, (byCat.get(r.workCategory) || 0) + cents(r.hours))
+    else other += cents(r.hours)
   }
-  const titles = byTask.size ? await prisma.task.findMany({ where: { id: { in: [...byTask.keys()].map(BigInt) } }, select: { id: true, title: true } }) : []
-  const tm = new Map(titles.map(t => [String(t.id), t.title]))
-  const total = rows.reduce((s, r) => s + Number(r.hours), 0)
-  const approved = rows.filter(r => r.status === 'APPROVED').reduce((s, r) => s + Number(r.hours), 0)
   return {
-    ...empty,
-    totalHours: r2(total), approvedHours: r2(approved), pendingHours: r2(total - approved), count: rows.length,
-    byTask: [...byTask].map(([taskId, h]) => ({ taskId, title: tm.get(taskId) ?? null, hours: r2(h) })).sort((a, b) => b.hours - a.hours),
-    byCategory: [...byCat].map(([workCategory, h]) => ({ workCategory, label: CATEGORY_LABEL[workCategory] ?? workCategory, hours: r2(h) })),
-    otherHours: r2(other)
+    week: weekKey(wk.week), source: 'LIVE', updatedAt: now, planStatus: plan?.status ?? 'NONE',
+    items: itemsOut,
+    unplanned: { hours: hoursOf(m.unplannedCents), ratio: m.totalCents ? r4(m.unplannedCents / m.totalCents) : 0, count: unplannedRows.length, rows: unplannedRows },
+    total: hoursOf(m.totalCents),
+    plannedActualHours: hoursOf(m.matchedCents),
+    plannedHours: hoursOf(items.reduce((s, i) => s + cents(i.plannedHours), 0)),
+    check: { matchedPlusUnplanned: hoursOf(m.matchedCents + m.unplannedCents), total: hoursOf(m.totalCents), ok: m.matchedCents + m.unplannedCents === m.totalCents },
+    features: { done: doneTasks, verified: verifiedIds.size, doneItems: itemsOut.filter(i => i.status === 'DONE').length },
+    nextWeek: nextP ? periodKey(nextP) : null,
+    totalHours: hoursOf(m.totalCents), approvedHours: hoursOf(approved), pendingHours: hoursOf(m.totalCents - approved), count: rows.length,
+    byTask: [...byTask].map(([taskId, c]) => ({ taskId, title: taskMap.get(taskId)?.title ?? null, hours: hoursOf(c) })).sort((a, b) => b.hours - a.hours),
+    byCategory: [...byCat].map(([workCategory, c]) => ({ workCategory, label: CATEGORY_LABEL[workCategory] ?? workCategory, hours: hoursOf(c) })),
+    otherHours: hoursOf(other)
   }
+}
+
+/**
+ * GET /time-plan/actuals: 已结算的周返回结算快照(source=SNAPSHOT, 补录工时不改); 其余实时算(source=LIVE)。live=true 强制实时
+ */
+export async function actuals({ ownerId, wk, now = new Date(), live = false }) {
+  const plan = await loadPlan(prisma, ownerId, wk.period.id)
+  if (plan?.status === 'SETTLED' && plan.settleSnapshot && !live) {
+    return { ...plan.settleSnapshot, source: 'SNAPSHOT', settledAt: plan.settledAt, updatedAt: plan.settledAt }
+  }
+  return computeWeekActuals({ ownerId, wk, plan, now })
+}
+
+// ---------------------------------------------------------------- 加入下周规划(先存成下周建议)
+
+/**
+ * POST /time-plan/suggestions { week, timesheetId }: 把本周一条计划外工时的功能 / 分类存成「下周建议」。
+ * 只能本人; 工时要是本人这一周 SUBMITTED / APPROVED 的; 下周已经过去 409; 同一目标重复加 → 原样返回(幂等, hours 取本周该目标的计划外合计)
+ */
+export async function addSuggestion({ userId, wk, timesheetId, now = new Date() }) {
+  if (!/^\d+$/.test(String(timesheetId ?? ''))) throw new Okr27Error('BAD_REQUEST', 'timesheetId 必填')
+  const live = await actuals({ ownerId: userId, wk, now, live: true })
+  const row = live.unplanned.rows.find(r => r.id === String(timesheetId))
+  if (!row) throw new Okr27Error('BAD_REQUEST', '这条工时不是你本周的计划外工时')
+  const nextP = await nextWeekPeriod(wk)
+  if (!nextP) throw new Okr27Error('PERIOD_NOT_FOUND', '下周的 OKR 周期还没生成，请管理员在「OKR 设置 → 周期」里生成')
+  if (shanghaiDateKey(now) > dbDateKey(nextP.endDate)) throw new Okr27Error('PLAN_WEEK_CLOSED', `${periodKey(nextP)} 已经过去，不能再加入`)
+  const tgt = suggestionTarget({ taskId: row.task?.id ?? null, workCategory: row.workCategory, projectId: row.project?.id ?? null })
+  const same = live.unplanned.rows.filter(r => suggestionTarget({ taskId: r.task?.id ?? null, workCategory: r.workCategory, projectId: r.project?.id ?? null }).key === tgt.key)
+  const hours = hoursOf(same.reduce((s, r) => s + cents(r.hours), 0))
+  const key = { userId: BigInt(userId), periodId: nextP.id, targetKey: tgt.key }
+  const data = {
+    kind: tgt.kind, taskId: row.task ? BigInt(row.task.id) : null, projectId: row.project ? BigInt(row.project.id) : null,
+    workCategory: row.task ? null : (row.workCategory || null), sourceTimesheetId: BigInt(row.id), sourceWeek: weekKey(wk.week), hours
+  }
+  const saved = await prisma.okr27PlanSuggestion.upsert({ where: { userId_periodId_targetKey: key }, create: { ...key, ...data }, update: { hours, sourceWeek: data.sourceWeek } })
+  return { id: String(saved.id), week: periodKey(nextP), targetKey: tgt.key, kind: tgt.kind, hours }
+}
+
+/** 某人某周的建议(规划页显示; 已在规划里的标 inPlan) */
+async function suggestionsView(ownerId, periodId, items = []) {
+  const rows = await prisma.okr27PlanSuggestion.findMany({ where: { userId: BigInt(ownerId), periodId: BigInt(periodId) }, orderBy: { id: 'asc' } })
+  if (!rows.length) return []
+  const taskIds = rows.filter(r => r.taskId).map(r => r.taskId)
+  const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, title: true, status: true, requirementDocId: true, docItemNo: true, projectId: true } }) : []
+  const tm = new Map(tasks.map(t => [String(t.id), t]))
+  const projIds = [...new Set([...rows.map(r => r.projectId), ...tasks.map(t => t.projectId)].filter(Boolean).map(String))]
+  const projs = projIds.length ? await prisma.project.findMany({ where: { id: { in: projIds.map(BigInt) } }, select: { id: true, name: true } }) : []
+  const pm = new Map(projs.map(p => [String(p.id), p.name]))
+  const inTask = new Set(items.filter(i => i.taskId).map(i => String(i.taskId)))
+  const inCat = new Set(items.filter(i => i.kind === 'CHORE').map(i => i.workCategory))
+  return rows.map((r) => {
+    const t = r.taskId ? tm.get(String(r.taskId)) : null
+    const pid = sid(r.projectId ?? t?.projectId)
+    return {
+      id: String(r.id), kind: r.kind, targetKey: r.targetKey, taskId: sid(r.taskId), workCategory: r.workCategory,
+      label: t ? t.title : (r.workCategory ? CATEGORY_LABEL[r.workCategory] ?? r.workCategory : (pm.get(pid) ?? '')),
+      project: pid ? { id: pid, name: pm.get(pid) ?? null } : null, hours: num(r.hours), sourceWeek: r.sourceWeek,
+      inPlan: r.taskId ? inTask.has(String(r.taskId)) : (r.workCategory ? inCat.has(r.workCategory) : false)
+    }
+  })
+}
+
+/** DELETE /time-plan/suggestions/:id: 本人删掉一条建议 */
+export async function removeSuggestion({ userId, id }) {
+  if (!/^\d+$/.test(String(id ?? ''))) throw new Okr27Error('BAD_REQUEST', 'id 不合法')
+  const r = await prisma.okr27PlanSuggestion.deleteMany({ where: { id: BigInt(id), userId: BigInt(userId) } })
+  return { removed: r.count }
 }
 
 // ---------------------------------------------------------------- 定时(OKR-09 状态推进)
@@ -634,4 +776,39 @@ export async function okr27PlanTick(now = new Date(), { userIds = null } = {}) {
     data: { status: 'IN_PROGRESS' }
   })
   return { inProgress: r.count }
+}
+
+// ---------------------------------------------------------------- 周结算(5.3: 下周一 02:00)
+
+/** 规划行 → wk(resolveWeekPeriod 的同款结构) */
+function wkOfPeriod(period) {
+  return { week: { year: period.year, weekNo: period.seq }, period, start: dbDateKey(period.startDate), end: dbDateKey(period.endDate) }
+}
+
+/**
+ * 每小时: 周日已过完且到了下周一 02:00(上海)的规划 → 存计划 vs 实际快照(settle_snapshot), 状态 → SETTLED。
+ * 草稿(到周日仍未提交)也结算: 记 unsubmitted, 只出实际工时、全部算计划外(5.6)。快照含条目计划 / 实际 / 偏差、计划外、本周完成与验收功能数。
+ * 之后补录 / 审批工时不改快照(actuals 对已结算的周返回快照)。opts.userIds / years 只给测试用
+ */
+export async function okr27PlanSettleTick(now = new Date(), { userIds = null, years = null } = {}) {
+  const today = shanghaiDateKey(now)
+  const plans = await prisma.okr27TimePlan.findMany({
+    where: {
+      status: { not: 'SETTLED' },
+      period: { endDate: { lt: keyToDate(today) }, ...(years ? { year: { in: years } } : {}) },
+      ...(userIds ? { userId: { in: userIds.map(BigInt) } } : {})
+    },
+    include: { period: true, items: { where: { deletedAt: null }, orderBy: { seq: 'asc' } } }
+  })
+  let settled = 0
+  for (const p of plans) {
+    if (weekSettleAt(dbDateKey(p.period.endDate)).getTime() > now.getTime()) continue
+    const wk = wkOfPeriod(p.period)
+    const unsubmitted = p.status === 'DRAFT'
+    const snap = await computeWeekActuals({ ownerId: p.userId, wk, plan: unsubmitted ? null : p, now })
+    const snapshot = JSON.parse(JSON.stringify({ ...snap, source: 'SNAPSHOT', unsubmitted, settledAt: now, planned: unsubmitted ? [] : p.items.map(i => ({ itemId: String(i.id), plannedHours: num(i.plannedHours), krId: sid(i.krId) })) }))
+    const r = await prisma.okr27TimePlan.updateMany({ where: { id: p.id, status: { not: 'SETTLED' } }, data: { status: 'SETTLED', settledAt: now, settleSnapshot: snapshot } })
+    settled += r.count
+  }
+  return { settled }
 }

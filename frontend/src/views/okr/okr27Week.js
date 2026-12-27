@@ -61,21 +61,87 @@ export const fmtH = n => (n == null || n === '' ? '—' : `${r2(n)}h`)
 
 // ---------------------------------------------------------------- 顶部 4 个数(OKR-13)
 
-/** 本周计划 / 已用 / 完成 / 验收(验收是 P0-b, 先显示 —) */
+/**
+ * 本周计划 / 已用 / 完成 / 验收(OKR-13, 0.8.11 口径): 完成 = 条目状态为完成(含有工时自动推进); 验收 = 本周验收通过的本人功能数
+ * (VERIFIED 且验收时间在本周, 或所属文档本周签回); 没有 features(老接口)时验收显示「—」
+ */
 export function topStats(view, actuals) {
+  const done = actuals?.features ? actuals.features.doneItems : (view?.summary?.doneCount ?? 0)
   return [
     { key: 'planned', value: fmtH(view?.summary?.plannedHours ?? 0) },
-    { key: 'used', value: actuals ? fmtH(actuals.totalHours) : '—', sub: actuals?.pendingHours ? actuals.pendingHours : null },
-    { key: 'done', value: String(view?.summary?.doneCount ?? 0) },
-    { key: 'accepted', value: '—' }
+    { key: 'used', value: actuals ? fmtH(actuals.totalHours ?? actuals.total) : '—', sub: actuals?.pendingHours ? actuals.pendingHours : null },
+    { key: 'done', value: String(done ?? 0) },
+    { key: 'accepted', value: actuals?.features ? String(actuals.features.verified) : '—' }
   ]
 }
 
-/** 条目的实际 h: 功能条目按功能汇总(完整匹配是 P0-b), 其余空 */
+/** actuals.items 里这一条(按条目 id; 0.8.11 完整匹配) */
+export function actualRow(item, actuals) {
+  return (actuals?.items || []).find(x => String(x.itemId) === String(item.id)) || null
+}
+
+/** 条目的实际 h: 有完整匹配用它(功能 → 文档 → 事务类); 老接口回落到按功能汇总 */
 export function actualOf(item, actuals) {
-  if (!actuals || item.kind !== 'TASK') return null
+  if (!actuals) return null
+  const row = actualRow(item, actuals)
+  if (row) return row.actualHours
+  if (item.kind !== 'TASK') return null
   const hit = (actuals.byTask || []).find(x => String(x.taskId) === String(item.taskId))
   return hit ? hit.hours : 0
+}
+
+/** 偏差显示: +1h / −2h / 0h(没有计划 → —) */
+export function fmtDiff(d) {
+  if (d == null) return '—'
+  const v = r2(d)
+  if (v > 0) return `+${v}h`
+  if (v < 0) return `−${Math.abs(v)}h`
+  return '0h'
+}
+
+/** 执行率: 112.5% / 100%(没有计划 → 空) */
+export function fmtRate(rate) {
+  if (rate == null) return ''
+  return `${Math.round(rate * 1000) / 10}%`
+}
+
+/**
+ * 条目的实际 / 偏差单元格: { actual, diff, rate, tone }。tone: overrun(偏差 > +30%, 橙)/ idle(实际 0 且已过周三, 灰「未开工」)/ ''
+ * 状态用匹配后的(有工时自动推成进行中)
+ */
+export function actualCell(item, actuals) {
+  const row = actualRow(item, actuals)
+  if (!row) return { actual: actualOf(item, actuals), diff: null, rate: null, tone: '', status: item.status }
+  const tone = row.flags?.overrun ? 'overrun' : row.flags?.notStarted ? 'idle' : ''
+  return { actual: row.actualHours, diff: row.diff, rate: row.rate, tone, status: row.status || item.status }
+}
+
+/** 计划外一行: 6h · 占 15%(没有就 null) */
+export function unplannedLine(actuals) {
+  const u = actuals?.unplanned
+  if (!u || !(u.hours > 0)) return null
+  return { hours: u.hours, pct: Math.round((u.ratio || 0) * 100), count: u.count ?? (u.rows || []).length, rows: u.rows || [] }
+}
+
+/** 计划外明细行的「功能」列: 功能名 / 事务类分类 / — */
+export function unplannedWhat(row) {
+  return row?.task?.title || row?.categoryLabel || '—'
+}
+
+/** 「工时更新于 10:32」的时间(上海时区 HH:mm) */
+export function updatedHm(at) {
+  if (!at) return ''
+  const d = new Date(new Date(at).getTime() + 8 * 3600e3)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
+}
+
+/** 下周建议 → 选择器里的候选(交给编辑抽屉加进条目); 只挂了项目的建议不能直接加(返回 null) */
+export function candidateFromSuggestion(s) {
+  if (!s) return null
+  if (s.kind === 'TASK' && s.taskId) return { kind: 'TASK', taskId: String(s.taskId), title: s.label, project: s.project || null }
+  if (s.kind === 'CHORE' && s.workCategory) return { kind: 'CHORE', workCategory: s.workCategory }
+  return null
 }
 
 // ---------------------------------------------------------------- 编辑表单

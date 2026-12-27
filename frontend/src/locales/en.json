@@ -4028,7 +4028,7 @@
       "col_output": "Expected output",
       "col_status": "Status",
       "col_actual": "Actual h",
-      "actuals_note": "Actual = this week's submitted + approved hours, updated {p0}. Full plan-vs-actual matching ships in the next release",
+      "actuals_note": "Actual hours = this week's submitted + approved timesheets, matched to items by function → requirement doc → chore category; anything unmatched is unplanned",
       "kind": {
         "TASK": "Feature",
         "REQ_DOC": "Requirement doc",
@@ -4117,7 +4117,68 @@
         "krs": "No monthly / quarterly KRs to link this week"
       },
       "launch_at": "Launch",
-      "viewing": "Viewing {p0}'s week"
+      "viewing": "Viewing {p0}'s week",
+      "snapshot_note": "This week is settled: figures come from the Monday 02:00 snapshot; later or newly approved timesheets don't change it",
+      "col_diff": "Diff",
+      "not_started": "Not started",
+      "updated_at": "Hours updated {p0}",
+      "settled_at": "Settled · snapshot {p0}",
+      "unplanned_line": "Unplanned hours {p0}h",
+      "unplanned_pct": "{p0}% of actual · {p1} entries",
+      "add_next_week": "Add to next week",
+      "suggested": "Added to next week",
+      "suggest_ok": "Saved as a suggestion for {p0}",
+      "suggest_bar": "Unplanned last week, suggested for this week:",
+      "suggest_add": "Add to plan"
+    },
+    "tree": {
+      "menu": "My OKR",
+      "title": "My OKR",
+      "subtitle": "Year → quarter → month → week. Progress is calculated from timesheets, functions and acceptance — nothing to fill in",
+      "prev_year": "Previous year",
+      "next_year": "Next year",
+      "year_label": "{p0}",
+      "month_label": "Month {p0}",
+      "settled": "{p0} settled",
+      "settled_short": "Settled",
+      "viewing": "Viewing {p0}'s OKR",
+      "banner": {
+        "NO_YEAR_GOALS": "No annual goals yet — set your annual goals first",
+        "YEAR_UNCONFIRMED": "Annual goals awaiting manager confirmation"
+      },
+      "go_goals": "Go to OKR goals",
+      "no_goals": "No goals for this period yet.",
+      "weight": "Weight {p0}",
+      "detail": "Details",
+      "week_hours": "Plan {p0}h · Actual {p1}h",
+      "f_hours": "Actual {p0}h ÷ target {p1}h",
+      "f_features": "Accepted {p0} ÷ target {p1}",
+      "f_rollup": "Weighted from {p0} child KRs",
+      "f_milestone": "Stages done {p0} ÷ {p1}",
+      "f_binary_done": "Done",
+      "f_binary_todo": "Not done",
+      "f_manual": "Current {p0} ÷ target {p1} (manual)",
+      "calc_failed": "Calculation failed; admins have been notified",
+      "sys": "system",
+      "manual": "manual",
+      "time_passed": "{p0}% of time elapsed",
+      "tab_tasks": "Functions {p0}",
+      "tab_hours": "Hours {p0}h",
+      "tab_items": "Week plans {p0}",
+      "no_tasks": "No functions linked to this KR yet",
+      "no_hours": "No hours counted toward this KR in this period",
+      "no_items": "No weekly plan items linked to this KR",
+      "feature": {
+        "verified": "Accepted",
+        "doc_accepted": "Doc signed off",
+        "verified_other": "Accepted (other period)",
+        "pending": "Awaiting acceptance",
+        "doing": "In progress"
+      },
+      "features_foot": "{p0} accepted this period (only functions you own)",
+      "hours_foot": "Total {p0}h (your hours on linked functions / docs)",
+      "ts_pending": "Pending",
+      "plan_vs_actual": "Plan {p0}h · Actual {p1}h"
     }
   }
 }

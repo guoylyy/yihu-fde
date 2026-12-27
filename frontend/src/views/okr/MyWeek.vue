@@ -1,7 +1,8 @@
 <template>
   <!-- 0.8.10「我的本周」(OKR-13, OKR 模块默认页; 旧 /okr 跳到这里): 周时间规划 + 顶部 4 个数(计划 h / 已用 h / 完成 / 验收)。
        周选择器左右切换; 本周与未来周「编辑规划」, 过去周只读。手机(<768)表格变卡片, 信息不丢。
-       完成 / 验收的完整口径、计划 vs 实际横条、复制上周是 P0-b(0.8.11); 验收先显示「—」 -->
+       0.8.11 OKR-11: 条目表加「实际 h / 偏差」(偏差 > +30% 橙、实际 0 且过了周三灰「未开工」), 表下「计划外工时 6h」点开看明细,
+       每行「加入下周规划」(先存成下周建议); 右上「工时更新于 10:32」; 已结算的周显示结算快照。复制上周 / 计划 vs 实际横条是 0.8.12 -->
   <div class="mw" v-loading="loading" data-test="okr27-week-page">
     <header class="mw-head">
       <div class="mw-head-text">
@@ -26,6 +27,9 @@
       <span class="mw-tags">
         <el-tag v-if="view" :type="PLAN_STATUS_TONE[view.status]" size="small" data-test="okr27-week-status">{{ $t(`okr27.week.status.${view.status}`) }}</el-tag>
         <el-tag v-if="view?.plan?.lateSubmit" type="info" size="small" effect="plain" class="mw-late" data-test="okr27-week-late">{{ $t('okr27.week.late') }}</el-tag>
+      </span>
+      <span v-if="actuals && updatedHm(actuals.updatedAt)" class="mw-updated" data-test="okr27-week-updated">
+        {{ actuals.source === 'SNAPSHOT' ? $t('okr27.week.settled_at', { p0: updatedHm(actuals.updatedAt) }) : $t('okr27.week.updated_at', { p0: updatedHm(actuals.updatedAt) }) }}
       </span>
     </div>
 
@@ -60,6 +64,16 @@
         </el-button>
       </div>
 
+      <!-- 上周计划外工时「加入下周规划」存下来的建议 -->
+      <div v-if="view.suggestions?.length" class="mw-bar mw-sugg" data-test="okr27-week-suggestions">
+        <span class="mw-sugg-k">{{ $t('okr27.week.suggest_bar') }}</span>
+        <span v-for="sg in view.suggestions" :key="sg.id" class="mw-sugg-i" :data-test="`okr27-suggest-${sg.id}`">
+          {{ sg.label }}<small> · {{ fmtH(sg.hours) }}</small>
+          <el-tag v-if="sg.inPlan" size="small" type="success" effect="plain">{{ $t('okr27.week.in_plan') }}</el-tag>
+          <button v-else-if="view.can.edit && candidateFromSuggestion(sg)" type="button" class="mw-link" :data-test="`okr27-suggest-add-${sg.id}`" @click="addSuggested(sg)">{{ $t('okr27.week.suggest_add') }}</button>
+        </span>
+      </div>
+
       <p v-if="view.summary.unassignedCount && view.items.length" class="mw-bar is-warn" data-test="okr27-week-unassigned">
         {{ $t('okr27.week.unassigned_bar', { p0: view.summary.unassignedCount, p1: view.summary.unassignedHours }) }}
       </p>
@@ -80,6 +94,7 @@
             <th>{{ $t('okr27.week.col_output') }}</th>
             <th>{{ $t('okr27.week.col_status') }}</th>
             <th class="num">{{ $t('okr27.week.col_actual') }}</th>
+            <th class="num">{{ $t('okr27.week.col_diff') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -98,8 +113,14 @@
               <span v-else class="mw-unassigned">{{ $t('okr27.week.unassigned') }}<small v-if="it.unassignedReason"> · {{ it.unassignedReason }}</small></span>
             </td>
             <td class="mw-output">{{ it.expectedOutput || '—' }}</td>
-            <td><el-tag size="small" :type="ITEM_STATUS_TONE[it.status]">{{ $t(`okr27.week.item_status.${it.status}`) }}</el-tag></td>
-            <td class="num">{{ fmtH(actualOf(it, actuals)) }}</td>
+            <td><el-tag size="small" :type="ITEM_STATUS_TONE[cells[i].status]">{{ $t(`okr27.week.item_status.${cells[i].status}`) }}</el-tag></td>
+            <td class="num" :data-test="`okr27-actual-${i}`">
+              <span v-if="cells[i].tone === 'idle'" class="mw-idle" data-test="okr27-idle">{{ $t('okr27.week.not_started') }}</span>
+              <template v-else>{{ fmtH(cells[i].actual) }}</template>
+            </td>
+            <td class="num" :class="{ 'is-overrun': cells[i].tone === 'overrun' }" :data-test="`okr27-diff-${i}`">
+              {{ fmtDiff(cells[i].diff) }}<small v-if="cells[i].rate != null" class="mw-rate">{{ fmtRate(cells[i].rate) }}</small>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -110,11 +131,18 @@
           <div class="mw-card-head">
             <router-link v-if="itemLink(it)" :to="itemLink(it)" class="mw-item-title">{{ it.label }}</router-link>
             <span v-else class="mw-item-title">{{ it.label }}</span>
-            <el-tag size="small" :type="ITEM_STATUS_TONE[it.status]">{{ $t(`okr27.week.item_status.${it.status}`) }}</el-tag>
+            <el-tag size="small" :type="ITEM_STATUS_TONE[cells[i].status]">{{ $t(`okr27.week.item_status.${cells[i].status}`) }}</el-tag>
           </div>
           <small class="mw-item-sub">{{ $t(`okr27.week.kind.${it.kind}`) }}<template v-if="itemSub(it)"> · {{ itemSub(it) }}</template></small>
           <dl class="mw-card-dl">
-            <dt>{{ $t('okr27.week.col_hours') }}</dt><dd>{{ fmtH(it.plannedHours) }} <span class="mw-dim">/ {{ $t('okr27.week.col_actual') }} {{ fmtH(actualOf(it, actuals)) }}</span></dd>
+            <dt>{{ $t('okr27.week.col_hours') }}</dt><dd>{{ fmtH(it.plannedHours) }}</dd>
+            <dt>{{ $t('okr27.week.col_actual') }}</dt>
+            <dd :data-test="`okr27-card-actual-${i}`">
+              <span v-if="cells[i].tone === 'idle'" class="mw-idle">{{ $t('okr27.week.not_started') }}</span>
+              <template v-else>{{ fmtH(cells[i].actual) }}</template>
+              <span class="mw-dim"> · {{ $t('okr27.week.col_diff') }} </span><span :class="{ 'is-overrun': cells[i].tone === 'overrun' }">{{ fmtDiff(cells[i].diff) }}</span>
+              <small v-if="cells[i].rate != null" class="mw-rate">{{ fmtRate(cells[i].rate) }}</small>
+            </dd>
             <dt>{{ $t('okr27.week.col_kr') }}</dt>
             <dd>
               <template v-if="it.kr">
@@ -128,26 +156,50 @@
         </li>
       </ul>
 
-      <p v-if="actuals" class="mw-foot" data-test="okr27-week-actuals-note">{{ $t('okr27.week.actuals_note', { p0: shortTime(actuals.updatedAt) }) }}</p>
+      <!-- 计划外工时(没匹配上任何条目的), 点开看明细 -->
+      <section v-if="unplanned" class="mw-un" data-test="okr27-week-unplanned">
+        <button type="button" class="mw-un-head" :aria-expanded="unplannedOpen" data-test="okr27-unplanned-toggle" @click="unplannedOpen = !unplannedOpen">
+          <span>{{ $t('okr27.week.unplanned_line', { p0: unplanned.hours }) }}</span>
+          <small class="mw-dim">{{ $t('okr27.week.unplanned_pct', { p0: unplanned.pct, p1: unplanned.count }) }}</small>
+          <span class="mw-un-caret">{{ unplannedOpen ? '▾' : '▸' }}</span>
+        </button>
+        <ul v-if="unplannedOpen" class="mw-un-list" data-test="okr27-unplanned-list">
+          <li v-for="r in unplanned.rows" :key="r.id" class="mw-un-row" :data-test="`okr27-unplanned-${r.id}`">
+            <span class="mw-un-date">{{ r.workDate }}</span>
+            <span class="mw-un-proj">{{ r.project?.name || '—' }}</span>
+            <span class="mw-un-what">{{ unplannedWhat(r) }}</span>
+            <span class="mw-un-content">{{ r.content || '—' }}</span>
+            <b class="mw-un-h">{{ fmtH(r.hours) }}</b>
+            <template v-if="isMine && actuals?.nextWeek">
+              <el-tag v-if="r.suggested || suggestedIds.has(r.id)" size="small" type="success" effect="plain" data-test="okr27-unplanned-suggested">{{ $t('okr27.week.suggested') }}</el-tag>
+              <el-button v-else size="small" class="mw-un-btn" :loading="suggesting === r.id" :data-test="`okr27-unplanned-add-${r.id}`" @click="suggest(r)">{{ $t('okr27.week.add_next_week') }}</el-button>
+            </template>
+          </li>
+        </ul>
+      </section>
+
+      <p v-if="actuals" class="mw-foot" data-test="okr27-week-actuals-note">
+        {{ actuals.source === 'SNAPSHOT' ? $t('okr27.week.snapshot_note') : $t('okr27.week.actuals_note') }}
+      </p>
     </template>
 
-    <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" @saved="onSaved" />
+    <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" @saved="onSaved" />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27PlanEditor from '@/components/okr/Okr27PlanEditor.vue'
 import { currentUser } from './okrPeople.js'
-import { shortTime } from './okrConfirm.js'
 import { shiftKey } from './okrUtils.js'
 import {
-  PLAN_STATUS_TONE, ITEM_STATUS_TONE, defaultWeekKey, validWeekKey, isLegacyWeek, fmtH, topStats, actualOf, itemSub, itemLink,
-  krLink, krOptionLabel
+  PLAN_STATUS_TONE, ITEM_STATUS_TONE, defaultWeekKey, validWeekKey, isLegacyWeek, fmtH, topStats, itemSub, itemLink,
+  krLink, krOptionLabel, actualCell, fmtDiff, fmtRate, unplannedLine, unplannedWhat, updatedHm, candidateFromSuggestion
 } from './okr27Week.js'
 
 const route = useRoute()
@@ -170,6 +222,33 @@ const editorOpen = ref(false)
 const flash = ref('')
 
 const stats = computed(() => topStats(view.value, actuals.value))
+const cells = computed(() => (view.value?.items || []).map(it => actualCell(it, actuals.value)))
+const unplanned = computed(() => unplannedLine(actuals.value))
+const unplannedOpen = ref(false)
+const suggesting = ref('')
+const suggestedIds = ref(new Set())
+const preset = ref([])
+
+/** 计划外一行「加入下周规划」: 先存成下周建议 */
+async function suggest(r) {
+  suggesting.value = r.id
+  try {
+    const s = await fde.okr27.addSuggestion(weekKeyNow.value, r.id)
+    suggestedIds.value = new Set([...suggestedIds.value, r.id])
+    ElMessage.success($t('okr27.week.suggest_ok', { p0: s.week }))
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally { suggesting.value = '' }
+}
+
+/** 本周的建议条 →「加入规划」: 打开编辑抽屉并把它加进条目(计划工时待填) */
+function addSuggested(sg) {
+  const c = candidateFromSuggestion(sg)
+  if (!c) return
+  preset.value = [c]
+  editorOpen.value = true
+}
+watch(editorOpen, (v) => { if (!v) preset.value = [] })
 
 function go(patch) {
   const q = { ...route.query, ...patch }
@@ -180,6 +259,8 @@ function shift(d) { go({ week: shiftKey(weekKeyNow.value, d), from: '' }) }
 
 async function load() {
   loading.value = true
+  unplannedOpen.value = false
+  suggestedIds.value = new Set()
   loadError.value = ''
   notAvailable.value = false
   try {
@@ -209,7 +290,7 @@ onMounted(() => {
   load()
 })
 
-defineExpose({ view, actuals, load, editorOpen })
+defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset })
 </script>
 
 <style scoped>
@@ -262,6 +343,23 @@ a.mw-item-title:hover, .mw-kr-link:hover { color: var(--el-color-primary); }
 .mw-card-dl dt { color: var(--el-text-color-secondary); white-space: nowrap; }
 .mw-card-dl dd { margin: 0; min-width: 0; word-break: break-word; }
 .mw-dim { color: var(--el-text-color-secondary); font-size: 12px; }
+.mw-updated { margin-left: auto; font-size: 12px; color: var(--el-text-color-secondary); }
+.is-overrun { color: var(--el-color-warning-dark-2); font-weight: 600; }
+.mw-idle { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--el-fill-color); color: var(--el-text-color-secondary); font-size: 12px; }
+.mw-rate { display: block; font-size: 11px; color: var(--el-text-color-secondary); font-weight: 400; }
+.mw-card-dl .mw-rate { display: inline; margin-left: 4px; }
+.mw-sugg { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.mw-sugg-k { color: var(--el-text-color-secondary); }
+.mw-sugg-i { display: inline-flex; align-items: center; gap: 4px; word-break: break-word; }
+.mw-un { margin-top: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-bg-color); }
+.mw-un-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: none; background: transparent; cursor: pointer; font-size: 13px; text-align: left; color: var(--el-text-color-primary); min-height: 44px; }
+.mw-un-caret { margin-left: auto; color: var(--el-text-color-secondary); }
+.mw-un-list { list-style: none; margin: 0; padding: 0 12px 8px; }
+.mw-un-row { display: grid; grid-template-columns: 90px minmax(80px, 1fr) minmax(100px, 1.2fr) minmax(120px, 2fr) 50px auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--el-border-color-lighter); font-size: 13px; }
+.mw-un-row > span { min-width: 0; word-break: break-word; }
+.mw-un-date { color: var(--el-text-color-secondary); font-variant-numeric: tabular-nums; }
+.mw-un-content { color: var(--el-text-color-regular); }
+.mw-un-h { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
   .mw { padding: 12px; }
   .mw-stats { grid-template-columns: repeat(2, 1fr); }
@@ -270,5 +368,11 @@ a.mw-item-title:hover, .mw-kr-link:hover { color: var(--el-color-primary); }
   .mw-edit { margin-left: 0; width: 100%; min-height: 44px; }
   .mw-links a { min-height: 44px; display: inline-flex; align-items: center; }
   .mw-empty :deep(.el-button) { min-height: 44px; }
+  .mw-updated { margin-left: 0; width: 100%; }
+  .mw-un-row { grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .mw-un-date, .mw-un-proj, .mw-un-what, .mw-un-content { grid-column: 1; }
+  .mw-un-h { grid-column: 2; grid-row: 1; }
+  .mw-un-row > .el-tag, .mw-un-btn { grid-column: 2; grid-row: 2 / span 2; justify-self: end; }
+  .mw-un-btn { min-height: 44px; }
 }
 </style>

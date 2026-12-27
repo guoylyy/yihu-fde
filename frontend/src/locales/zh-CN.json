@@ -4028,7 +4028,7 @@
       "col_output": "预期产出",
       "col_status": "状态",
       "col_actual": "实际 h",
-      "actuals_note": "实际工时 = 本周已提交 + 已通过的工时，更新于 {p0}；计划 vs 实际的完整匹配下个版本上线",
+      "actuals_note": "实际工时 = 本周已提交 + 已通过的工时；按「功能 → 需求文档 → 事务类分类」匹配到条目，匹配不上的算计划外",
       "kind": {
         "TASK": "功能",
         "REQ_DOC": "需求文档",
@@ -4117,7 +4117,68 @@
         "krs": "本周还没有可挂的月度 / 季度 KR"
       },
       "launch_at": "上线",
-      "viewing": "正在看 {p0} 的本周"
+      "viewing": "正在看 {p0} 的本周",
+      "snapshot_note": "这一周已结算：数字取下周一 02:00 的快照，之后补录或审批的工时不改这一周",
+      "col_diff": "偏差",
+      "not_started": "未开工",
+      "updated_at": "工时更新于 {p0}",
+      "settled_at": "已结算 · 快照 {p0}",
+      "unplanned_line": "计划外工时 {p0}h",
+      "unplanned_pct": "占本周实际 {p0}% · {p1} 条",
+      "add_next_week": "加入下周规划",
+      "suggested": "已加入下周",
+      "suggest_ok": "已存到 {p0} 的规划建议",
+      "suggest_bar": "上周计划外工时，建议排进本周：",
+      "suggest_add": "加入规划"
+    },
+    "tree": {
+      "menu": "我的 OKR",
+      "title": "我的 OKR",
+      "subtitle": "年 → 季 → 月 → 周，达成率全部由系统按工时、功能和验收自动计算，不用手填",
+      "prev_year": "上一年",
+      "next_year": "下一年",
+      "year_label": "{p0} 年",
+      "month_label": "{p0} 月",
+      "settled": "{p0}已结算",
+      "settled_short": "已结算",
+      "viewing": "正在看 {p0} 的 OKR",
+      "banner": {
+        "NO_YEAR_GOALS": "还没有年度目标，先去填年度目标",
+        "YEAR_UNCONFIRMED": "年度目标待主管确认"
+      },
+      "go_goals": "去 OKR 目标",
+      "no_goals": "这一期还没有目标。",
+      "weight": "权重 {p0}",
+      "detail": "明细",
+      "week_hours": "计划 {p0}h · 实际 {p1}h",
+      "f_hours": "实际 {p0}h ÷ 目标 {p1}h",
+      "f_features": "已验收 {p0} ÷ 目标 {p1}",
+      "f_rollup": "{p0} 条子 KR 按拆解权重加权",
+      "f_milestone": "已完成阶段 {p0} ÷ {p1}",
+      "f_binary_done": "已完成",
+      "f_binary_todo": "未完成",
+      "f_manual": "当前 {p0} ÷ 目标 {p1}（手填）",
+      "calc_failed": "计算失败，已通知管理员",
+      "sys": "系统算",
+      "manual": "手填",
+      "time_passed": "时间已过 {p0}%",
+      "tab_tasks": "功能 {p0}",
+      "tab_hours": "工时 {p0}h",
+      "tab_items": "周规划 {p0}",
+      "no_tasks": "还没有挂到这条 KR 的功能",
+      "no_hours": "这一期还没有算进这条 KR 的工时",
+      "no_items": "还没有周规划条目挂这条 KR",
+      "feature": {
+        "verified": "已验收",
+        "doc_accepted": "文档已签回",
+        "verified_other": "已验收（不在本期）",
+        "pending": "待验收",
+        "doing": "进行中"
+      },
+      "features_foot": "本期验收通过 {p0} 个（只算负责人是本人的功能）",
+      "hours_foot": "合计 {p0}h（本人在关联功能 / 文档上的工时）",
+      "ts_pending": "待审",
+      "plan_vs_actual": "计划 {p0}h · 实际 {p1}h"
     }
   }
 }

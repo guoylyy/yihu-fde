@@ -55,6 +55,8 @@ const routes = [
       // 旧链接带 2026 的周(团队 / 历史 / 通知)仍落到旧页, 见 okr27Week.legacyRedirect
       { path: 'okr', name: 'AdminOkr', redirect: to => legacyRedirect(to.query) },
       { path: 'okr/week', name: 'AdminOkrWeek', component: () => import('@/views/okr/MyWeek.vue') },
+      // 0.8.11 OKR-14「我的 OKR」: 年 → 季 → 月 → 周 四层树(达成率系统算)
+      { path: 'okr/tree', name: 'AdminOkrTree', component: () => import('@/views/okr/OkrTree.vue') },
       { path: 'okr/weekly', name: 'AdminOkrWeekly', component: () => import('@/views/okr/MyOkr.vue') },
       { path: 'okr/history', name: 'AdminOkrHistory', component: () => import('@/views/okr/OkrHistory.vue') },
       { path: 'okr/goals', name: 'AdminOkrGoals', component: () => import('@/views/okr/OkrGoals.vue') },

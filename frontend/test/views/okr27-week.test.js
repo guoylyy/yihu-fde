@@ -10,6 +10,7 @@ import { h } from 'vue'
 import { compileView, renderView } from '../helpers/sfc-render.js'
 import {
   mondayOf, isLegacyWeek, defaultWeekKey, validWeekKey, legacyRedirect, fmtH, topStats, actualOf, itemSub, formFromView, toPlanPayload,
+  actualCell, fmtDiff, fmtRate, unplannedLine, unplannedWhat, updatedHm, candidateFromSuggestion,
   formSummary, overCapacityParams, unassignedConfirm, availableChanged, missingReasons, itemFromCandidate, inForm, candidateKey, addToForm,
   moveTo, krOptionLabel, krGroups, krEmptyHint, krLink, itemLink, planErrorsOf, itemError, UNASSIGNED, PLAN_STATUS_TONE, ITEM_STATUS_TONE,
   ITEM_STATUSES, REASON_TYPES, CANDIDATE_TABS
@@ -147,9 +148,12 @@ describe('① 纯函数', () => {
 describe('② 渲染', () => {
   const page = compileView('views/okr/MyWeek.vue')
   const pageState = (view, extra = {}) => ({
-    PLAN_STATUS_TONE, ITEM_STATUS_TONE, fmtH, actualOf, itemSub, itemLink, krLink, krOptionLabel, shortTime: () => '10:32',
-    weekKeyNow: view?.week || '2027-W02', isMine: true, prevDisabled: false, loading: false, loadError: '', notAvailable: false, view, actuals: ACTUALS,
-    editorOpen: false, flash: '', stats: topStats(view, ACTUALS), isMobile: false, go() {}, shift() {}, onSaved() {}, ...extra
+    PLAN_STATUS_TONE, ITEM_STATUS_TONE, fmtH, actualOf, itemSub, itemLink, krLink, krOptionLabel,
+    fmtDiff, fmtRate, unplannedWhat, updatedHm, candidateFromSuggestion,
+    weekKeyNow: view?.week || '2027-W02', isMine: true, prevDisabled: false, loading: false, loadError: '', notAvailable: false, view, actuals: extra.actuals ?? ACTUALS,
+    editorOpen: false, flash: '', stats: topStats(view, extra.actuals ?? ACTUALS), isMobile: false, go() {}, shift() {}, onSaved() {},
+    cells: (view?.items || []).map(it => actualCell(it, extra.actuals ?? ACTUALS)), unplanned: unplannedLine(extra.actuals ?? ACTUALS), unplannedOpen: false,
+    suggesting: '', suggestedIds: new Set(), preset: [], suggest() {}, addSuggested() {}, ...extra
   })
   const SUBS = { Okr27PlanEditor: true }
 
@@ -160,7 +164,7 @@ describe('② 渲染', () => {
     assert.match(html, /incl\. 3h pending review/)
     assert.match(html, /data-test="okr27-stat-accepted"[^>]*><b class="mw-stat-v">—<\/b>/)
     assert.match(html, /data-test="okr27-week-table"/)
-    for (const col of ['Item', 'Planned h', 'KR', 'Expected output', 'Status', 'Actual h']) assert.ok(html.includes(`<th`) && html.includes(col), col)
+    for (const col of ['Item', 'Planned h', 'KR', 'Expected output', 'Status', 'Actual h', 'Diff']) assert.ok(html.includes(`<th`) && html.includes(col), col)
     assert.match(html, /月度交付 › 本月投入 130h · 35%/)
     assert.match(html, /class="mw-unassigned">Unassigned<small> · 会议沟通<\/small>/)
     assert.match(html, /data-test="okr27-week-edit"/)
@@ -178,7 +182,7 @@ describe('② 渲染', () => {
     const html = await renderView(page, pageState(v, { isMobile: true }), SUBS)
     assert.ok(!html.includes('okr27-week-table'))
     assert.match(html, /data-test="okr27-week-card-0"/)
-    assert.match(html, /8h <span class="mw-dim">\/ Actual h 5h<\/span>/)
+    assert.match(html, /data-test="okr27-card-actual-0"><!--\[-->5h<!--\]-->/)
     assert.match(html, /联调完/)
     assert.match(html, /data-test="okr27-week-status"[^>]*>Submitted</)
     assert.match(html, /data-test="okr27-week-late"[^>]*>Late</)
