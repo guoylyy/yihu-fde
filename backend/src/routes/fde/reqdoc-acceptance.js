@@ -2,9 +2,12 @@
 //   POST /api/fde/requirement-docs/:id/acceptance-checklist/ticket   换 2 分钟短票(新窗口打开打印视图 / <a download> 下 Excel 用, 浏览器带不了 Authorization 头)
 //   GET  /api/fde/requirement-docs/:id/acceptance-checklist?format=xlsx|html   生成验收清单(默认 xlsx); Bearer 或 ?ticket=
 //   POST /api/fde/requirement-docs/:id/acceptance-file               multipart 单文件(字段 file), 存 requirement_doc_attachment kind=ACCEPTANCE
+//        白名单 pdf / jpg / jpeg / png / docx / xlsx(≤20MB) + 0.8.22 视频 mp4 / mov / webm(≤200MB, 看文件头); 超限 422 ATTACHMENT_TOO_LARGE
+//        0.8.22 需求文档标「已上线」前必须至少有 1 份(requirement-docs.js exec-status → 422 DOC_ACCEPTANCE_FILE_REQUIRED)
 //   POST /api/fde/requirement-docs/:id/accept  {accepted, note?}      标记 / 取消验收(ADMIN / 本项目负责人); 没有签字件 → 409 ACCEPTANCE_FILE_REQUIRED
 // 可见性沿用附件口径(reqdoc-attachments.js accessDoc): 不存在 / 已删 → 404, 项目不在数据范围 → 403; 已作废 → 409(只读: 签字件仍可下载)
 // 签字件的列表 / 下载 / 删除复用 0.8.2 附件接口(GET /:id/attachments 带 kind; /api/fde/attachments/:aid/...)
+//   0.8.22 下载 GET /api/fde/attachments/:aid/download 只认 Bearer 或短票(视频票 30 分钟), 支持单段 Range → 206(<video> 拖动)
 // 挂在 requirement-docs 路由之前(index.js), 自己做鉴权: 打印视图要认 ?ticket=, 不能先过 requirement-docs 的 internalAuth
 import express from 'express'
 import multer from 'multer'
@@ -20,13 +23,25 @@ import { getBrand } from '../../config/brand.js'
 import { DocError, sendDocError } from '../../services/requirementDocs.js'
 import { attachmentKey, attachmentView, mimeOf, contentDisposition } from '../../services/reqdocAttachments.js'
 import {
-  ACCEPTANCE_MAX_BYTES, ACCEPTANCE_MAX_COUNT, ACCEPTANCE_EXTS, checkAcceptanceMeta,
+  ACCEPTANCE_UPLOAD_MAX_BYTES, ACCEPTANCE_MAX_COUNT, ACCEPTANCE_EXTS, checkAcceptanceMeta, sniffAcceptance, acceptanceMaxBytes,
   canAccept, canUploadAcceptance, acceptanceView, buildChecklist, renderChecklistXlsx, renderChecklistHtml,
   checklistFilename, XLSX_TYPE
 } from '../../services/reqdocAcceptance.js'
 import { accessDoc, userNames, viewerOf, sha256File } from './reqdoc-attachments.js'
 
 const TICKET_TTL_SECONDS = 120
+
+/** 文件开头 16 字节(视频内容嗅探用) */
+async function readHead(file, n = 16) {
+  const fh = await fs.promises.open(file, 'r')
+  try {
+    const buf = Buffer.alloc(n)
+    const { bytesRead } = await fh.read(buf, 0, n, 0)
+    return buf.subarray(0, bytesRead)
+  } finally {
+    await fh.close()
+  }
+}
 const NOTE_MAX = 500
 const uid = req => BigInt(req.user.userId ?? req.user.id)
 
@@ -114,7 +129,7 @@ const upload = multer({
     destination: path.join(os.tmpdir(), 'fde-uploads'),
     filename: (req, file, cb) => cb(null, `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${sanitizeFilename(file.originalname)}`)
   }),
-  limits: { fileSize: ACCEPTANCE_MAX_BYTES, files: 2 },
+  limits: { fileSize: ACCEPTANCE_UPLOAD_MAX_BYTES, files: 2 },   // 0.8.22 视频 ≤200MB; 文档 / 图片 ≤20MB 落盘后再判
   fileFilter: (req, file, cb) => {
     file.originalname = decodeOriginalName(file.originalname)
     req.acceptanceCurrent = file.originalname
@@ -129,7 +144,8 @@ function receiveFile(req, res, next) {
   upload.any()(req, res, (err) => {
     if (!err) return next()
     if (err.code === 'LIMIT_FILE_SIZE') {
-      const bad = checkAcceptanceMeta({ name: req.acceptanceCurrent || '文件', size: Math.max(Number(req.headers['content-length']) || 0, ACCEPTANCE_MAX_BYTES + 1) })
+      const name = req.acceptanceCurrent || '文件'
+      const bad = checkAcceptanceMeta({ name, size: Math.max(Number(req.headers['content-length']) || 0, acceptanceMaxBytes(name) + 1) })
       return sendDocError(res, new DocError('ATTACHMENT_TOO_LARGE', bad.message, { rejected: [bad] }))
     }
     if (err.code === 'LIMIT_FILE_COUNT') return sendDocError(res, new DocError('VALIDATION', '一次只传一份签字件'))
@@ -153,6 +169,8 @@ router.post('/:id/acceptance-file', internalAuth, requirePermission('project.vie
     const f = files[0]
     const bad = checkAcceptanceMeta({ name: f.originalname, size: f.size })
     if (bad) throw new DocError(bad.error, bad.message, { rejected: [bad] })
+    const fake = sniffAcceptance(f.originalname, await readHead(f.path))
+    if (fake) throw new DocError(fake.error, fake.message, { rejected: [fake] })
 
     const fileName = f.originalname.slice(0, 255)
     const sha256 = await sha256File(f.path)

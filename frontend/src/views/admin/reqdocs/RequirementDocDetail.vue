@@ -51,7 +51,7 @@
             </span>
           </div>
           <!-- 0.8.8 信息行: 提交人 · 批准人(日期) · 负责人(可改派) · 执行状态 + 标记已上线 / 撤回上线 -->
-          <ReqDocExecRow :doc="doc" @changed="reload" />
+          <ReqDocExecRow :doc="doc" @changed="reload" @need-acceptance="focusAcceptance" />
           <!-- 0.8.6 时间跨度: 提出 X · 开始 Y · 上线 Z(跨度 N 天 · 进行中 / 未开始 / 已逾期 N 天); 老文档「未填」+ 补录入口 -->
           <div class="rdd-timeline" :class="{ unset: !tl.filled }" data-test="rdd-timeline">
             <template v-if="tl.filled">
@@ -142,7 +142,7 @@
         <!-- 右栏: 附件(0.8.2) + 功能清单 / 评论 / 审批轨迹 -->
         <aside class="rdd-side" data-test="rdd-side">
           <ReqDocAttachments :doc-id="String(doc.id)" :voided="!!doc.voided" />
-          <ReqDocAcceptance :doc="doc" @changed="reload" />
+          <ReqDocAcceptance ref="acceptanceRef" :doc="doc" @changed="reload" />
           <el-tabs v-model="sideTab" class="rdd-tabs">
             <el-tab-pane name="functions">
               <template #label><span data-test="rdd-tab-functions">{{ $t('reqdoc.tab_functions') }} <em class="rdd-count" data-test="rdd-fn-total">{{ doc.functionCount }}</em></span></template>
@@ -591,6 +591,11 @@ async function loadTeam() {
 async function reload() {
   const d = await fde.requirementDocs.detail(route.params.id)
   setDoc(d)
+}
+// 0.8.22 标记已上线前没有验收材料: 滚到「验收」区并闪一下, 让人知道在哪传
+const acceptanceRef = ref(null)
+function focusAcceptance() {
+  acceptanceRef.value?.focus?.()
 }
 // 0.8.0 草稿 / 已驳回: 拉一次当前正文的校验结果(GET /:id/validation), 提交按钮据此禁用
 const docCheck = ref(null)

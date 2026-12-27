@@ -46,6 +46,17 @@ export function execUi(doc = {}) {
   }
 }
 
+/**
+ * 0.8.22 标记已上线前要有验收材料(签字件, 详情 acceptanceFileCount): 未上线且明确是 0 份 → true(先引导去验收区上传)
+ * 字段缺失(老接口)按「不知道」处理, 不拦, 交给后端 422 DOC_ACCEPTANCE_FILE_REQUIRED 兜底
+ */
+export function launchNeedsAcceptance(doc = {}) {
+  if (execOf(doc) === 'LAUNCHED' || doc?.acceptanceFileCount == null) return false
+  return !(Number(doc.acceptanceFileCount) > 0)
+}
+/** 后端拦下的「没有验收材料」错误(api 层抛出的 Error, data = 响应体) */
+export const isAcceptanceRequiredError = e => e?.data?.error === 'DOC_ACCEPTANCE_FILE_REQUIRED'
+
 /** 标记已上线弹窗: 默认今天; 晚于今天的日期不可选 */
 export const defaultLaunchDay = (now = new Date()) => todayStr(now)
 export const isFutureDay = (d, now = new Date()) => {

@@ -46,13 +46,15 @@ export const ERR = {
   EXEC_NOT_ALLOWED:        { status: 409, code: 8380, error: 'EXEC_NOT_ALLOWED' },
   OWNER_INVALID:           { status: 422, code: 8381, error: 'OWNER_INVALID' },
   // 0.8.21 功能验收材料(services/taskAcceptance.js): 类型 / 大小 / 数量 → 422, 同文件重复 → 409(data.existing = 已有那条);
-  // 进入 VERIFIED 时 0 材料 → 422; 已验收功能删最后一份 → 409
+  // 已验收功能删最后一份 → 409。8394(进入 VERIFIED 时 0 材料 → 422)0.8.22 起不再抛出(材料可选), 码保留不复用
   ACCEPTANCE_FILE_TYPE:         { status: 422, code: 8390, error: 'ACCEPTANCE_FILE_TYPE' },
   ACCEPTANCE_FILE_TOO_LARGE:    { status: 422, code: 8391, error: 'ACCEPTANCE_FILE_TOO_LARGE' },
   TOO_MANY_FILES:               { status: 422, code: 8392, error: 'TOO_MANY_FILES' },
   ACCEPTANCE_FILE_DUPLICATE:    { status: 409, code: 8393, error: 'ACCEPTANCE_FILE_DUPLICATE' },
   ACCEPTANCE_EVIDENCE_REQUIRED: { status: 422, code: 8394, error: 'ACCEPTANCE_EVIDENCE_REQUIRED' },
-  ACCEPTANCE_EVIDENCE_LAST:     { status: 409, code: 8395, error: 'ACCEPTANCE_EVIDENCE_LAST' }
+  ACCEPTANCE_EVIDENCE_LAST:     { status: 409, code: 8395, error: 'ACCEPTANCE_EVIDENCE_LAST' },
+  // 0.8.22 需求文档从非已上线标「已上线」时还没有验收材料(kind=ACCEPTANCE 未删附件) → 422(8395 已被上面占用, 顺延 8396)
+  DOC_ACCEPTANCE_FILE_REQUIRED: { status: 422, code: 8396, error: 'DOC_ACCEPTANCE_FILE_REQUIRED' }
 }
 
 export class DocError extends Error {

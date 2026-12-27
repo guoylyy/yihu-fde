@@ -3,14 +3,22 @@
 // 路由在 routes/fde/reqdoc-acceptance.js; 签字件存 requirement_doc_attachment(kind=ACCEPTANCE), 与 0.8.2 辅助附件同表同目录
 import ExcelJS from 'exceljs'
 import { dayStr, daysBetween, cstToday, acceptanceToText } from './requirementDocs.js'
-import { extOf, formatBytes } from './reqdocAttachments.js'
+import { extOf, formatBytes, VIDEO_EXTS } from './reqdocAttachments.js'
+import { sniffMatches } from './taskAcceptance.js'
 
 export const ATTACHMENT_KINDS = ['FILE', 'ACCEPTANCE']
 
 // ---------------- 签字件 ----------------
-export const ACCEPTANCE_MAX_BYTES = 20 * 1024 * 1024 // 单文件 20 MB
-export const ACCEPTANCE_MAX_COUNT = 10               // 每份文档最多 10 份签字件(已删不算)
-export const ACCEPTANCE_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx']
+export const ACCEPTANCE_MAX_BYTES = 20 * 1024 * 1024        // 文档 / 图片 单文件 20 MB
+export const ACCEPTANCE_VIDEO_MAX_BYTES = 200 * 1024 * 1024 // 0.8.22 视频 单文件 200 MB
+export const ACCEPTANCE_UPLOAD_MAX_BYTES = ACCEPTANCE_VIDEO_MAX_BYTES // multer 上限取最大的, 具体按类型再判
+export const ACCEPTANCE_MAX_COUNT = 10                      // 每份文档最多 10 份签字件(已删不算)
+export const ACCEPTANCE_DOC_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx']
+export const ACCEPTANCE_VIDEO_EXTS = VIDEO_EXTS             // 0.8.22 mp4 / mov / webm(验收录屏 / 现场视频)
+export const ACCEPTANCE_EXTS = [...ACCEPTANCE_DOC_EXTS, ...ACCEPTANCE_VIDEO_EXTS]
+
+export const isAcceptanceVideo = name => ACCEPTANCE_VIDEO_EXTS.includes(extOf(name))
+export const acceptanceMaxBytes = name => (isAcceptanceVideo(name) ? ACCEPTANCE_VIDEO_MAX_BYTES : ACCEPTANCE_MAX_BYTES)
 
 /** 签字件类型 / 大小检查; 合格 null, 否则 { fileName, error, message } */
 export function checkAcceptanceMeta({ name, size = 0 }) {
@@ -18,16 +26,23 @@ export function checkAcceptanceMeta({ name, size = 0 }) {
   if (!ACCEPTANCE_EXTS.includes(ext)) {
     return {
       fileName: name, error: 'ATTACHMENT_TYPE',
-      message: `「${name}」的类型${ext ? ` .${ext} ` : ' '}不支持。签字件只收 ${ACCEPTANCE_EXTS.join(' / ')}（扫描件 / 拍照 / 签好的 Word、Excel）`
+      message: `「${name}」的类型${ext ? ` .${ext} ` : ' '}不支持。验收材料只收 ${ACCEPTANCE_DOC_EXTS.join(' / ')}（扫描件 / 拍照 / 签好的 Word、Excel）或视频 ${ACCEPTANCE_VIDEO_EXTS.join(' / ')}`
     }
   }
-  if (size > ACCEPTANCE_MAX_BYTES) {
+  const max = acceptanceMaxBytes(name)
+  if (size > max) {
     return {
       fileName: name, error: 'ATTACHMENT_TOO_LARGE',
-      message: `「${name}」有 ${formatBytes(size)}，超过签字件上限 ${formatBytes(ACCEPTANCE_MAX_BYTES)}`
+      message: `「${name}」有 ${formatBytes(size)}，超过${isAcceptanceVideo(name) ? '视频' : '签字件'}单个上限 ${formatBytes(max)}`
     }
   }
   return null
+}
+
+/** 0.8.22 视频要看文件头(改了后缀的 exe / 文本不收); 其余类型沿用 0.8.7 只看扩展名。head = 文件开头 ≥16 字节 */
+export function sniffAcceptance(name, head) {
+  if (!isAcceptanceVideo(name) || sniffMatches(extOf(name), head)) return null
+  return { fileName: name, error: 'ATTACHMENT_TYPE', message: `「${name}」的内容不是真正的视频（扩展名和文件内容对不上），不能作为验收材料` }
 }
 
 // ---------------- 权限 ----------------

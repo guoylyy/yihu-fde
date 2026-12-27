@@ -139,9 +139,6 @@ export function evidenceView(f, { names = new Map(), viewer = null, ticket = nul
   }
 }
 
-/** 进入 VERIFIED 被拦时的统一文案 */
-export const EVIDENCE_REQUIRED_MESSAGE = '请先上传验收材料（截图或视频）再标记验收通过'
-
 /** RFC 5987 Content-Disposition(inline + 中文文件名) */
 export function inlineDisposition(name) {
   const ascii = String(name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')

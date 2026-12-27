@@ -1,7 +1,7 @@
 // 0.8.21 功能(task)验收材料(老板 2026-12-27「需要上传验收材料, 单独分出来, 可以图片, 可以是视频, 需要能够保留验收的证据」)
 //   ② 1 png + 1 jpg + 1 mp4 → 3 条, kind 对; 图片 GET 200 + sha256 一致; 视频 Range bytes=0-99 → 206 + Content-Range
 //   ③ .exe → 422 带文件名; 12MB png → 422; 同文件再传 → 409(带已有那条); 单任务第 31 个 → 422 TOO_MANY_FILES; 一次 11 个 → 422
-//   ④ DONE + 0 材料 → VERIFIED 422 ACCEPTANCE_EVIDENCE_REQUIRED(POST status / PUT / bulk / batch-verify 都拦); 传 1 个后 → 200 且 verified_at 落库
+//   ④ 0.8.22 起验收材料可选: DONE + 0 材料 → VERIFIED 200(POST status / PUT / bulk / batch-verify 都不拦), verified_at 落库; 有材料照旧 200
 //   ⑤ 删 1 个 → 列表少 1、已删的 GET 404; 非成员传 / 看 → 403; 成员但不是负责人 → 能看不能传; 非上传人删 → 403
 //   ⑥ 存量 VERIFIED 无材料: 详情 / 列表 acceptanceFileCount=0, 不报错; 已验收功能删最后一份 → 409
 // 自建项目 + 账号(B0821 前缀), after 里全删(含落盘文件)
@@ -40,7 +40,7 @@ async function get(url, { token, headers = {} } = {}) {
 
 describe('0.8.21 功能验收材料', () => {
   let PM, ENG, MEM, OUT, BOSS, P
-  let TASK, LEGACY, BULK1, BULK2
+  let TASK, LEGACY, BULK1, BULK2, BULK3, BULK4, BULK5
 
   before(async () => {
     ;[PM, ENG, MEM, OUT, BOSS] = await Promise.all([
@@ -69,6 +69,9 @@ describe('0.8.21 功能验收材料', () => {
     LEGACY = await mk('B0821 存量已验收', 'VERIFIED', { verifiedAt: new Date('2026-11-01T00:00:00Z') })
     BULK1 = await mk('B0821 批量1')
     BULK2 = await mk('B0821 批量2')
+    BULK3 = await mk('B0821 批量3')
+    BULK4 = await mk('B0821 批量4')
+    BULK5 = await mk('B0821 有材料')
   })
 
   after(async () => {
@@ -193,37 +196,37 @@ describe('0.8.21 功能验收材料', () => {
     assert.equal((await listOf(ENG.token)).data.total, 3)
   })
 
-  test('④ DONE + 0 材料 → VERIFIED 422(四条路径都拦); 传 1 个后 → 200 且 verified_at 落库', async () => {
-    const T2 = BULK1
+  test('④ 0.8.22 验收材料可选: DONE + 0 材料 → VERIFIED 200(POST status / PUT / bulk / batch-verify 都不拦); 有材料照旧 200', async () => {
     const m = api(PM.token)
-    const s = await m.post(`${T}/${T2.id}/status`, { status: 'VERIFIED' })
-    assert.equal(s.status, 422)
-    assert.equal(s.raw.error, 'ACCEPTANCE_EVIDENCE_REQUIRED')
-    assert.equal(s.message, '请先上传验收材料（截图或视频）再标记验收通过')
-    assert.equal((await m.put(`${T}/${T2.id}`, { status: 'VERIFIED' })).status, 422)
-    const bulk = await m.patch(`${T}/bulk`, { ids: [T2.id, BULK2.id], set: { status: 'VERIFIED' } })
-    assert.equal(bulk.status, 422)
-    assert.deepEqual(bulk.data.missing.sort(), [String(T2.id), String(BULK2.id)].sort())
-    const batch = await m.post(`${T}/batch-verify`, { taskIds: [T2.id] })
-    assert.equal(batch.data.verified, 0)
-    assert.equal(batch.data.failed[0].error, 'ACCEPTANCE_EVIDENCE_REQUIRED')
-    assert.equal((await prisma.task.findUnique({ where: { id: BigInt(T2.id) } })).status, 'DONE', '一条都没改')
+    const zero = [BULK1, BULK2, BULK3, BULK4]
+    for (const t of zero) assert.equal(await prisma.taskAcceptanceFile.count({ where: { taskId: BigInt(t.id), deletedAt: null } }), 0, '0 份材料')
 
-    // 权限仍在证据之前: 工程师置 VERIFIED → 403(不是 422)
-    assert.equal((await api(ENG.token).post(`${T}/${T2.id}/status`, { status: 'VERIFIED' })).status, 403)
+    // 权限照旧: 工程师置 VERIFIED → 403
+    assert.equal((await api(ENG.token).post(`${T}/${BULK1.id}/status`, { status: 'VERIFIED' })).status, 403)
 
-    const up = await postFiles(ENG.token, url(T2.id), [{ buffer: Buffer.concat([JPG.subarray(0, 4), rnd(256)]), name: 'B0821 验收截图.jpg' }])
-    assert.equal(up.status, 200, up.message)
-    const ok = await m.post(`${T}/${T2.id}/status`, { status: 'VERIFIED' })
+    const s = await m.post(`${T}/${BULK1.id}/status`, { status: 'VERIFIED' })
+    assert.equal(s.status, 200, s.message)
+    const put = await m.put(`${T}/${BULK2.id}`, { status: 'VERIFIED' })
+    assert.equal(put.status, 200, put.message)
+    const bulk = await m.patch(`${T}/bulk`, { ids: [BULK3.id], set: { status: 'VERIFIED' } })
+    assert.equal(bulk.status, 200, bulk.message)
+    const batch = await m.post(`${T}/batch-verify`, { taskIds: [BULK4.id] })
+    assert.deepEqual([batch.status, batch.data.verified, batch.data.failed.length], [200, 1, 0])
+    for (const t of zero) {
+      const row = await prisma.task.findUnique({ where: { id: BigInt(t.id) } })
+      assert.equal(row.status, 'VERIFIED', `${t.title} 0 材料也能验收`)
+      assert.ok(row.verifiedAt && Math.abs(row.verifiedAt.getTime() - Date.now()) < 120e3, 'verified_at 落库')
+    }
+
+    // 有材料照旧 200
+    await seedEvidence(BULK5.id, PM.id)
+    const ok = await m.post(`${T}/${BULK5.id}/status`, { status: 'VERIFIED' })
     assert.equal(ok.status, 200, ok.message)
-    const row = await prisma.task.findUnique({ where: { id: BigInt(T2.id) } })
-    assert.equal(row.status, 'VERIFIED')
-    assert.ok(row.verifiedAt && Math.abs(row.verifiedAt.getTime() - Date.now()) < 120e3, 'verified_at 落库')
+    assert.equal((await prisma.task.findUnique({ where: { id: BigInt(BULK5.id) } })).status, 'VERIFIED')
 
-    // 批量: 一条有材料一条没有 → batch-verify 只验收有的
-    await seedEvidence(BULK2.id, PM.id)
-    const b2 = await m.post(`${T}/batch-verify`, { taskIds: [BULK2.id] })
-    assert.equal(b2.data.verified, 1)
+    // 验收之后也能补传材料(给 ⑥ 用: BULK1 已验收 + 1 份)
+    const up = await postFiles(ENG.token, url(BULK1.id), [{ buffer: Buffer.concat([JPG.subarray(0, 4), rnd(256)]), name: 'B0821 验收截图.jpg' }])
+    assert.equal(up.status, 200, up.message)
   })
 
   test('⑤ 删 1 个 → 列表 2、已删 GET 404; 非成员 403; 成员非负责人能看不能传; 非上传人删 403', async () => {

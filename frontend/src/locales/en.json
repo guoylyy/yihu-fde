@@ -3626,6 +3626,7 @@
     "subtitle": "How to write a requirement doc so the system can split it into features automatically. Uploads are checked against the rules on this page.",
     "download_template": "Download template",
     "go_upload": "Upload a requirement doc",
+    "launch_rule": "Acceptance material must be uploaded before a doc can be marked launched: after approval, upload the signed acceptance checklist (or acceptance screenshots / videos) in the Acceptance section of the doc page. Without it, \"Mark as launched\" is blocked.",
     "sec": {
       "summary": "In one sentence",
       "structure": "Required structure",
@@ -3709,11 +3710,11 @@
     "btn_xlsx": "Download checklist (Excel)",
     "btn_print": "Print / Save as PDF",
     "files_title": "Signed copies",
-    "empty": "Upload the signed acceptance checklist here as this requirement doc's acceptance record",
+    "empty": "Upload the signed acceptance checklist (or acceptance screenshots/videos) as this requirement doc's acceptance material. The doc can be marked launched only after it is uploaded",
     "btn_upload": "Upload signed copy",
     "uploading": "Uploading {p}%",
     "uploaded": "Signed copy “{name}” uploaded",
-    "err_type": "“{name}” is not a supported type. Signed copies accept {exts}",
+    "err_type": "“{name}” is not a supported type. Acceptance material must be {exts}",
     "err_size": "“{name}” is {size}, over the {max} limit for signed copies",
     "delete": "Delete signed copy",
     "delete_confirm": "Delete signed copy “{name}”? It will no longer be listed or downloadable.",
@@ -3860,6 +3861,8 @@
     "unlaunch_confirm": "Undoing moves the doc back to In progress and clears the actual launch date. If the launch date has passed, it shows as overdue again. Undo?",
     "unlaunch_ok": "Launch undone, back to In progress",
     "accepted_hint": "Accepted. You can mark it as launched.",
+    "need_acceptance": "No acceptance material yet. Upload the signed checklist in the Acceptance section below first",
+    "go_acceptance": "Upload",
     "confirm": "OK",
     "cancel": "Cancel"
   },
@@ -4525,8 +4528,7 @@
   "taskEvidence": {
     "title": "Acceptance evidence ({n})",
     "upload": "Upload",
-    "empty": "No acceptance evidence yet. Upload screenshots or videos as evidence before marking this feature accepted",
-    "legacy": "This feature was accepted before evidence was required; no acceptance evidence was kept",
+    "empty": "Optional: upload screenshots or videos to keep as acceptance evidence",
     "hint": "Images jpg / png / webp / gif up to 10MB each, videos mp4 / mov / webm up to 200MB each; at most {max} per feature, {left} left",
     "full": "Limit of {max} reached — delete unused ones first",
     "delete": "Delete",
@@ -4546,10 +4548,8 @@
     "prev": "Previous",
     "next": "Next",
     "load_error": "Failed to load acceptance evidence",
-    "required_before_verify": "Upload acceptance evidence (screenshot or video) before marking this feature accepted",
     "uploaded_by": "Uploaded by {name}",
     "list_badge": "Evidence {n}",
-    "list_pending": "Evidence needed",
     "card_badge_title": "{n} evidence file(s)"
   }
 }

@@ -23,6 +23,8 @@
         <section id="rs-summary" class="rs-card rs-summary" data-test="spec-section-summary">
           <h2>{{ num('summary') }} {{ $t('reqdocSpec.sec.summary') }}</h2>
           <p v-for="(l, i) in SPEC_SUMMARY" :key="i">{{ l }}</p>
+          <!-- 0.8.22 老板 12-27「需求文档需要上传了验收材料，才能标记上线」 -->
+          <p class="rs-launch-rule" data-test="spec-launch-rule">{{ $t('reqdocSpec.launch_rule') }}</p>
         </section>
 
         <!-- ② 必备结构 -->
@@ -246,6 +248,7 @@ onMounted(async () => {
 .rs-card p { margin: 6px 0; line-height: 1.75; color: #33302b; font-size: 14px; }
 .rs-summary { border-left: 4px solid #d2521e; }
 .rs-summary p { font-size: 15px; }
+.rs-summary .rs-launch-rule { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: #fffaeb; color: #7a4a00; font-size: 14px; }
 .rs-lead { color: #5c574f !important; }
 .rs-muted { color: #8f8a82; font-size: 12px; }
 .rs-code-wrap { position: relative; }

@@ -87,18 +87,13 @@ export function fmtDuration(sec) {
 }
 
 /**
- * 任务列表 / 看板一行的证据标签:
- *   有材料 → { type: 'count', n }(「证据 N」); DONE 且 0 材料 → { type: 'pending' }(灰字「待上传验收证据」); 其余 null
+ * 任务列表 / 看板一行的证据标签: 有材料 → { type: 'count', n }(「证据 N」); 没有 → null
+ * 0.8.22 验收材料可选: 不再给 DONE 0 材料打「待上传验收证据」灰字(不能显得是待办阻塞)
  */
 export function evidenceBadge(task) {
   const n = Number(task?.acceptanceFileCount) || 0
-  if (n > 0) return { type: 'count', n }
-  if (task?.status === 'DONE') return { type: 'pending' }
-  return null
+  return n > 0 ? { type: 'count', n } : null
 }
-
-/** 存量: 已 VERIFIED 但 0 份材料 → 黄条「历史验收, 没有留存验收材料」 */
-export const isLegacyVerified = (status, total) => status === 'VERIFIED' && !(Number(total) > 0)
 
 /** 灯箱左右切换(首尾循环) */
 export function stepIndex(i, n, dir) {

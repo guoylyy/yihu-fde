@@ -15,8 +15,7 @@ import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 
 import { locateFunction, INTERACTION_MAX, timelineSummary } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位; 0.8.1 交互要求上限
 import { logInternalAction } from '../../lib/audit.js'
 import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
-import { evidenceCounts, missingEvidence } from './task-acceptance.js'   // 0.8.21 验收材料
-import { EVIDENCE_REQUIRED_MESSAGE } from '../../services/taskAcceptance.js'
+import { evidenceCounts } from './task-acceptance.js'   // 0.8.21 验收材料条数(0.8.22 起可选, 不再拦验收)
 
 /**
  * 0.7.4 requirementDocId 查询参数: 逗号分隔多值; 'none' = 手工创建(没挂文档)的功能。
@@ -102,15 +101,6 @@ export function verifyBlocked(user, task) {
   if (!['ADMIN', 'MANAGER'].includes(user?.role)) return '验收是经理的动作：只有项目经理或管理员能把任务置为已验收'
   if (task.status !== 'DONE') return `只有生产完成(DONE)的任务才能验收，当前是 ${task.status}`
   return null
-}
-
-/**
- * 0.8.21 进入 VERIFIED 的硬校验: 必须有 ≥1 个未删的验收材料(截图 / 视频); 已经是 VERIFIED 的存量不查。
- * 422 ACCEPTANCE_EVIDENCE_REQUIRED(code 8394), data.missing = 缺材料的功能 id
- */
-export const EVIDENCE_REQUIRED = { status: 422, code: 8394, error: 'ACCEPTANCE_EVIDENCE_REQUIRED' }
-export function sendEvidenceRequired(res, missing, message = EVIDENCE_REQUIRED_MESSAGE) {
-  return res.status(EVIDENCE_REQUIRED.status).json({ code: EVIDENCE_REQUIRED.code, error: EVIDENCE_REQUIRED.error, message, data: { missing: missing.map(String) } })
 }
 
 /** 0.5.4 抢单/状态竞争失败的 409 响应体(code 9010): 带当前状态与负责人姓名; 任务已不存在返回 null */
@@ -672,9 +662,6 @@ router.patch('/bulk', requirePermission('task.edit'), async (req, res) => {
     if (set.status === 'VERIFIED') {
       const blocked = tasks.filter(t => t.status !== 'VERIFIED').map(t => ({ id: String(t.id), reason: verifyBlocked(req.user, t) })).filter(x => x.reason)
       if (blocked.length) return res.status(403).json({ code: 9003, message: `${blocked.length} 条不能置为已验收`, data: { blocked } })
-      // 0.8.21 每条都要有验收材料, 缺一条整批不改
-      const missing = await missingEvidence(tasks.filter(t => t.status !== 'VERIFIED').map(t => t.id))
-      if (missing.length) return sendEvidenceRequired(res, missing, `${missing.length} 条功能还没有验收材料：${EVIDENCE_REQUIRED_MESSAGE}`)
     }
     let assigneeName = null
     if (set.assigneeUserId) {
@@ -966,7 +953,6 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
       if (status === 'VERIFIED' && existing.status !== 'VERIFIED') {
         const why = verifyBlocked(req.user, existing)
         if (why) return res.status(403).json({ code: 9003, message: why })
-        if ((await missingEvidence([id])).length) return sendEvidenceRequired(res, [id])   // 0.8.21
       }
       data.status = status
       if (status === 'DONE' && !existing.completedAt) data.completedAt = new Date()
@@ -1152,8 +1138,6 @@ router.post('/batch-verify', requirePermission('task.changeStatus'), async (req,
       if (!task) { failed.push({ id: String(id), reason: '任务不存在' }); continue }
       const why = verifyBlocked(req.user, task)
       if (why) { failed.push({ id: String(id), reason: why }); continue }
-      // 0.8.21 没有验收材料的跳过, 其余照常验收
-      if ((await missingEvidence([id])).length) { failed.push({ id: String(id), reason: EVIDENCE_REQUIRED_MESSAGE, error: EVIDENCE_REQUIRED.error }); continue }
       await prisma.task.update({ where: { id }, data: { status: 'VERIFIED', ...(task.status !== 'VERIFIED' ? { verifiedAt: new Date() } : {}) } })
       await logStatusChange(prisma, { taskId: id, from: task.status, to: 'VERIFIED', operatorId: req.user.userId ?? req.user.id })   // DONE→VERIFIED 不重复记完成
       await recordActivity({
@@ -1221,7 +1205,6 @@ router.post('/:id/status', requirePermission('task.changeStatus'), async (req, r
     if (status === 'VERIFIED' && existing.status !== 'VERIFIED') {
       const why = verifyBlocked(req.user, existing)
       if (why) return res.status(403).json({ code: 9003, message: why })
-      if ((await missingEvidence([id])).length) return sendEvidenceRequired(res, [id])   // 0.8.21
     }
 
     const data = {

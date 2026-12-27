@@ -9,7 +9,7 @@ import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
 import { cstToday } from '../../src/services/requirementDocs.js'
-import { api, createTestUser, uniqName, reqdocMd, TIMELINE } from './helpers.js'
+import { api, createTestUser, uniqName, reqdocMd, TIMELINE, seedAcceptanceFile } from './helpers.js'
 
 const R = '/api/fde/requirement-docs'
 const shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10)
@@ -102,6 +102,7 @@ describe('0.8.8 需求文档执行状态 / 负责人 / 提交人 · 批准人', 
 
   test('③ 标已上线(今天) → LAUNCHED + launchedAt 落库 + 审计; 筛「已上线」只剩这些; 上线时间是昨天的已上线不算逾期', async () => {
     const d = docs.main
+    await seedAcceptanceFile(d.id, PM.id)   // 0.8.22 标上线前要有验收材料(见 reqdoc-launch-acceptance.test.js)
     const r = await api(PM.token).post(`${R}/${d.id}/exec-status`, { execStatus: 'LAUNCHED', launchedAt: today })
     assert.equal(r.code, 0, r.message)
     assert.equal(r.data.execStatus, 'LAUNCHED')
@@ -182,6 +183,7 @@ describe('0.8.8 需求文档执行状态 / 负责人 / 提交人 · 批准人', 
     assert.equal(draft.raw?.error, 'EXEC_NOT_ALLOWED')
 
     // 管理员也能标
+    await seedAcceptanceFile(docs.running.id, PM.id)
     const boss = await api(BOSS.token).post(`${R}/${docs.running.id}/exec-status`, { execStatus: 'LAUNCHED', launchedAt: shift(today, -2) })
     assert.equal(boss.code, 0, boss.message)
     assert.equal(boss.data.launchedAt, shift(today, -2))

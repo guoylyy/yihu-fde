@@ -33,7 +33,7 @@ import {
 import { getSetting } from '../../lib/settings.js'
 import { docAttachmentsRouter } from './reqdoc-attachments.js'
 import { acceptanceView, canAccept, canUploadAcceptance, acceptanceWritable } from '../../services/reqdocAcceptance.js'
-import { execView, canManageExec, execBlocker, execWritable, parseExecBody, parseOwnerBody, EXEC_STATUSES, EXEC_LABELS } from '../../services/reqdocExec.js'
+import { execView, canManageExec, execBlocker, execWritable, parseExecBody, parseOwnerBody, launchAcceptanceIssue, EXEC_STATUSES, EXEC_LABELS } from '../../services/reqdocExec.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -135,8 +135,11 @@ async function freshDocView(id) {
   const fresh = await prisma.requirementDoc.findUnique({ where: { id } })
   const approval = (await latestApprovals([fresh.id])).get(String(fresh.id)) || null
   const names = await userNames([...docPeople(fresh), approval?.operatorId])
-  return docView(fresh, names, approval)
+  return { ...docView(fresh, names, approval), acceptanceFileCount: await acceptanceFileCount(fresh.id) }
 }
+
+/** 0.8.22 未删验收材料(签字件, kind=ACCEPTANCE)条数: 详情 / 写操作返回里带上, 前端「标记已上线」据此先拦 */
+const acceptanceFileCount = docId => prisma.requirementDocAttachment.count({ where: { docId, kind: 'ACCEPTANCE', deletedAt: null } })
 
 /** 0.7.7 名字要查的人: 创建 / 提交 / 删除 / 作废 / 验收 / 0.8.8 执行负责人 */
 const docPeople = d => [d.createdBy, d.submittedBy, d.deletedBy, d.voidedBy, d.acceptedBy, d.ownerId]
@@ -633,14 +636,15 @@ router.get('/filters', requirePermission('project.view'), wrap('filters', async 
 /** GET /:id 详情: contentMd、原件下载地址、功能清单、评论数、审批轨迹 */
 router.get('/:id', requirePermission('project.view'), wrap('detail', async (req, res) => {
   const doc = await loadDoc(req)
-  const [functions, commentCount, openCommentCount, approvals, selfBasis, voidRequests, project] = await Promise.all([
+  const [functions, commentCount, openCommentCount, approvals, selfBasis, voidRequests, project, acceptanceFiles] = await Promise.all([
     listFunctions(doc.id),
     prisma.docComment.count({ where: { docId: doc.id } }),
     prisma.docComment.count({ where: { docId: doc.id, resolvedAt: null } }),
     prisma.docApproval.findMany({ where: { docId: doc.id }, orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] }),
     viewerSelfApproveBasis(req, doc),
     prisma.docVoidRequest.findMany({ where: { docId: doc.id }, orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }] }),
-    prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } })
+    prisma.project.findUnique({ where: { id: doc.projectId }, select: { managerId: true } }),
+    acceptanceFileCount(doc.id)
   ])
   // 0.7.7 DETACH 作废后功能已解除绑定, 详情仍要能列出「当时挂在这份文档下」的功能(只读)
   const detachedFunctions = doc.status === 'VOIDED' && doc.voidHandleFunctions === 'DETACH' ? await listFunctions(doc.id, { detached: true }) : []
@@ -651,6 +655,7 @@ router.get('/:id', requirePermission('project.view'), wrap('detail', async (req,
     code: 0,
     data: {
       ...docView(doc, names, approval),
+      acceptanceFileCount: acceptanceFiles,   // 0.8.22 未删签字件条数(标上线前要 ≥1)
       contentMd: doc.contentMd,
       functions, functionCount: functions.length, doneCount: functions.filter(f => f.done).length, completionRate: completionRate(functions),
       commentCount, openCommentCount,
@@ -747,19 +752,32 @@ async function loadExecDoc(req, { forOwner = false } = {}) {
  * POST /:id/exec-status {execStatus: 'IN_PROGRESS'|'LAUNCHED', launchedAt?: 'YYYY-MM-DD'}
  *   LAUNCHED = 标记已上线(launchedAt 默认今天, 不能晚于今天); IN_PROGRESS = 撤回上线(清空 launchedAt)
  *   权限 ADMIN / 项目负责人(403); 已作废 / 已删 409; 未批准 409 EXEC_NOT_ALLOWED; 有变化写审计 REQDOC_EXEC_STATUS; 返回最新文档(changed)
+ *   0.8.22 从非已上线 → 已上线时没有验收材料(kind=ACCEPTANCE 未删附件) → 422 DOC_ACCEPTANCE_FILE_REQUIRED(8396),
+ *          details { accepted, hasAcceptanceFile: false, hint }; 撤回上线 / 存量已上线改日期不查
  */
 router.post('/:id/exec-status', requirePermission('project.view'), wrap('exec-status', async (req, res) => {
-  const { doc } = await loadExecDoc(req)
+  const { doc: loaded } = await loadExecDoc(req)
   const next = parseExecBody(req.body || {})
-  const before = { execStatus: doc.execStatus, launchedAt: dayStr(doc.launchedAt) }
-  const after = { execStatus: next.execStatus, launchedAt: dayStr(next.launchedAt) }
-  const changed = before.execStatus !== after.execStatus || before.launchedAt !== after.launchedAt
+  // 锁文档行: 「查有没有验收材料 → 改执行状态」与签字件删除互斥(删最后一份签字件也锁同一行)
+  const out = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM requirement_doc WHERE id = ${loaded.id} FOR UPDATE`
+    const doc = await tx.requirementDoc.findUnique({ where: { id: loaded.id } })
+    const blocked = execBlocker(doc)
+    if (blocked) throw blocked.kind === 'DOC_VOIDED' || blocked.kind === 'DOC_DELETED' ? new DocError('DOC_VOIDED', '文档状态已变化(已作废或已删除), 请刷新') : blocked
+    // 0.8.22 从非已上线标已上线: 必须已上传验收材料(签字件); 撤回上线 / 存量已上线改日期不查
+    if (next.execStatus === 'LAUNCHED' && doc.execStatus !== 'LAUNCHED') {
+      const n = await tx.requirementDocAttachment.count({ where: { docId: doc.id, kind: 'ACCEPTANCE', deletedAt: null } })
+      const issue = launchAcceptanceIssue(doc, next.execStatus, n)
+      if (issue) throw issue
+    }
+    const before = { execStatus: doc.execStatus, launchedAt: dayStr(doc.launchedAt) }
+    const after = { execStatus: next.execStatus, launchedAt: dayStr(next.launchedAt) }
+    const changed = before.execStatus !== after.execStatus || before.launchedAt !== after.launchedAt
+    if (changed) await tx.requirementDoc.update({ where: { id: doc.id }, data: { execStatus: next.execStatus, launchedAt: next.launchedAt } })
+    return { doc, before, after, changed }
+  })
+  const { doc, before, after, changed } = out
   if (changed) {
-    const r = await prisma.requirementDoc.updateMany({
-      where: { id: doc.id, deletedAt: null, status: { not: 'VOIDED' } },
-      data: { execStatus: next.execStatus, launchedAt: next.launchedAt }
-    })
-    if (!r.count) throw new DocError('DOC_VOIDED', '文档状态已变化(已作废或已删除), 请刷新')
     await logInternalAction(req, 'REQDOC_EXEC_STATUS', {
       resourceType: 'requirement_doc', resourceId: doc.id,
       details: {

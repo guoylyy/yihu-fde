@@ -37,6 +37,20 @@ export function execBlocker(doc, { forOwner = false } = {}) {
 export const execWritable = (doc, opts) => !execBlocker(doc, opts)
 
 /**
+ * 0.8.22(老板 2026-12-27「需求文档需要上传了验收材料, 才能标记上线」)
+ * 只在「从非已上线 → 已上线」时查: 没有验收材料(kind=ACCEPTANCE 未删附件) → 422 DOC_ACCEPTANCE_FILE_REQUIRED;
+ * 撤回上线 / 已上线改日期 / 存量已上线 不查。doc = 改之前的文档行; acceptanceCount = 未删签字件数
+ */
+export const LAUNCH_NEEDS_ACCEPTANCE_MESSAGE = '请先上传验收材料（验收清单签字件）再标记上线'
+export function launchAcceptanceIssue(doc, nextExecStatus, acceptanceCount) {
+  if (nextExecStatus !== 'LAUNCHED' || doc?.execStatus === 'LAUNCHED') return null
+  if (Number(acceptanceCount) > 0) return null
+  return new DocError('DOC_ACCEPTANCE_FILE_REQUIRED', LAUNCH_NEEDS_ACCEPTANCE_MESSAGE, undefined, {
+    accepted: !!doc?.acceptedAt, hasAcceptanceFile: false, hint: '到「验收」区上传签字件'
+  })
+}
+
+/**
  * POST /:id/exec-status 请求体 → { execStatus, launchedAt(Date|null) }
  *   execStatus 只能 IN_PROGRESS / LAUNCHED(400); LAUNCHED 的 launchedAt 默认北京时间今天, 不能晚于今天(400);
  *   IN_PROGRESS(撤回上线 / 设为进行中) → launchedAt 一律清空

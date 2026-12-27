@@ -2306,12 +2306,6 @@ function nextActions(s) {
 }
 // v2.0.1(#391): 转等候生产不再强制填计划起止(主人反馈这步多余), 直接流转
 async function quickChange(t, status) {
-  // 0.8.21 没有验收材料不能验收: 提示并打开详情去传(后端同样 422 兜底)
-  if (status === 'VERIFIED' && !(t.acceptanceFileCount > 0)) {
-    ElMessage.warning($t('taskEvidence.required_before_verify'))
-    openTaskDetail(t)
-    return
-  }
   // v2.8.0(#1144) 路径图: 阻塞是提醒不是锁 —— 前置没完成就要开工, 弹确认并把原因写进任务评论
   const blockedBy = Array.isArray(t.blockedBy) ? t.blockedBy : []
   if (status === 'IN_PROGRESS' && blockedBy.length) {

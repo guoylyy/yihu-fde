@@ -465,7 +465,7 @@ export const TOOLS = [
   },
   {
     name: 'verify_task',
-    description: '经理确认任务完成, 置为 VERIFIED（DONE → VERIFIED）。只有经理/管理员或任务负责人能改, 403 说明当前用户不是经理, 让用户转交。点之前先看 get_task 确认交付内容。v2.8.5 起自动验收体系已下线, 这是唯一的验收动作。 0.8.21 起必须先在功能详情里上传验收材料(截图或视频), 0 份材料会 422 ACCEPTANCE_EVIDENCE_REQUIRED, 让用户先传再验收。',
+    description: '经理确认任务完成, 置为 VERIFIED（DONE → VERIFIED）。只有经理/管理员或任务负责人能改, 403 说明当前用户不是经理, 让用户转交。点之前先看 get_task 确认交付内容。v2.8.5 起自动验收体系已下线, 这是唯一的验收动作。 验收材料可选（截图或视频）: 可以在功能详情里上传留作验收证据, 没有也能验收。',
     schema: { taskId: id() },
     build: (a) => ({ method: 'POST', path: `/api/fde/tasks/${a.taskId}/status`, body: { status: 'VERIFIED' } })
   },

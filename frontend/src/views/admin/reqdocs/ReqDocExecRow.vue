@@ -39,6 +39,14 @@
       </span>
     </div>
     <div v-if="ui.acceptedHint" class="rdx-hint" data-test="rdx-accepted-hint">{{ $t('reqdocExec.accepted_hint') }}</div>
+    <!-- 0.8.22 没有验收材料时点「标记已上线」: 引导条(不只是红字 toast) + 页面滚到「验收」区 -->
+    <div v-if="needAcceptance" class="rdx-need" role="alert" data-test="rdx-need-acceptance">
+      <span class="rdx-need-text">{{ $t('reqdocExec.need_acceptance') }}</span>
+      <span class="rdx-need-acts">
+        <button type="button" class="rdx-need-go" data-test="rdx-need-go" @click="emit('need-acceptance')">{{ $t('reqdocExec.go_acceptance') }}</button>
+        <button type="button" class="rdx-need-x" :aria-label="$t('reqdocExec.cancel')" data-test="rdx-need-close" @click="needAcceptance = false">×</button>
+      </span>
+    </div>
 
     <el-dialog
       v-model="launchDlg.open" :title="$t('reqdocExec.launch_title')" width="min(380px, 92vw)" append-to-body
@@ -68,10 +76,11 @@ import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { fmtTime } from './reqDocUtils.js'
 import { todayStr, shortDay } from './reqDocTimeline.js'
-import { execBadge, execUi, proposerName, defaultLaunchDay, disableFuture } from './reqDocExec.js'
+import { execBadge, execUi, proposerName, defaultLaunchDay, disableFuture, launchNeedsAcceptance, isAcceptanceRequiredError } from './reqDocExec.js'
 
 const props = defineProps({ doc: { type: Object, required: true } })
-const emit = defineEmits(['changed'])
+// need-acceptance: 没有验收材料, 请宿主页滚到「验收」区(0.8.22)
+const emit = defineEmits(['changed', 'need-acceptance'])
 
 const ui = computed(() => execUi(props.doc))
 const badge = computed(() => execBadge(props.doc))
@@ -111,9 +120,24 @@ async function pickOwner(cmd) {
   }
 }
 
+// ---- 0.8.22 没有验收材料: 引导条 + 滚到验收区; 传上材料(acceptanceFileCount > 0)后引导条自动收起 ----
+const needAcceptance = ref(false)
+function guideToAcceptance() {
+  needAcceptance.value = true
+  emit('need-acceptance')
+}
+watch(() => [props.doc.id, Number(props.doc.acceptanceFileCount) || 0], ([, n], old) => {
+  if (n > 0 || (old && old[0] !== props.doc.id)) needAcceptance.value = false
+})
+
 // ---- 标记已上线(弹小窗选日期, 默认今天) / 撤回上线(二次确认) ----
 const launchDlg = reactive({ open: false, day: '' })
-function openLaunch() { launchDlg.day = defaultLaunchDay(); launchDlg.open = true }
+function openLaunch() {
+  if (launchNeedsAcceptance(props.doc)) return guideToAcceptance()
+  needAcceptance.value = false
+  launchDlg.day = defaultLaunchDay()
+  launchDlg.open = true
+}
 async function launch() {
   busy.value = 'launch'
   try {
@@ -122,7 +146,14 @@ async function launch() {
     launchDlg.open = false
     emit('changed', d)
   } catch (e) {
-    ElMessage.error(e.message || String(e))
+    // 别人刚删了签字件等: 后端 422 兜底, 同样走引导
+    if (isAcceptanceRequiredError(e)) {
+      launchDlg.open = false
+      guideToAcceptance()
+      emit('changed')
+    } else {
+      ElMessage.error(e.message || String(e))
+    }
   } finally {
     busy.value = ''
   }
@@ -163,6 +194,12 @@ async function unlaunch() {
 .rdx-exec.tone-info { background: #f1efeb; color: #6b665e; }
 .rdx-acts { display: inline-flex; align-items: center; }
 .rdx-hint { margin-top: 2px; font-size: 12px; color: #18794e; }
+.rdx-need { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; padding: 8px 10px 8px 12px; border: 1px solid #f3d38a; border-left: 3px solid #d97706; border-radius: 8px; background: #fffaeb; color: #7a4a00; font-size: 13px; line-height: 1.5; }
+.rdx-need-text { flex: 1 1 14em; min-width: 0; }
+.rdx-need-acts { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.rdx-need-go { padding: 2px 10px; border: 1px solid #d97706; border-radius: 6px; background: #fff; color: #9a5b00; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.rdx-need-go:hover { background: #fff3d6; }
+.rdx-need-x { width: 24px; height: 24px; padding: 0; border: 0; background: none; color: #a1774a; font-size: 16px; line-height: 1; cursor: pointer; }
 .rdx-lead { margin: -6px 0 14px; font-size: 13px; line-height: 1.55; color: #5c574f; background: #f6f5f2; border-radius: 8px; padding: 8px 12px; }
 .rdx-field { display: flex; flex-direction: column; gap: 6px; }
 .rdx-label { font-size: 13px; color: #1c1917; }
@@ -176,5 +213,11 @@ async function unlaunch() {
   .rdx-link { min-height: 44px; margin: -10px 0; max-width: 100%; border-bottom: 0; text-decoration: underline dashed #a8a29e; text-underline-offset: 4px; }
   .rdx-acts { grid-column: 1 / -1; margin-top: 12px; }
   .rdx-acts .el-button { height: 44px; padding: 0 18px; font-size: 13px; }
+  /* 引导条: 文案独占一行, 「去上传」/ 关闭 点按区 44px */
+  .rdx-need { margin-top: 12px; padding: 8px 6px 8px 12px; }
+  .rdx-need-text { flex-basis: 100%; }
+  .rdx-need-acts { gap: 8px; }
+  .rdx-need-go { height: 44px; padding: 0 16px; font-size: 13px; }
+  .rdx-need-x { width: 44px; height: 44px; }
 }
 </style>

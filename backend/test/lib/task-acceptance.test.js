@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {
   IMAGE_MAX_BYTES, VIDEO_MAX_BYTES, PER_TASK_MAX, EVIDENCE_EXTS,
   typeOf, checkEvidenceMeta, sniffMatches, sniffIssue, countIssue, duplicateIssues,
-  canUploadEvidence, canDeleteEvidence, evidenceKey, evidenceView, parseRange, inlineDisposition, EVIDENCE_REQUIRED_MESSAGE
+  canUploadEvidence, canDeleteEvidence, evidenceKey, evidenceView, parseRange, inlineDisposition
 } from '../../src/services/taskAcceptance.js'
 
 describe('0.8.21 验收材料: 类型 / 大小', () => {
@@ -125,8 +125,7 @@ describe('0.8.21 验收材料: 存储 / 视图 / Range', () => {
     assert.equal(parseRange('items=0-1', 1000), null)
   })
 
-  test('inline 中文文件名 / 统一文案', () => {
+  test('inline 中文文件名', () => {
     assert.match(inlineDisposition('录屏 1.mp4'), /^inline; filename="__ 1\.mp4"; filename\*=UTF-8''%E5%BD%95%E5%B1%8F%201\.mp4$/)
-    assert.equal(EVIDENCE_REQUIRED_MESSAGE, '请先上传验收材料（截图或视频）再标记验收通过')
   })
 })

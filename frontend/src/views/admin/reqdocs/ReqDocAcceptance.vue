@@ -1,5 +1,5 @@
 <template>
-  <section class="rdac" :class="{ 'is-accepted': ui.accepted }" data-test="rdac">
+  <section ref="root" class="rdac" :class="{ 'is-accepted': ui.accepted, 'is-flash': flash }" data-test="rdac">
     <div class="rdac-head">
       <span class="rdac-title">{{ $t('reqdocAccept.title') }}</span>
       <span v-if="ui.accepted" class="rdac-state ok" data-test="rdac-state">
@@ -59,7 +59,7 @@
 <script setup>
 // 0.8.7 需求文档详情「验收」区块(附件区下面): 状态行 + 生成验收清单(Excel / 打印存 PDF) + 签字件(上传 / 列表 / 删除) + 标记 / 取消验收
 // 签字件 = 附件 kind=ACCEPTANCE(与辅助附件同一个列表接口, 这里只取签字件); 已作废: 只读(签字件可下载)
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Printer, Upload } from '@element-plus/icons-vue'
 import { $t } from '@/i18n'
@@ -79,6 +79,9 @@ const loadError = ref('')
 const busy = ref('')
 const progress = ref(0)
 const picker = ref(null)
+const root = ref(null)
+const flash = ref(false)
+let flashTimer = null
 
 const ui = computed(() => acceptanceUi(props.doc, files.value))
 const acceptedDay = computed(() => fmtTime(props.doc.acceptedAt).slice(0, 10))
@@ -177,13 +180,26 @@ async function setAccepted(accepted) {
 const accept = () => setAccepted(true)
 const unaccept = () => setAccepted(false)
 
+// 0.8.22 「标记已上线」被拦时宿主调用: 滚到本区并高亮 2.4 秒
+function focus() {
+  root.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  clearTimeout(flashTimer)
+  flash.value = false
+  flashTimer = setTimeout(() => {
+    flash.value = true
+    flashTimer = setTimeout(() => { flash.value = false }, 2400)
+  }, 30)
+}
+
 watch(() => props.doc.id, load)
 onMounted(load)
-defineExpose({ load })
+onBeforeUnmount(() => clearTimeout(flashTimer))
+defineExpose({ load, focus })
 </script>
 
 <style scoped>
-.rdac { padding: 12px 0 10px; border-bottom: 1px solid rgba(28, 25, 23, .08); margin-bottom: 2px; min-width: 0; }
+.rdac { padding: 12px 0 10px; border-bottom: 1px solid rgba(28, 25, 23, .08); margin-bottom: 2px; min-width: 0; scroll-margin-top: 72px; border-radius: 8px; transition: background-color .3s, box-shadow .3s; }
+.rdac.is-flash { background: #fffaeb; box-shadow: 0 0 0 6px #fffaeb, 0 0 0 8px #f3d38a; }
 .rdac-head { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .rdac-title { font-size: 14px; font-weight: 600; color: #1c1917; }
 .rdac-state { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: baseline; padding: 1px 8px; border-radius: 999px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 20px; min-width: 0; }
@@ -204,6 +220,7 @@ defineExpose({ load })
 .rdac-badge.k-word { background: #1d4ed8; }
 .rdac-badge.k-excel { background: #15803d; }
 .rdac-badge.k-image { background: #7c3aed; }
+.rdac-badge.k-video { background: #be185d; }
 .rdac-name {
   display: block; max-width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
   font: inherit; font-size: 13px; font-weight: 500; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -233,7 +250,6 @@ defineExpose({ load })
   .rdac-meta span:last-child { flex-basis: 100%; }
   .rdac-meta span:last-child::before { content: none; }
   .rdac-item .el-button.is-link { width: 44px; height: 44px; }
-  /* 提示合并: 有「传上签字件才能标记验收」时, 不再重复空态那一句 */
-  .rdac-empty:has(~ .rdac-acts .rdac-hint) { display: none; }
+  /* 0.8.22 空态文案带「上传后才能标记上线」, 手机上也要显示(不再被「传上签字件后才能标记验收」合并掉) */
 }
 </style>

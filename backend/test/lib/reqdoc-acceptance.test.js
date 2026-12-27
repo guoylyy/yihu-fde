@@ -5,8 +5,10 @@ import ExcelJS from 'exceljs'
 import {
   sortChecklistTasks, buildChecklist, infoLines, checkAcceptanceMeta, canAccept, canUploadAcceptance, acceptanceWritable,
   renderChecklistXlsx, renderChecklistHtml, wrappedLines, checklistFilename, acceptanceView,
-  CHECKLIST_HEADERS, EMPTY_FUNCTIONS, RESULT_BOXES, BLANK, ACCEPTANCE_MAX_BYTES
+  CHECKLIST_HEADERS, EMPTY_FUNCTIONS, RESULT_BOXES, BLANK, ACCEPTANCE_MAX_BYTES,
+  ACCEPTANCE_VIDEO_MAX_BYTES, ACCEPTANCE_EXTS, ACCEPTANCE_UPLOAD_MAX_BYTES, acceptanceMaxBytes, sniffAcceptance
 } from '../../src/services/reqdocAcceptance.js'
+import { mimeOf, dispositionOf, ATTACHMENT_EXTS, checkAttachmentMeta } from '../../src/services/reqdocAttachments.js'
 
 const DOC = { docNo: 'RD-0007', title: '仓储一期', version: 2, proposedAt: new Date('2026-12-01'), startedAt: new Date('2026-12-02'), launchAt: new Date('2027-01-31') }
 const task = (id, docItemNo, title, extra = {}) => ({ id, docItemNo, title, description: null, interactionRequirement: null, acceptanceCriteria: null, ...extra })
@@ -42,6 +44,38 @@ describe('0.8.7 验收清单纯逻辑', () => {
     assert.equal(checkAcceptanceMeta({ name: 'x.exe' }).error, 'ATTACHMENT_TYPE')
     assert.equal(checkAcceptanceMeta({ name: 'x.pdf', size: ACCEPTANCE_MAX_BYTES }), null)
     assert.equal(checkAcceptanceMeta({ name: 'x.pdf', size: ACCEPTANCE_MAX_BYTES + 1 }).error, 'ATTACHMENT_TOO_LARGE')
+  })
+
+  test('0.8.22 视频: mp4 / mov / webm 放行(≤200MB), 文档 / 图片仍 ≤20MB; 视频看文件头; 辅助附件白名单不变', () => {
+    assert.deepEqual(ACCEPTANCE_EXTS, ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx', 'mp4', 'mov', 'webm'])
+    assert.equal(ACCEPTANCE_VIDEO_MAX_BYTES, 200 * 1024 * 1024)
+    assert.equal(ACCEPTANCE_UPLOAD_MAX_BYTES, ACCEPTANCE_VIDEO_MAX_BYTES)
+    for (const n of ['验收录屏.mp4', 'b.MOV', 'c.webm']) {
+      assert.equal(checkAcceptanceMeta({ name: n, size: ACCEPTANCE_VIDEO_MAX_BYTES }), null, n)
+      assert.equal(acceptanceMaxBytes(n), ACCEPTANCE_VIDEO_MAX_BYTES)
+    }
+    const big = checkAcceptanceMeta({ name: '验收录屏.mp4', size: ACCEPTANCE_VIDEO_MAX_BYTES + 1 })
+    assert.equal(big.error, 'ATTACHMENT_TOO_LARGE')
+    assert.match(big.message, /视频单个上限 200\.0 MB/)
+    assert.equal(checkAcceptanceMeta({ name: 'a.pdf', size: 25 * 1024 * 1024 }).error, 'ATTACHMENT_TOO_LARGE', 'pdf 仍是 20MB')
+    assert.equal(acceptanceMaxBytes('a.png'), ACCEPTANCE_MAX_BYTES)
+    assert.match(checkAcceptanceMeta({ name: 'x.avi' }).message, /mp4 \/ mov \/ webm/)
+
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(8)])
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    const exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(14)])
+    assert.equal(sniffAcceptance('a.mp4', mp4), null)
+    assert.equal(sniffAcceptance('a.mov', mp4), null)
+    assert.equal(sniffAcceptance('a.webm', webm), null)
+    assert.equal(sniffAcceptance('a.mp4', exe).error, 'ATTACHMENT_TYPE')
+    assert.equal(sniffAcceptance('a.pdf', exe), null, '非视频沿用 0.8.7 只看扩展名')
+
+    assert.equal(mimeOf('a.mp4'), 'video/mp4')
+    assert.equal(mimeOf('a.mov'), 'video/quicktime')
+    assert.equal(mimeOf('a.webm'), 'video/webm')
+    assert.equal(dispositionOf('a.mp4'), 'inline')
+    assert.ok(!ATTACHMENT_EXTS.includes('mp4'), '辅助附件(FILE)白名单不加视频')
+    assert.equal(checkAttachmentMeta({ name: 'a.mp4' }).error, 'ATTACHMENT_TYPE')
   })
 
   test('权限: 标记 = ADMIN / 本项目负责人; 上传另加有文档审批权的 PM; 作废 / 删除只读', () => {

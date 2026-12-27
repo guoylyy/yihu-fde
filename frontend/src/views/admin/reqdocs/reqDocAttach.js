@@ -6,7 +6,9 @@ export const ATTACH_MAX_BYTES = 20 * 1024 * 1024
 export const ATTACH_MAX_COUNT = 20
 export const ATTACH_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm', 'md', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'zip']
 export const ATTACH_ACCEPT = ATTACH_EXTS.map(e => `.${e}`).join(',')
-export const PREVIEW_EXTS = ['pdf', 'html', 'htm']
+// 0.8.22 视频(只出现在验收区)也是新窗口直接播放, 不下载
+export const VIDEO_EXTS = ['mp4', 'mov', 'webm']
+export const PREVIEW_EXTS = ['pdf', 'html', 'htm', ...VIDEO_EXTS]
 
 export const extOf = name => {
   const m = /\.([^./\\]+)$/.exec(String(name || ''))
@@ -23,7 +25,8 @@ export function fmtSize(n) {
 /** 类型 → 图标分组(列表里一个色块 + 缩写) */
 const KIND = {
   pdf: 'pdf', html: 'html', htm: 'html', doc: 'word', docx: 'word', xls: 'excel', xlsx: 'excel', csv: 'excel',
-  ppt: 'ppt', pptx: 'ppt', md: 'text', txt: 'text', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', zip: 'zip'
+  ppt: 'ppt', pptx: 'ppt', md: 'text', txt: 'text', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', zip: 'zip',
+  mp4: 'video', mov: 'video', webm: 'video'
 }
 export const kindOf = name => KIND[extOf(name)] || 'file'
 export const badgeOf = name => (extOf(name) || 'file').slice(0, 4).toUpperCase()

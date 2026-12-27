@@ -237,12 +237,23 @@ export async function deleteKrsOfObjectives(objectiveIds) {
 }
 
 /**
- * 0.8.21 进入 VERIFIED 要先有验收材料: 测试里直接插一条(只有库行, 不落盘), 功能硬删时级联删除。
- * 只为了让走接口转 VERIFIED 的老用例能继续测它原本要测的东西; 验收材料本身的上传 / 下载见 task-acceptance.test.js
+ * 0.8.21 功能验收材料: 测试里直接插一条(只有库行, 不落盘), 功能硬删时级联删除。
+ * 0.8.22 起验收材料可选(进入 VERIFIED 不再要求); 上传 / 下载本身见 task-acceptance.test.js
  */
 export async function seedEvidence(taskId, uploadedBy) {
   const sha = crypto.randomBytes(32).toString('hex')
   return prisma.taskAcceptanceFile.create({
     data: { taskId: BigInt(taskId), kind: 'IMAGE', fileName: 'seed-evidence.png', mime: 'image/png', sizeBytes: 1n, sha256: sha, storageKey: `private/task-acceptance/${taskId}/${sha.slice(0, 16)}.png`, uploadedBy: BigInt(uploadedBy) }
+  })
+}
+
+/**
+ * 0.8.22 需求文档标「已上线」前要有验收材料(requirement_doc_attachment kind=ACCEPTANCE 未删):
+ * 测试里直接插一条签字件库行(不落盘), 文档硬删时级联删除。真正的上传见 reqdoc-acceptance / reqdoc-launch-acceptance
+ */
+export async function seedAcceptanceFile(docId, uploadedBy, fileName = 'seed-签字件.pdf') {
+  const sha = crypto.randomBytes(32).toString('hex')
+  return prisma.requirementDocAttachment.create({
+    data: { docId: BigInt(docId), kind: 'ACCEPTANCE', fileName, mime: 'application/pdf', sizeBytes: 1, sha256: sha, storageKey: `private/reqdoc-attachments/${docId}/seed_${sha.slice(0, 8)}.pdf`, uploadedBy: BigInt(uploadedBy) }
   })
 }

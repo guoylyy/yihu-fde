@@ -1,16 +1,21 @@
 // 0.8.7 需求文档验收(前端纯逻辑 + 打开清单 / 上传签字件): 与后端 services/reqdocAcceptance.js 同口径(后端为准)
 import { withBase } from '../../../utils/base.js'
-import { extOf, fmtSize, uploadAttachment } from './reqDocAttach.js'
+import { extOf, fmtSize, uploadAttachment, VIDEO_EXTS } from './reqDocAttach.js'
 
-export const ACCEPT_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx']
+export const ACCEPT_DOC_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx']
+export const ACCEPT_VIDEO_EXTS = VIDEO_EXTS   // 0.8.22 验收截图之外也收视频(录屏 / 现场)
+export const ACCEPT_EXTS = [...ACCEPT_DOC_EXTS, ...ACCEPT_VIDEO_EXTS]
 export const ACCEPT_MAX_BYTES = 20 * 1024 * 1024
+export const ACCEPT_VIDEO_MAX_BYTES = 200 * 1024 * 1024
 export const ACCEPT_INPUT = ACCEPT_EXTS.map(e => `.${e}`).join(',')
+export const acceptMaxBytes = name => (ACCEPT_VIDEO_EXTS.includes(extOf(name)) ? ACCEPT_VIDEO_MAX_BYTES : ACCEPT_MAX_BYTES)
 
-/** 本地预检: 合格 null, 否则 { error, key, params } */
+/** 本地预检: 合格 null, 否则 { error, key, params }; 视频 ≤200MB, 其余 ≤20MB */
 export function precheckAcceptance(file) {
   const ext = extOf(file?.name)
   if (!ACCEPT_EXTS.includes(ext)) return { error: 'ATTACHMENT_TYPE', key: 'reqdocAccept.err_type', params: { name: file?.name || '', exts: ACCEPT_EXTS.join(' / ') } }
-  if ((file.size || 0) > ACCEPT_MAX_BYTES) return { error: 'ATTACHMENT_TOO_LARGE', key: 'reqdocAccept.err_size', params: { name: file.name, size: fmtSize(file.size), max: fmtSize(ACCEPT_MAX_BYTES) } }
+  const max = acceptMaxBytes(file.name)
+  if ((file.size || 0) > max) return { error: 'ATTACHMENT_TOO_LARGE', key: 'reqdocAccept.err_size', params: { name: file.name, size: fmtSize(file.size), max: fmtSize(max) } }
   return null
 }
 

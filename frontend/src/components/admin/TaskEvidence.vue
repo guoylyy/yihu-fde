@@ -12,7 +12,6 @@
     <div v-if="canUpload" class="tev-hint">{{ slots ? $t('taskEvidence.hint', { max: PER_TASK_MAX, left: slots }) : $t('taskEvidence.full', { max: PER_TASK_MAX }) }}</div>
 
     <div v-if="loadError" class="tev-error" data-test="tev-load-error">{{ loadError }} <el-button link type="primary" size="small" @click="load">{{ $t('taskEvidence.retry') }}</el-button></div>
-    <div v-else-if="legacy" class="tev-legacy" data-test="tev-legacy">{{ $t('taskEvidence.legacy') }}</div>
     <div v-else-if="!list.length && !queue.length && !loading" class="tev-empty" data-test="tev-empty">{{ $t('taskEvidence.empty') }}</div>
 
     <div v-if="list.length" class="tev-grid" data-test="tev-grid">
@@ -82,13 +81,12 @@ import { fde } from '@/api/index.js'
 import { withBase } from '@/utils/base.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import {
-  EVIDENCE_ACCEPT, PER_TASK_MAX, fmtSize, fmtDuration, queueFrom, remaining, retryable, runQueue, isLegacyVerified, stepIndex
+  EVIDENCE_ACCEPT, PER_TASK_MAX, fmtSize, fmtDuration, queueFrom, remaining, retryable, runQueue, stepIndex
 } from './taskEvidence.js'
 import { requeue } from '@/views/admin/reqdocs/reqDocAttach.js'
 
 const props = defineProps({
-  taskId: { type: [String, Number], required: true },
-  taskStatus: { type: String, default: '' }
+  taskId: { type: [String, Number], required: true }
 })
 const emit = defineEmits(['changed'])
 const isMobile = useIsMobile()
@@ -108,7 +106,6 @@ const images = computed(() => list.value.filter(f => f.kind === 'IMAGE'))
 const currentImage = computed(() => images.value[lightbox.index] || null)
 const queuedCount = computed(() => queue.value.filter(i => i.status === 'pending' || i.status === 'uploading').length)
 const slots = computed(() => remaining(list.value.length, queuedCount.value))
-const legacy = computed(() => !loading.value && !queue.value.length && isLegacyVerified(props.taskStatus, list.value.length))
 
 const srcOf = f => withBase(f.url)
 function fmtTime(v) {
@@ -218,7 +215,6 @@ defineExpose({ load, count: () => list.value.length })
 .tev-input { display: none; }
 .tev-hint { margin-top: 4px; font-size: 12px; color: #999; }
 .tev-empty { margin-top: 8px; padding: 12px; font-size: 13px; color: #888; background: #faf8f6; border: 1px dashed #e0d8d0; border-radius: 6px; }
-.tev-legacy { margin-top: 8px; padding: 8px 12px; font-size: 13px; color: #7a5c00; background: #fff8db; border: 1px solid #f5e19a; border-radius: 6px; }
 .tev-error { margin-top: 8px; font-size: 13px; color: #c2362b; }
 .tev-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .tev-item { position: relative; min-width: 0; }

@@ -28,12 +28,17 @@ export const ATTACHMENT_TYPES = {
 }
 export const ATTACHMENT_EXTS = Object.keys(ATTACHMENT_TYPES)
 
-/** 浏览器里直接预览(新窗口 inline)的类型; 其余一律以附件下载 */
-export const INLINE_EXTS = ['pdf', 'html', 'htm']
+/** 0.8.22 视频: 只给验收区(kind=ACCEPTANCE)用, 不进辅助附件白名单; 下载时 inline 播放 + 支持 Range */
+export const VIDEO_TYPES = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }
+export const VIDEO_EXTS = Object.keys(VIDEO_TYPES)
+export const isVideoName = name => VIDEO_EXTS.includes(extOf(name))
+
+/** 浏览器里直接预览(新窗口 inline)的类型; 其余一律以附件下载(0.8.22 视频也是新窗口直接播) */
+export const INLINE_EXTS = ['pdf', 'html', 'htm', ...VIDEO_EXTS]
 
 export const extOf = name => path.extname(String(name || '')).slice(1).toLowerCase()
 
-export const mimeOf = name => ATTACHMENT_TYPES[extOf(name)] || 'application/octet-stream'
+export const mimeOf = name => ATTACHMENT_TYPES[extOf(name)] || VIDEO_TYPES[extOf(name)] || 'application/octet-stream'
 
 export const dispositionOf = name => (INLINE_EXTS.includes(extOf(name)) ? 'inline' : 'attachment')
 

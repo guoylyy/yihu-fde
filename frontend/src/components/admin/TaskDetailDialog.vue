@@ -116,9 +116,9 @@
                 <li v-for="(a, i) in acList" :key="i"><span v-if="a.acNo" class="ac-no">{{ a.acNo }}</span>{{ a.text }}</li>
               </ol>
             </el-col>
-            <!-- 0.8.21 验收材料(截图 / 视频): 紧跟验收标准, 单独成区; 标「已验收」前至少要有 1 份 -->
+            <!-- 0.8.21 验收材料(截图 / 视频): 紧跟验收标准, 单独成区; 0.8.22 起可选, 不拦「已验收」 -->
             <el-col :span="24">
-              <TaskEvidence ref="evidenceRef" :key="task.id" :task-id="task.id" :task-status="task.status" @changed="onEvidenceChanged" />
+              <TaskEvidence :key="task.id" :task-id="task.id" @changed="onEvidenceChanged" />
             </el-col>
             <el-col :span="24" v-if="task.description" style="margin-top: 12px;">
               <div class="info-label">{{ $t('common.description') }}</div>
@@ -499,7 +499,6 @@ watch(() => [props.modelValue, props.taskId], ([visible]) => {
 })
 
 // 0.8.21 验收材料条数变了(上传 / 删除): 同步到 task, 通知宿主列表刷新「证据 N」
-const evidenceRef = ref(null)
 function onEvidenceChanged(n) {
   if (!task.value || task.value.acceptanceFileCount === n) return
   task.value.acceptanceFileCount = n
@@ -508,12 +507,6 @@ function onEvidenceChanged(n) {
 
 // v2.0.1(#391): 转等候生产不再强制填计划起止(主人反馈这步多余), 直接流转
 async function quickChange(status) {
-  // 0.8.21 没有验收材料不能标「已验收」: 先提示并滚到验收材料区(后端同样 422 兜底)
-  if (status === 'VERIFIED' && !(task.value?.acceptanceFileCount > 0)) {
-    ElMessage.warning($t('taskEvidence.required_before_verify'))
-    evidenceRef.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-    return
-  }
   try {
     await fde.tasks.changeStatus(props.taskId, status)
     task.value.status = status

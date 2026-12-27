@@ -163,7 +163,7 @@ describe('② 渲染', () => {
 describe('③ 接线', () => {
   test('详情页头部挂信息行(changed → reload); 提交人 / 批准人不再在 rdd-people 里重复', () => {
     const src = read('views/admin/reqdocs/RequirementDocDetail.vue')
-    assert.match(src, /<ReqDocExecRow :doc="doc" @changed="reload" \/>/)
+    assert.match(src, /<ReqDocExecRow :doc="doc" @changed="reload" @need-acceptance="focusAcceptance" \/>/)
     assert.doesNotMatch(src, /reqdoc\.submitted_by/)
     compileView('views/admin/reqdocs/RequirementDocDetail.vue')
   })

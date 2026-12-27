@@ -302,7 +302,7 @@ acceptanceFilesRouter.delete('/:aid', internalAuth, requirePermission('task.view
   res.json({ code: 0, data: { id: file.id, deleted: true, deletedAt: now, total } })
 }))
 
-// ---------------- 给 tasks.js 用: 计数 / 进入 VERIFIED 的证据校验 ----------------
+// ---------------- 给 tasks.js 用: 计数(0.8.22 起验收材料可选, 不再拦 VERIFIED) ----------------
 
 /** 未删验收材料条数: taskIds → Map<String(taskId), n> */
 export async function evidenceCounts(taskIds, db = prisma) {
@@ -310,10 +310,4 @@ export async function evidenceCounts(taskIds, db = prisma) {
   if (!ids.length) return new Map()
   const g = await db.taskAcceptanceFile.groupBy({ by: ['taskId'], where: { taskId: { in: ids.map(BigInt) }, deletedAt: null }, _count: { _all: true } })
   return new Map(g.map(r => [String(r.taskId), r._count._all]))
-}
-
-/** 这些功能里哪些还没有任何未删验收材料 → [String(id)] */
-export async function missingEvidence(taskIds, db = prisma) {
-  const counts = await evidenceCounts(taskIds, db)
-  return [...new Set(taskIds.map(String))].filter(id => !counts.get(id))
 }

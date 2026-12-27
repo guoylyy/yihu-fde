@@ -131,7 +131,7 @@ describe('③ 接线', () => {
   test('详情页: 附件区下面挂验收区, changed → reload', () => {
     const src = read('views/admin/reqdocs/RequirementDocDetail.vue')
     const a = src.indexOf('<ReqDocAttachments')
-    const b = src.indexOf('<ReqDocAcceptance :doc="doc" @changed="reload" />')
+    const b = src.indexOf('<ReqDocAcceptance ref="acceptanceRef" :doc="doc" @changed="reload" />')
     assert.ok(a > 0 && b > a, '验收区紧跟附件区')
     compileView('views/admin/reqdocs/RequirementDocDetail.vue')
   })
@@ -157,7 +157,7 @@ describe('④ 文案', () => {
   test('reqdocAccept 中英键一致且非空; 中文关键文案对上需求', () => {
     assert.deepEqual(Object.keys(zh.reqdocAccept).sort(), Object.keys(en.reqdocAccept).sort())
     for (const [k, v] of Object.entries(en.reqdocAccept)) assert.ok(v && zh.reqdocAccept[k], k)
-    assert.equal(zh.reqdocAccept.empty, '把签好字的验收清单传上来，作为这份需求文档的验收材料')
+    assert.equal(zh.reqdocAccept.empty, '把签好字的验收清单（或验收截图/视频）传上来，作为这份需求文档的验收材料，上传后才能标记上线')   // 0.8.22
     assert.equal(zh.reqdocAccept.btn_xlsx, '下载验收清单（Excel）')
     assert.equal(zh.reqdocAccept.btn_print, '打印 / 存 PDF')
     assert.equal(zh.reqdocAccept.btn_accept, '标记验收通过')

@@ -21,13 +21,15 @@ import { DocError, sendDocError } from '../../services/requirementDocs.js'
 import {
   ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT, ATTACHMENT_EXTS, INLINE_EXTS,
   checkAttachmentMeta, countIssue, duplicateIssues, canDeleteAttachment, attachmentsWritable,
-  attachmentKey, attachmentView, mimeOf, dispositionOf, contentDisposition
+  attachmentKey, attachmentView, mimeOf, dispositionOf, contentDisposition, isVideoName
 } from '../../services/reqdocAttachments.js'
+import { parseRange } from '../../services/taskAcceptance.js'   // 0.8.22 单段 Range 解析(与功能验收材料同口径)
 import {
-  ACCEPTANCE_EXTS, ACCEPTANCE_MAX_BYTES, ACCEPTANCE_MAX_COUNT, canAccept, canUploadAcceptance, acceptanceWritable
+  ACCEPTANCE_EXTS, ACCEPTANCE_MAX_BYTES, ACCEPTANCE_VIDEO_MAX_BYTES, ACCEPTANCE_VIDEO_EXTS, ACCEPTANCE_MAX_COUNT, canAccept, canUploadAcceptance, acceptanceWritable
 } from '../../services/reqdocAcceptance.js'
 
 const TICKET_TTL_SECONDS = 120
+const VIDEO_TICKET_TTL_SECONDS = 30 * 60   // 0.8.22 视频在新窗口里边播边拖(每次拖动都是带同一张票的 Range 请求), 2 分钟不够
 
 function toBigInt(v) {
   try { const b = BigInt(String(v)); return b > 0n ? b : null } catch { return null }
@@ -144,6 +146,7 @@ docAttachmentsRouter.get('/', requirePermission('project.view'), wrap('list', as
       canUpload: writable && hasPermission(req.user, 'task.create'),
       acceptance: {
         max: ACCEPTANCE_MAX_COUNT, maxBytes: ACCEPTANCE_MAX_BYTES, exts: ACCEPTANCE_EXTS,
+        videoExts: ACCEPTANCE_VIDEO_EXTS, videoMaxBytes: ACCEPTANCE_VIDEO_MAX_BYTES,   // 0.8.22 视频
         canUpload: acceptanceWritable(doc) && canUploadAcceptance({ ...viewer, canManageDocs: hasPermission(req.user, 'milestone.manage') }),
         canAccept: acceptanceWritable(doc) && canAccept(viewer),
         accepted: !!doc.acceptedAt, acceptedAt: doc.acceptedAt || null
@@ -237,12 +240,13 @@ function downloadAuth(req, res, next) {
 attachmentsRouter.post('/:aid/ticket', internalAuth, requirePermission('project.view'), wrap('ticket', async (req, res) => {
   const { att } = await accessAttachment(req.user, req.params.aid)
   const { iat, exp, ...user } = req.user
-  const ticket = signToken({ type: 'attachment_ticket', aid: String(att.id), user }, `${TICKET_TTL_SECONDS}s`)
+  const ttl = isVideoName(att.fileName) ? VIDEO_TICKET_TTL_SECONDS : TICKET_TTL_SECONDS
+  const ticket = signToken({ type: 'attachment_ticket', aid: String(att.id), user }, `${ttl}s`)
   res.json({
     code: 0,
     data: {
       url: `/api/fde/attachments/${att.id}/download?ticket=${encodeURIComponent(ticket)}`,
-      expiresIn: TICKET_TTL_SECONDS, preview: dispositionOf(att.fileName) === 'inline', fileName: att.fileName
+      expiresIn: ttl, preview: dispositionOf(att.fileName) === 'inline', fileName: att.fileName
     }
   })
 }))
@@ -253,14 +257,27 @@ attachmentsRouter.get('/:aid/download', downloadAuth, requirePermission('project
   try { file = privateFilePath(att.storageKey) } catch { throw new DocError('NOT_FOUND', '附件文件不存在') }
   const stat = await fs.promises.stat(file).catch(() => null)
   if (!stat) throw new DocError('NOT_FOUND', '附件文件已丢失，请联系上传人重新上传')
-  // 下载方式只看扩展名(pdf / html → inline 新窗口预览); 内容是用户传的, 一律 sandbox + nosniff, 不进缓存
+  // 下载方式只看扩展名(pdf / html / 视频 → inline 新窗口预览); 内容是用户传的, 一律 sandbox + nosniff, 不进缓存
   res.setHeader('Content-Type', mimeOf(att.fileName))
-  res.setHeader('Content-Length', String(stat.size))
   res.setHeader('Content-Disposition', contentDisposition(att.fileName))
   res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('X-Attachment-Sha256', att.sha256)
+  res.setHeader('Accept-Ranges', 'bytes')
+  // 0.8.22 单段 Range → 206(视频拖动); 越界 416; 没有 / 不认识 / 多段 → 整个文件 200
+  const range = parseRange(req.headers.range, stat.size)
+  if (range === 'UNSATISFIABLE') {
+    res.setHeader('Content-Range', `bytes */${stat.size}`)
+    return res.status(416).end()
+  }
+  if (range) {
+    res.status(206)
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${stat.size}`)
+    res.setHeader('Content-Length', String(range.end - range.start + 1))
+    return fs.createReadStream(file, { start: range.start, end: range.end }).on('error', () => res.destroy()).pipe(res)
+  }
+  res.setHeader('Content-Length', String(stat.size))
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
 }))
 
@@ -270,12 +287,14 @@ attachmentsRouter.delete('/:aid', internalAuth, requirePermission('project.view'
   if (doc.status === 'VOIDED') throw new DocError('DOC_VOIDED', '这份需求文档已作废：附件只能查看，不能删除')
   const now = new Date()
   const r = await prisma.$transaction(async tx => {
-    // 0.8.7 已验收的文档至少留一份签字件: 删最后一份 → 409(先取消验收再删); 锁文档行, 与「标记验收」互斥
+    // 0.8.7 已验收的文档至少留一份签字件: 删最后一份 → 409(先取消验收再删); 锁文档行, 与「标记验收」/「标记上线」互斥
+    // 0.8.22 已上线的文档同理(上线的前提是有验收材料): 删最后一份 → 409(先撤回上线再删)
     if (att.kind === 'ACCEPTANCE') {
       await tx.$queryRaw`SELECT id FROM requirement_doc WHERE id = ${doc.id} FOR UPDATE`
-      const fresh = await tx.requirementDoc.findUnique({ where: { id: doc.id }, select: { acceptedAt: true } })
+      const fresh = await tx.requirementDoc.findUnique({ where: { id: doc.id }, select: { acceptedAt: true, execStatus: true } })
       const left = await tx.requirementDocAttachment.count({ where: { docId: doc.id, kind: 'ACCEPTANCE', deletedAt: null, id: { not: att.id } } })
       if (fresh?.acceptedAt && left === 0) throw new DocError('ACCEPTANCE_FILE_REQUIRED', '这份需求文档已验收，至少要保留一份签字件；确实要删，先「取消验收」')
+      if (fresh?.execStatus === 'LAUNCHED' && left === 0) throw new DocError('ACCEPTANCE_FILE_REQUIRED', '这份需求文档已上线，至少要保留一份验收材料；确实要删，先「撤回上线」')
     }
     return tx.requirementDocAttachment.updateMany({ where: { id: att.id, deletedAt: null }, data: { deletedAt: now, deletedBy: uid(req) } })
   })

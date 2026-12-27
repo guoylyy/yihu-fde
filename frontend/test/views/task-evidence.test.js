@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { compileView, renderView } from '../helpers/sfc-render.js'
 import {
   IMAGE_MAX_BYTES, VIDEO_MAX_BYTES, PER_TASK_MAX, EVIDENCE_EXTS, EVIDENCE_ACCEPT, precheck, queueFrom, retryable, remaining,
-  evidenceBadge, isLegacyVerified, fmtDuration, stepIndex, uploadUrl, kindOfName, runQueue, fmtSize
+  evidenceBadge, fmtDuration, stepIndex, uploadUrl, kindOfName, runQueue, fmtSize
 } from '../../src/components/admin/taskEvidence.js'
 import * as backend from '../../../backend/src/services/taskAcceptance.js'
 
@@ -68,15 +68,12 @@ describe('① 纯函数', () => {
     assert.equal(uploadUrl(42), '/api/fde/tasks/42/acceptance-files')
   })
 
-  test('列表标签 / 存量 / 时长 / 灯箱切换', () => {
+  test('列表标签(0.8.22 起材料可选: 没材料不打任何催办标签) / 时长 / 灯箱切换', () => {
     assert.deepEqual(evidenceBadge({ status: 'IN_PROGRESS', acceptanceFileCount: 3 }), { type: 'count', n: 3 })
-    assert.deepEqual(evidenceBadge({ status: 'DONE', acceptanceFileCount: 0 }), { type: 'pending' })
-    assert.deepEqual(evidenceBadge({ status: 'DONE' }), { type: 'pending' }, '老接口没字段按 0 算')
-    assert.equal(evidenceBadge({ status: 'VERIFIED', acceptanceFileCount: 0 }), null, '已验收的不再催')
+    assert.equal(evidenceBadge({ status: 'DONE', acceptanceFileCount: 0 }), null, 'DONE 0 材料不再显示「待上传验收证据」')
+    assert.equal(evidenceBadge({ status: 'DONE' }), null, '老接口没字段按 0 算')
+    assert.equal(evidenceBadge({ status: 'VERIFIED', acceptanceFileCount: 0 }), null)
     assert.equal(evidenceBadge({ status: 'TODO', acceptanceFileCount: 0 }), null)
-    assert.equal(isLegacyVerified('VERIFIED', 0), true)
-    assert.equal(isLegacyVerified('VERIFIED', 2), false)
-    assert.equal(isLegacyVerified('DONE', 0), false)
     assert.deepEqual([fmtDuration(0), fmtDuration(NaN), fmtDuration(Infinity), fmtDuration(65.4), fmtDuration(3725)], ['', '', '', '1:05', '1:02:05'])
     assert.deepEqual([stepIndex(0, 3, -1), stepIndex(2, 3, 1), stepIndex(1, 3, 1), stepIndex(0, 0, 1)], [2, 0, 2, 0])
     assert.equal(EVIDENCE_ACCEPT, 'image/*,video/*')
@@ -97,21 +94,24 @@ describe('③ 渲染', () => {
   const base = {
     list: [], canUpload: true, loading: false, loadError: '', queue: [], busyId: '', inputRef: null, durations: {},
     lightbox: { open: false, index: 0 }, player: { open: false, item: null }, images: [], currentImage: null,
-    slots: 30, legacy: false, EVIDENCE_ACCEPT, PER_TASK_MAX, fmtSize, retryable,
+    slots: 30, EVIDENCE_ACCEPT, PER_TASK_MAX, fmtSize, retryable,
     srcOf: f => f.url, fmtTime: () => '2026-12-27 10:00', errorOf: it => (it.errorKey ? `[${it.errorKey}]` : it.errorText),
     load() {}, onMeta() {}, pickClick() {}, onPick() {}, onRetry() {}, dropQueued() {}, open() {}, step() {}, remove() {}
   }
   const IMG = { id: 1, kind: 'IMAGE', fileName: '登录页.png', sizeBytes: 2048, url: '/api/fde/acceptance-files/1?ticket=t', canDelete: true, uploadedByName: '林晓' }
   const VID = { id: 2, kind: 'VIDEO', fileName: '录屏.mp4', sizeBytes: 5 * MB, url: '/api/fde/acceptance-files/2?ticket=t', canDelete: false }
 
-  test('空态: 标题「验收材料（0）」+ 上传按钮 + 空态文案; 文件框多选 image/*,video/*', async () => {
+  test('空态: 标题「验收材料（0）」+ 上传按钮 + 中性空态「可选：…」; 文件框多选 image/*,video/*', async () => {
     const html = await renderView(view, base)
     assert.match(html, new RegExp(en.taskEvidence.title.replace('{n}', '0').replace(/[()]/g, '\\$&')))
     assert.match(html, /data-test="tev-upload"/)
     assert.match(html, /data-test="tev-empty"/)
     assert.match(html, /accept="image\/\*,video\/\*"/)
     assert.match(html, /multiple/)
-    assert.equal(zh.taskEvidence.empty, '还没有验收材料。验收通过前请上传截图或视频作为验收证据')
+    assert.match(html, new RegExp(en.taskEvidence.empty))
+    assert.equal(zh.taskEvidence.empty, '可选：上传截图或视频留作验收证据')
+    assert.equal(en.taskEvidence.empty, 'Optional: upload screenshots or videos to keep as acceptance evidence')
+    for (const v of [zh.taskEvidence.empty, en.taskEvidence.empty]) assert.doesNotMatch(v, /请上传|验收通过前|before marking|required/i, '不能显得是待办阻塞')
     assert.equal(zh.taskEvidence.title, '验收材料（{n}）')
   })
 
@@ -121,12 +121,13 @@ describe('③ 渲染', () => {
     assert.doesNotMatch(html, /tev-hint/)
   })
 
-  test('存量已验收 0 材料: 黄条, 不显示空态', async () => {
-    const html = await renderView(view, { ...base, legacy: true })
-    assert.match(html, /data-test="tev-legacy"/)
-    assert.match(html, new RegExp(en.taskEvidence.legacy))
-    assert.doesNotMatch(html, /data-test="tev-empty"/)
-    assert.equal(zh.taskEvidence.legacy, '这条功能是历史验收，没有留存验收材料')
+  test('0.8.22 已验收 0 材料: 不再出「历史验收」黄条, 同样是中性空态', async () => {
+    const html = await renderView(view, base)
+    assert.doesNotMatch(html, /tev-legacy/)
+    assert.match(html, /data-test="tev-empty"/)
+    const src = read('components/admin/TaskEvidence.vue')
+    assert.doesNotMatch(src, /legacy|taskStatus/)
+    assert.equal(zh.taskEvidence.legacy, undefined)
   })
 
   test('网格: 图片缩略图; 视频封面卡带 ▶ + 大小 + 时长; 删除只给 canDelete', async () => {
@@ -180,34 +181,36 @@ describe('③ 渲染', () => {
 })
 
 describe('④ 接线', () => {
-  test('详情弹窗: 验收标准后面挂验收材料区, 描述之前; 没材料点「验收」先拦并滚过去', () => {
+  test('详情弹窗: 验收标准后面挂验收材料区, 描述之前; 0.8.22 没材料点「验收」不再拦', () => {
     const src = read('components/admin/TaskDetailDialog.vue')
     assert.match(src, /import TaskEvidence from '@\/components\/admin\/TaskEvidence\.vue'/)
     const ac = src.indexOf('data-test="task-ac"')
     const ev = src.indexOf('<TaskEvidence')
     const desc = src.indexOf('v-if="task.description"')
     assert.ok(ac > 0 && ac < ev && ev < desc, '验收标准 → 验收材料 → 描述')
-    assert.match(src, /<TaskEvidence ref="evidenceRef" :key="task\.id" :task-id="task\.id" :task-status="task\.status" @changed="onEvidenceChanged" \/>/)
-    assert.match(src, /status === 'VERIFIED' && !\(task\.value\?\.acceptanceFileCount > 0\)/)
+    assert.match(src, /<TaskEvidence :key="task\.id" :task-id="task\.id" @changed="onEvidenceChanged" \/>/)
+    assert.doesNotMatch(src, /acceptanceFileCount > 0\)/, '标验收前不看材料数')
+    assert.doesNotMatch(src, /required_before_verify/)
     compileView('components/admin/TaskDetailDialog.vue')
   })
 
-  test('任务列表: 「证据 N」/ DONE 灰字「待上传验收证据」; 看板小相机; 卡片上「验收」没材料先拦', () => {
+  test('任务列表: 「证据 N」照旧; 不再有「待上传验收证据」; 看板小相机; 卡片上「验收」不看材料数', () => {
     const src = read('views/admin/Tasks.vue')
     assert.match(src, /data-test="row-evidence"/)
-    assert.match(src, /data-test="row-evidence-pending"/)
+    assert.doesNotMatch(src, /row-evidence-pending|ev-pending|list_pending/)
     assert.match(src, /data-test="card-evidence"/)
-    assert.match(src, /\.ev-pending \{[^}]*color: #a8a29e/, '灰字, 不用红色')
-    assert.match(src, /status === 'VERIFIED' && !\(t\.acceptanceFileCount > 0\)/)
-    assert.match(read('views/admin/AdminProjectDetail.vue'), /status === 'VERIFIED' && !\(t\.acceptanceFileCount > 0\)/)
+    for (const f of ['views/admin/Tasks.vue', 'views/admin/AdminProjectDetail.vue']) {
+      assert.doesNotMatch(read(f), /acceptanceFileCount > 0\)\) \{/, `${f} 标验收不拦`)
+      assert.doesNotMatch(read(f), /required_before_verify/)
+    }
     compileView('views/admin/Tasks.vue')
   })
 
-  test('任务列表文案: 有材料「Evidence 3 / 证据 3」, DONE 0 材料「待上传验收证据」', () => {
+  test('任务列表文案: 有材料「Evidence 3 / 证据 3」; 「待上传验收证据」文案已删', () => {
     assert.ok(read('views/admin/Tasks.vue').includes(`$t('taskEvidence.list_badge', { n: evidenceBadge(row).n })`))
     assert.equal(en.taskEvidence.list_badge.replace('{n}', 3), 'Evidence 3')
     assert.equal(zh.taskEvidence.list_badge, '证据 {n}')
-    assert.equal(zh.taskEvidence.list_pending, '待上传验收证据')
+    assert.equal(zh.taskEvidence.list_pending, undefined)
   })
 
   test('API: 列表 / 删除', () => {
@@ -218,10 +221,11 @@ describe('④ 接线', () => {
 })
 
 describe('⑤ 文案', () => {
-  test('taskEvidence 中英 key 一致, 无空值; 拦截文案与后端一致', () => {
+  test('taskEvidence 中英 key 一致, 无空值; 0.8.22 拦截文案已删(前后端都不拦)', () => {
     assert.deepEqual(Object.keys(zh.taskEvidence).sort(), Object.keys(en.taskEvidence).sort())
     for (const [k, v] of Object.entries({ ...zh.taskEvidence, ...en.taskEvidence })) assert.ok(String(v).trim(), k)
-    assert.equal(zh.taskEvidence.required_before_verify, backend.EVIDENCE_REQUIRED_MESSAGE)
+    assert.equal(zh.taskEvidence.required_before_verify, undefined)
+    assert.equal(backend.EVIDENCE_REQUIRED_MESSAGE, undefined)
     assert.match(zh.taskEvidence.delete_confirm, /删除后不可恢复/)
   })
 })
