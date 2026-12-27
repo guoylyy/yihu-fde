@@ -2821,7 +2821,22 @@
     "delivery_views": "Delivery",
     "docs_center": "Docs center",
     "reqdoc_spec": "Requirement doc spec",
-    "timesheet_approvals": "Timesheet approvals"
+    "timesheet_approvals": "Timesheet approvals",
+    "goals": "Goals",
+    "okr_goals": "Targets",
+    "okr_guide": "User guide",
+    "okr_guide_doc": "OKR user guide"
+  },
+  "okrGuide": {
+    "title": "OKR user guide",
+    "updated": "Last updated: {p0} · applies to {p1}+",
+    "print": "Print / save as PDF",
+    "where_title": "Where do I go",
+    "admin_only": "admins only",
+    "col_when": "When",
+    "col_what": "What happens",
+    "col_who": "Who does what",
+    "q": "Q: "
   },
   "today": {
     "okr_week": "This week's OKR",

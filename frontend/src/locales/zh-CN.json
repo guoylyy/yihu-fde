@@ -2821,7 +2821,22 @@
     "delivery_views": "交付视图",
     "docs_center": "文档中心",
     "reqdoc_spec": "需求文档规范",
-    "timesheet_approvals": "工时审批"
+    "timesheet_approvals": "工时审批",
+    "goals": "目标管理",
+    "okr_goals": "目标",
+    "okr_guide": "使用说明",
+    "okr_guide_doc": "OKR 使用说明"
+  },
+  "okrGuide": {
+    "title": "OKR 使用说明",
+    "updated": "最后更新：{p0} · 适用于 {p1}+",
+    "print": "打印 / 存 PDF",
+    "where_title": "我该去哪",
+    "admin_only": "仅管理员",
+    "col_when": "时间点",
+    "col_what": "发生什么",
+    "col_who": "谁要做什么",
+    "q": "问："
   },
   "today": {
     "okr_week": "本周 OKR",

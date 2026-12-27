@@ -163,6 +163,8 @@ const routes = [
         meta: { requiredPerm: 'team.manage', requiredRoles: ['ADMIN'] } },
       // 0.8.0 文档中心 ·《需求文档规范》(要求 / 示例 / Skill / 模板 / 校验规则), 全员可看; 上传弹窗「看规范」新窗口打开这里
       { path: 'docs/reqdoc-spec', name: 'AdminReqDocSpec', component: () => import('@/views/admin/docs/ReqDocSpec.vue') },
+      // 0.8.19 文档中心 ·《OKR 使用说明》, 全员可看; 侧栏「目标管理 → 使用说明」也指这里
+      { path: 'docs/okr-guide', name: 'AdminOkrGuide', component: () => import('@/views/admin/docs/OkrGuide.vue') },
       // 一切未匹配的 /admin 子路径兜底回工作台, 不留白屏
       { path: ':pathMatch(.*)*', redirect: '/admin/workbench' }
     ]

@@ -2,44 +2,91 @@ import { readFileSync, existsSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse } from '@vue/compiler-sfc'
-import { buildNav, activeMenuPath, DEFAULT_OPENEDS, NAV_GROUPS } from '../../src/views/admin/navMenu.js'
+import { buildNav, activeMenuPath, DEFAULT_OPENEDS, NAV_GROUPS, OKR_GUIDE_PATH } from '../../src/views/admin/navMenu.js'
 import { RETIRED_MODULES, HIDDEN_ENTRIES, wantsLegacy, NOTIFICATIONS_FULL_LIST } from '../../src/views/admin/retired/retiredModules.js'
 
-// 0.7.0 P2-b 导航最终形态(需求第八节, docs/UI-MAP.md); 0.7.1 工时放回(功能之后); 0.8.0 加「文档中心 · 需求文档规范」:
-//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 客户 · 知识库 · 开发上手) / 文档中心 / 设置
+// 0.7.0 P2-b 导航最终形态(需求第八节, docs/UI-MAP.md); 0.7.1 工时放回(功能之后); 0.8.0 加「文档中心 · 需求文档规范」;
+// 0.8.19 OKR 相关项整体挪进一级「目标管理」, 文档中心加「OKR 使用说明」:
+//   我的工作台 / 目标管理(我的本周 · 我的 OKR · 目标 · 团队 · 对齐 · 历史周 OKR · 使用说明)
+//   / 项目交付(创意中心 · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批 · 客户 · 知识库 · 开发上手) / 文档中心 / 设置
 const allow = () => true
 const paths = (g) => g.items.map(i => i.path)
 const byKey = (groups) => Object.fromEntries(groups.map(g => [g.key, g]))
 const read = rel => readFileSync(new URL(`../../src/${rel}`, import.meta.url), 'utf8')
 const load = f => JSON.parse(readFileSync(new URL(`../../src/locales/${f}`, import.meta.url), 'utf8'))
 
-const FINAL_DELIVERY = ['/admin/ideas', '/admin/okr/week', '/admin/okr/tree', '/admin/okr/team-week', '/admin/okr/goals', '/admin/okr/align', '/admin/okr/weekly', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/timesheet-approvals', '/admin/customers', '/admin/knowledge', '/admin/onboarding']
-const FINAL_DOCS = ['/admin/docs/reqdoc-spec']
+const FINAL_GOALS = ['/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/team-week', '/admin/okr/align', '/admin/okr/weekly', '/admin/docs/okr-guide']
+const FINAL_DELIVERY = ['/admin/ideas', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/timesheet-approvals', '/admin/customers', '/admin/knowledge', '/admin/onboarding']
+const FINAL_DOCS = ['/admin/docs/reqdoc-spec', '/admin/docs/okr-guide']
 const FINAL_CONFIG = ['/admin/engineers', '/admin/engineer-profiles', '/admin/users', '/admin/roles', '/admin/teams', '/admin/role-permissions', '/admin/settings']
 // 下线 / 不在最终形态里的入口: 菜单里一个都不能有
 const RETIRED_PATHS = ['/admin/assets', '/admin/skills', '/admin/dispatch', '/admin/notifications']
 const NOT_IN_FINAL = ['/admin/team/members', '/admin/team/skills', '/admin/delivery', '/admin/experience', '/admin/conversations']
 
-test('菜单项集合(最终形态): 我的工作台 / 项目交付 15 项(顺序固定, 0.7.1 工时回到功能之后, 0.8.5 工时审批在工时下面, 0.8.10 我的本周 → 0.8.11 我的 OKR → 0.8.13 团队 → OKR 目标 → 0.8.15 对齐 → 历史周 OKR) / 文档中心(0.8.0) / 设置 —— ADMIN 全权限', () => {
+test('菜单项集合(最终形态): 我的工作台 / 0.8.19 目标管理 7 项 / 项目交付 9 项(顺序固定, 0.7.1 工时回到功能之后, 0.8.5 工时审批在工时下面) / 文档中心 2 项 / 设置 —— ADMIN 全权限', () => {
   const groups = buildNav({ can: allow, role: 'ADMIN' })
-  assert.deepEqual(groups.map(g => g.key), ['today', 'delivery', 'docs', 'config'])
-  assert.deepEqual(groups.map(g => g.title), ['nav.today', 'nav.delivery', 'nav.docs_center', 'nav.settings'])
+  assert.deepEqual(groups.map(g => g.key), ['today', 'goals', 'delivery', 'docs', 'config'])
+  assert.deepEqual(groups.map(g => g.title), ['nav.today', 'nav.goals', 'nav.delivery', 'nav.docs_center', 'nav.settings'])
   const g = byKey(groups)
   assert.deepEqual(paths(g.today), ['/admin/workbench'])
   assert.equal(g.today.index, null, '我的工作台是一级菜单项, 不是分组')
+  // 0.8.19 目标管理: 我的本周 → 我的 OKR → 目标 → 团队 → 对齐 → 历史周 OKR → 使用说明; 图标沿用原来的
+  assert.equal(g.goals.index, 'goals')
+  assert.deepEqual(paths(g.goals), FINAL_GOALS)
+  assert.deepEqual(g.goals.items.map(i => [i.title, i.icon]), [
+    ['okr27.week.menu', 'Calendar'], ['okr27.tree.menu', 'DataAnalysis'], ['nav.okr_goals', 'Flag'], ['okr27.team.menu', 'UserFilled'],
+    ['okr27.align.menu', 'Connection'], ['okr27.week.legacy_menu', 'Aim'], ['nav.okr_guide', 'Memo']
+  ])
   assert.deepEqual(paths(g.delivery), FINAL_DELIVERY)
-  assert.deepEqual(g.delivery.items.map(i => i.title), ['common.ideas', 'okr27.week.menu', 'okr27.tree.menu', 'okr27.team.menu', 'okr27.menu', 'okr27.align.menu', 'okr27.week.legacy_menu', 'nav.requirement_docs', 'common.projects', 'nav.functions', 'common.hours', 'nav.timesheet_approvals', 'common.customers', 'common.knowledge_base', 'common.developer_onboarding'])
+  assert.deepEqual(g.delivery.items.map(i => i.title), ['common.ideas', 'nav.requirement_docs', 'common.projects', 'nav.functions', 'common.hours', 'nav.timesheet_approvals', 'common.customers', 'common.knowledge_base', 'common.developer_onboarding'])
+  assert.ok(!paths(g.delivery).some(p => p.startsWith('/admin/okr')), '项目交付里不再有任何 OKR 项')
   assert.equal(g.delivery.items.find(i => i.path === '/admin/timesheets').icon, 'Timer')
-  assert.equal(g.delivery.items.find(i => i.path === '/admin/okr/goals').icon, 'Flag')
-  assert.equal(g.delivery.items.find(i => i.path === '/admin/okr/week').icon, 'Calendar')
-  assert.equal(g.delivery.items.find(i => i.path === '/admin/okr/tree').icon, 'DataAnalysis')
-  assert.equal(g.delivery.items.find(i => i.path === '/admin/okr/team-week').icon, 'UserFilled')
   assert.equal(g.delivery.items.find(i => i.path === '/admin/timesheet-approvals').icon, 'Stamp')
   assert.deepEqual(paths(g.config), FINAL_CONFIG)
   assert.deepEqual(paths(g.docs), FINAL_DOCS)
-  assert.deepEqual(g.docs.items.map(i => [i.title, i.icon]), [['nav.reqdoc_spec', 'Notebook']])
+  assert.deepEqual(g.docs.items.map(i => [i.title, i.icon]), [['nav.reqdoc_spec', 'Notebook'], ['nav.okr_guide_doc', 'Memo']])
+  assert.equal(OKR_GUIDE_PATH, '/admin/docs/okr-guide', '两处使用说明指同一页')
   const all = new Set(groups.flatMap(paths))
-  assert.deepEqual([...all].sort(), ['/admin/workbench', ...FINAL_DELIVERY, ...FINAL_DOCS, ...FINAL_CONFIG].sort(), '菜单项集合恰好是最终形态')
+  assert.deepEqual([...all].sort(), [...new Set(['/admin/workbench', ...FINAL_GOALS, ...FINAL_DELIVERY, ...FINAL_DOCS, ...FINAL_CONFIG])].sort(), '菜单项集合恰好是最终形态')
+})
+
+test('0.8.19 目标管理: 挪组前后可见性一条不变(按角色 × 权限 × okr 模块开关逐一对比 OKR 项)', () => {
+  // 挪组前(0.8.18)各 OKR 项的可见条件, 原样抄过来做对照
+  const before = ({ can, moduleEnabled = () => true, role }) => {
+    const on = moduleEnabled('okr')
+    const isAdmin = role === 'ADMIN'
+    return [
+      on && '/admin/okr/week', on && '/admin/okr/tree',
+      on && (isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD' || can('okr.score.manager')) && '/admin/okr/team-week',
+      on && '/admin/okr/goals', on && '/admin/okr/align', isAdmin && on && '/admin/okr/weekly'
+    ].filter(Boolean).sort()
+  }
+  const cans = [() => true, () => false, p => p === 'okr.score.manager', p => p !== 'okr.score.manager']
+  const mods = [() => true, m => m !== 'okr']
+  for (const role of ['ADMIN', 'MANAGER', 'TEAM_LEAD', 'FDE_ENGINEER', 'CUSTOMER', undefined]) {
+    for (const can of cans) {
+      for (const moduleEnabled of mods) {
+        const ctx = { can, moduleEnabled, role }
+        const okr = buildNav(ctx).flatMap(paths).filter(p => p.startsWith('/admin/okr/')).sort()
+        assert.deepEqual(okr, before(ctx), `${role} ${can} ${moduleEnabled}`)
+      }
+    }
+  }
+})
+
+test('0.8.19 目标管理: ADMIN 7 项; 工程师 5 项(无团队 / 历史周 OKR); okr 模块关了整组不出现、文档中心也不挂 OKR 使用说明', () => {
+  assert.equal(byKey(buildNav({ can: allow, role: 'ADMIN' })).goals.items.length, 7)
+  const engineerPerms = new Set(['projects', 'project.view', 'knowledge', 'idea.view', 'timesheet.view'])
+  const eng = byKey(buildNav({ can: p => engineerPerms.has(p), role: 'FDE_ENGINEER' }))
+  assert.deepEqual(paths(eng.goals), ['/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/align', '/admin/docs/okr-guide'])
+  const mgr = byKey(buildNav({ can: allow, role: 'MANAGER' }))
+  assert.deepEqual(paths(mgr.goals), ['/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/team-week', '/admin/okr/align', '/admin/docs/okr-guide'])
+  const noOkr = byKey(buildNav({ can: allow, role: 'ADMIN', moduleEnabled: m => m !== 'okr' }))
+  assert.equal(noOkr.goals, undefined, 'okr 模块关了「目标管理」整组不显示')
+  assert.deepEqual(paths(noOkr.docs), ['/admin/docs/reqdoc-spec'])
+  // 目标管理排在项目交付前面, 默认展开
+  assert.deepEqual(buildNav({ can: allow, role: 'ADMIN' }).map(g => g.key).slice(0, 3), ['today', 'goals', 'delivery'])
+  assert.ok(DEFAULT_OPENEDS.includes(NAV_GROUPS.goals))
 })
 
 test('菜单显示名: 我的工作台 / 项目交付 / 设置; 项目交付组里的名字(两种语言都有)', () => {
@@ -48,6 +95,9 @@ test('菜单显示名: 我的工作台 / 项目交付 / 设置; 项目交付组�
   assert.equal(zh.nav.my_today, '我的工作台')
   assert.equal(zh.nav.delivery, '项目交付')
   assert.equal(zh.nav.settings, '设置')
+  // 0.8.19 目标管理(中英都有)
+  assert.deepEqual([zh.nav.goals, zh.nav.okr_goals, zh.nav.okr_guide, zh.nav.okr_guide_doc], ['目标管理', '目标', '使用说明', 'OKR 使用说明'])
+  assert.deepEqual([en.nav.goals, en.nav.okr_goals, en.nav.okr_guide, en.nav.okr_guide_doc], ['Goals', 'Targets', 'User guide', 'OKR user guide'])
   assert.deepEqual([zh.common.ideas, zh.okr.menu, zh.nav.requirement_docs, zh.common.projects, zh.nav.functions, zh.common.hours, zh.common.customers, zh.common.knowledge_base, zh.common.developer_onboarding],
     ['创意中心', '周 OKR', '需求文档', '项目管理', '功能', '工时', '客户管理', '知识库', '开发上手'])
   assert.equal(en.nav.my_today, 'My workbench')
@@ -77,21 +127,24 @@ test('可见性: 我的本周 / OKR 目标全员可见、历史周 OKR 只给 AD
   assert.ok(!noOkr.includes('/admin/okr/goals'))
   const engineerPerms = new Set(['projects', 'project.view', 'knowledge', 'idea.view', 'timesheet.view'])
   const eng = byKey(buildNav({ can: p => engineerPerms.has(p), role: 'FDE_ENGINEER' }))
-  assert.deepEqual(Object.keys(eng), ['today', 'delivery', 'docs'], '0.8.0 文档中心全员可见')
-  assert.deepEqual(paths(eng.delivery), ['/admin/ideas', '/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/align', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/knowledge', '/admin/onboarding'])
+  assert.deepEqual(Object.keys(eng), ['today', 'goals', 'delivery', 'docs'], '0.8.0 文档中心全员可见; 0.8.19 目标管理全员可见')
+  assert.deepEqual(paths(eng.delivery), ['/admin/ideas', '/admin/requirement-docs', '/admin/projects', '/admin/tasks', '/admin/timesheets', '/admin/knowledge', '/admin/onboarding'])
   const noTs = buildNav({ can: p => p !== 'timesheet.view', role: 'ADMIN' }).flatMap(paths)
   assert.ok(!noTs.includes('/admin/timesheets'), '没有 timesheet.view 看不到工时')
   const noApprove = buildNav({ can: p => p !== 'timesheet.approve', role: 'MANAGER' }).flatMap(paths)
   assert.ok(!noApprove.includes('/admin/timesheet-approvals'), '0.8.5 没有 timesheet.approve 看不到工时审批')
   const bare = byKey(buildNav({ can: () => false, role: 'FDE_ENGINEER' }))
-  assert.deepEqual(paths(bare.delivery), ['/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/align', '/admin/tasks', '/admin/onboarding'])
-  assert.deepEqual(paths(bare.docs), FINAL_DOCS, '没有任何权限也能看需求文档规范')
+  assert.deepEqual(paths(bare.goals), ['/admin/okr/week', '/admin/okr/tree', '/admin/okr/goals', '/admin/okr/align', '/admin/docs/okr-guide'])
+  assert.deepEqual(paths(bare.delivery), ['/admin/tasks', '/admin/onboarding'])
+  assert.deepEqual(paths(bare.docs), FINAL_DOCS, '没有任何权限也能看需求文档规范 / OKR 使用说明')
 })
 
-test('默认展开三个分组(0.8.0 加文档中心); 详情 / 子页高亮所属菜单; 工时页高亮工时; 下线页不高亮任何菜单项', () => {
-  assert.deepEqual(NAV_GROUPS, { delivery: 'biz', docs: 'docs-center', config: 'base-config' })
-  assert.deepEqual(DEFAULT_OPENEDS, ['biz', 'docs-center', 'base-config'])
+test('默认展开四个分组(0.8.0 加文档中心, 0.8.19 加目标管理); 详情 / 子页高亮所属菜单; 工时页高亮工时; 下线页不高亮任何菜单项', () => {
+  assert.deepEqual(NAV_GROUPS, { goals: 'goals', delivery: 'biz', docs: 'docs-center', config: 'base-config' })
+  assert.deepEqual(DEFAULT_OPENEDS, ['goals', 'biz', 'docs-center', 'base-config'])
   assert.equal(activeMenuPath('/admin/docs/reqdoc-spec'), '/admin/docs/reqdoc-spec')
+  assert.equal(activeMenuPath('/admin/docs/okr-guide'), '/admin/docs/okr-guide')
+  assert.equal(activeMenuPath('/admin/okr/tree'), '/admin/okr/tree')
   assert.equal(activeMenuPath('/admin/projects/3'), '/admin/projects')
   assert.equal(activeMenuPath('/admin/projects/3/summary'), '/admin/projects')
   assert.equal(activeMenuPath('/admin/requirement-docs/12'), '/admin/requirement-docs')
@@ -125,6 +178,11 @@ test('AdminLayout: 桌面与手机抽屉都从 navGroups 渲染; 不硬编码下
   assert.doesNotMatch(src, /\b(Collection|ChatLineSquare)\b/, '下线菜单的图标不再引入')
   assert.match(layout.scriptSetup.content, /const NAV_ICONS = \{[^}]*\bTimer\b[^}]*\}/, '0.7.1 工时菜单图标')
   assert.match(layout.scriptSetup.content, /const NAV_ICONS = \{[^}]*\bNotebook\b[^}]*\}/, '0.8.0 文档中心菜单图标')
+  assert.match(layout.scriptSetup.content, /const NAV_ICONS = \{[^}]*\bMemo\b[^}]*\}/, '0.8.19 使用说明菜单图标')
+  // 每个菜单项的图标都在映射里(不会渲染成空白)
+  for (const it of buildNav({ can: allow, role: 'ADMIN' }).flatMap(g => g.items)) {
+    if (it.icon !== 'brand') assert.match(layout.scriptSetup.content, new RegExp(`const NAV_ICONS = \\{[^}]*\\b${it.icon}\\b`), it.icon)
+  }
 })
 
 test('下线模块直连: 路由保留, 落 RetiredModule 提示页「已并入 XX」, 不 404; 旧页面文件不删; ?legacy=1 才开旧页面', () => {

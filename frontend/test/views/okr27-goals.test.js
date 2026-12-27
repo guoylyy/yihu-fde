@@ -244,11 +244,13 @@ describe('② 渲染', () => {
 })
 
 describe('③ 接线', () => {
-  test('路由 /admin/okr/goals; 周 OKR 原路由都在; 菜单 OKR 目标', () => {
+  test('路由 /admin/okr/goals; 周 OKR 原路由都在; 菜单「目标管理 → 目标」', () => {
     const r = read('router/index.js')
     assert.match(r, /path: 'okr\/goals', name: 'AdminOkrGoals', component: \(\) => import\('@\/views\/okr\/OkrGoals\.vue'\)/)
     for (const name of ['AdminOkr', 'AdminOkrWeek', 'AdminOkrWeekly', 'AdminOkrHistory', 'AdminOkrTeam', 'AdminOkrPerson']) assert.match(r, new RegExp(`name: '${name}'`))
-    assert.match(read('views/admin/navMenu.js'), /'\/admin\/okr\/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled\('okr'\)/)
+    // 0.8.19 挪进「目标管理」, 在组里简称「目标」; 可见性不变(okr 模块开着全员)
+    assert.match(read('views/admin/navMenu.js'), /'\/admin\/okr\/goals', title: 'nav\.okr_goals', icon: 'Flag', show: okrOn \}/)
+    assert.match(read('views/admin/navMenu.js'), /const okrOn = moduleEnabled\('okr'\)/)
   })
 
   test('接口: /api/okr/v27 周期 / 目标 / 确认 / 锁定; 变更申请复用 /plan/changes(带 period)', () => {

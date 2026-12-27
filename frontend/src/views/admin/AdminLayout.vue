@@ -17,7 +17,7 @@
         :unique-opened="false"
         class="menu"
       >
-        <!-- 0.7.0 P2-b 导航最终形态(我的工作台 / 项目交付 / 设置): 菜单数据单一来源 navMenu.js, 手机抽屉同一份 -->
+        <!-- 0.7.0 P2-b 导航最终形态(我的工作台 / 目标管理(0.8.19) / 项目交付 / 文档中心 / 设置): 菜单数据单一来源 navMenu.js, 手机抽屉同一份 -->
         <template v-for="g in navGroups" :key="g.key">
           <template v-if="!g.index">
             <el-menu-item v-for="it in g.items" :key="it.path" :index="it.path">
@@ -187,11 +187,11 @@
 import { $t } from '@/i18n'
 import { computed, ref, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick, Timer, Notebook, Stamp, Flag, Calendar } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Connection, Checked, Guide, Fold, Expand, Opportunity, OfficeBuilding, Aim, MagicStick, Timer, Notebook, Stamp, Flag, Calendar, Memo } from '@element-plus/icons-vue'
 // 0.7.0 P2-b 铃铛「查看全部」去完整通知列表(通知菜单已摘, 直连 /admin/notifications 是「已并入顶栏铃铛」提示页)
 import { NOTIFICATIONS_FULL_LIST } from './retired/retiredModules.js'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS } from './navMenu.js'
-const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Timer, Notebook, Stamp, Flag, Calendar, Connection }
+const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Timer, Notebook, Stamp, Flag, Calendar, Connection, Memo }
 import { fde } from '@/api/index.js'
 import LangSwitch from '@/components/common/LangSwitch.vue'
 import { can as permCan, refreshMyPermissions, clearMyPermissions } from '@/api/permissions.js'
@@ -301,7 +301,9 @@ const titles = {
   '/admin/team/skills': $t('nav.team_skills'),
   '/admin/experience': $t('nav.experience_library'),
   '/admin/conversations': $t('nav.conversations'),
-  '/admin/assets': $t('common.asset_library')
+  '/admin/assets': $t('common.asset_library'),
+  // 0.8.19 OKR 使用说明(文档中心 / 目标管理两处入口)
+  '/admin/docs/okr-guide': $t('okrGuide.title')
 }
 const pageTitle = computed(() => titles[route.path] || titles[activeMenuPath(route.path)] || $t('layout.console', { p0: brand.name }))
 
