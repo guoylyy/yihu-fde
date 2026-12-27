@@ -1,3 +1,50 @@
+## 0.8.10
+
+### OKR 2.0（P0-a2）：周时间规划 + 我的本周 + 新旧切换
+- **起因**：`docs/需求-OKR-2027-v2.md` P0-a 的后一半，含 OKR-06 / 07 / 08 / 09 / 13 / 16。2027 年起不再写周 OKR，改为每周交一张时间规划：时间花在哪些功能 / 需求文档上、各挂哪条月度或季度 KR。复制上周（OKR-10）、工时完整匹配（OKR-11）、自动计算与月结（OKR-12）、OKR 树（OKR-14）、团队向下看（OKR-15）留给 0.8.11（P0-b）。
+- **老板口径**：Q2 **提交即生效，不要主管确认**；Q3 未归属**只提示，不拦截**（要写 4–100 字说明，提交前二次确认）。
+- **数据**：migration `20261230000000_okr27_time_plans`，新建三张表：
+  - `okr27_time_plans`：唯一键 (user_id, period_id)。字段有可用工时、可用工时原因（类型 + 文字）、状态 DRAFT / SUBMITTED / IN_PROGRESS / SETTLED、submitted_at、late_submit。
+  - `okr27_time_plan_items`：kind 为 TASK / REQ_DOC / CHORE，加计划工时、kr_id、未归属说明、预期产出、状态（AUTO / MANUAL）、排序。同一张规划里同一功能只能出现一次，靠 `live_task_id` 唯一约束保证，软删时清空。
+  - `okr27_kr_links`：提交时写入。同一周期改挂另一条 KR 时，旧记录写 valid_to 关闭。
+- **规则**：
+  - 默认可用工时 = 工作日 × 8h，节假日 / 调休可在 app_settings `okr27.workdays` 里配。
+  - 改可用工时要选原因：请假 / 出差 / 培训 / 其他，选「其他」要写文字。
+  - 计划工时 0.5–40h，步长 0.5。
+  - 超出可用工时时提交返回 422 `PLAN_OVER_CAPACITY`，提示「计划 46h 超过本周可用 40h，请减 6h 或调整可用工时」，data 带三个数字。
+  - 功能 / 文档条目必须指向一个功能或一份文档（事务类除外）。
+  - 未挂 KR 的条目要写说明（4–100 字），否则返回 422 `UNASSIGNED_REASON_REQUIRED`。事务类条目默认用分类名作说明。
+  - 同一功能加两次返回 409 `ITEM_DUPLICATED`。
+  - 周一 24:00 后提交记为迟交；2027-W01 不算迟交。
+  - 每小时 cron 把已开始周里 SUBMITTED 的规划改为 IN_PROGRESS。
+- **接口**（`/api/okr/v27`）：
+  - `GET /time-plan?week=`
+  - `PUT /time-plan`：整单替换。
+  - `POST /time-plan/submit`：不带 items 时提交已存的那一版。
+  - `GET /time-plan/candidates?tab=tasks|pool|projects|chores|krs`：返回 inPlan 和 suggestedKrId（该功能 / 文档上次挂的 KR）。
+  - `GET /time-plan/actuals`：本周 SUBMITTED + APPROVED 工时，按功能汇总。
+  - 新错误码：8410–8413、8417–8419、8423–8427。
+  - 只能本人写，助手（MCP）写返回 403 `PLAN_FORBIDDEN`。
+- **新旧切换（OKR-16）**：以 app_settings `okr27.startDate=2027-01-01` 为界：
+  - 2027-W01 起，旧周 OKR 的写接口返回 410 `WEEKLY_OKR_RETIRED`（data.redirect=/admin/okr/week）。
+  - 2026 年及以前的周（含 2026-W53）返回 409 `ARCHIVED`。
+  - 读、历史、导出不受影响；周一提醒 cron 跳过已切换的周。
+  - 回滚：把 `okr27.startDate` 设为 `off`。
+- **界面**：
+  - 菜单「项目交付」下新增「我的本周」（`/admin/okr/week`，全员可见）。`/okr`、`/admin/okr` 都跳到这里；2026 年里默认看 2027-W01。原周 OKR 页挪到 `/admin/okr/weekly`，改名「历史周 OKR（2026 及以前）」（仅 ADMIN 菜单）。
+  - 我的本周：顶部 4 个数（计划 h / 已用 h（含待审）/ 完成 / 验收先显示「—」）、周切换、已提交 / 迟交标签。表格列为：条目 | 计划 h | 挂的 KR | 预期产出 | 状态 | 实际 h。375 宽度下变卡片，信息不丢。过去的周只读。
+  - 编辑抽屉：
+    - 顶部「可用 · 已排 · 剩」，超出时直接显示红字，不弹框。
+    - 「+ 添加条目」：5 个页签 + 搜索 + 多选，已在规划里的置灰「已在规划中」。
+    - 每行：计划 h、KR 下拉（按月度 / 季度分组，「O › KR · %」，可选「未归属」）、状态、预期产出、拖动 / ↑↓ 排序、删除。
+    - 未归属行出说明框和红字「未归属工时不计入任何 KR」。有未归属时提交先确认「有 N 条共 Xh 未归属（占 Y%），确定提交？返回修改 / 仍然提交」。
+  - 旧周 OKR 页 / 历史页：2026 的周显示灰条「2026 年周 OKR 已归档，只读」；打开 2027 的周会跳到我的本周，并提示「2027 年起每周提交时间规划」。
+- **注意**：上线后切换立即生效。当前的 2026-W52 等周 OKR 全部只读，包括主管打分和按分结周；需要放开时设 `okr27.startDate=off`。
+- **测试**：
+  - 后端：integration `okr27-timeplan`（9，测试年份 2981–2989）、`okr27-switch`（4），lib `okr27-plan-rules`（11）。
+  - 测试后端用 `OKR27_SWITCH_BYPASS_YEARS` 放开老周 OKR 用例用到的远期年份；`okr-backfill` 的 8 条接口用例因本年已归档而跳过。
+  - 前端：`okr27-week`（16）；nav-menu / okr27-goals 同步更新。
+
 ## 0.8.9
 
 ### OKR 2.0（P0-a1）：2027 周期 + 年 / 季 / 月目标录入与校验 + 两种自动 KR 类型
