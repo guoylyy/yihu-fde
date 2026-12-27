@@ -734,7 +734,16 @@ export const fde = {
     addSuggestion: (week, timesheetId) => request('/api/okr/v27/time-plan/suggestions', { method: 'POST', body: JSON.stringify({ week, timesheetId: String(timesheetId) }) }),
     removeSuggestion: (id) => request(`/api/okr/v27/time-plan/suggestions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     tree: (year, userId) => request('/api/okr/v27/tree?' + new URLSearchParams(clean({ year, userId })).toString()),
-    breakdown: (krId) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/breakdown`)
+    breakdown: (krId) => request(`/api/okr/v27/krs/${encodeURIComponent(krId)}/breakdown`),
+    // 0.8.13 复制上周未完成项(只算不写; items = 页面上没保存的表单, 用来判重)/ 下周建议 / 团队向下看 / 催交 / 年度锁定日
+    copyLast: (week, items) => request('/api/okr/v27/time-plan/copy-last', { method: 'POST', body: JSON.stringify({ week, ...(Array.isArray(items) ? { items } : {}) }) }),
+    suggestions: (week) => request('/api/okr/v27/time-plan/suggestions?' + new URLSearchParams(clean({ week })).toString()),
+    teamWeek: (params = {}) => request('/api/okr/v27/team/week?' + new URLSearchParams(clean(params)).toString()),
+    remind: (week, userId) => request('/api/okr/v27/team/remind', { method: 'POST', body: JSON.stringify({ week, userId: String(userId) }) }),
+    yearLock: (year) => request('/api/okr/v27/year-lock?' + new URLSearchParams(clean({ year })).toString()),
+    // 项目负责人看别人: 只给挂在这个项目上的条目与工时
+    timePlanScoped: (week, userId, projectId) => request('/api/okr/v27/time-plan?' + new URLSearchParams(clean({ week, userId, projectId })).toString()),
+    actualsScoped: (week, userId, projectId) => request('/api/okr/v27/time-plan/actuals?' + new URLSearchParams(clean({ week, userId, projectId })).toString())
   },
   reports: {
     projects: (params = {}) => {

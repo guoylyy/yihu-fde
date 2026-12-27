@@ -61,6 +61,8 @@ const routes = [
       { path: 'okr/history', name: 'AdminOkrHistory', component: () => import('@/views/okr/OkrHistory.vue') },
       { path: 'okr/goals', name: 'AdminOkrGoals', component: () => import('@/views/okr/OkrGoals.vue') },
       { path: 'okr/team', name: 'AdminOkrTeam', component: () => import('@/views/okr/TeamOkr.vue') },
+      // 0.8.13 OKR-15「OKR → 团队」(团队向下看, 周时间规划口径); 旧的 okr/team 是 2026 周 OKR 的团队页
+      { path: 'okr/team-week', name: 'AdminOkrTeamWeek', component: () => import('@/views/okr/TeamWeek.vue') },
       { path: 'okr/person/:userId(\\d+)', name: 'AdminOkrPerson', component: () => import('@/views/okr/OkrPerson.vue') },
       // 精简第二轮: 项目 OKR / 每日总结 / 决策记录 / 负载 / 承诺 vs 交付 已下线(页面一并删除)。
       // 周项目计划并进周 OKR 页, 每日总结并进我的今日; 旧地址落到下面的兜底 → 我的今日

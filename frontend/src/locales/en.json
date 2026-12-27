@@ -4179,6 +4179,72 @@
       "hours_foot": "Total {p0}h (your hours on linked functions / docs)",
       "ts_pending": "Pending",
       "plan_vs_actual": "Plan {p0}h · Actual {p1}h"
-    }
+    },
+    "carry": {
+      "button": "Copy unfinished items from last week",
+      "title": "Copy from last week · {p0}",
+      "no_last": "No time plan last week",
+      "nothing": "Everything from last week is done; nothing to carry over",
+      "all": "Select all ({p0})",
+      "formula": "Last week planned {p0}h − actual {p1}h → {p2}h this week (min 1h)",
+      "needs_kr": "Re-link a KR (the old KR doesn't cover this week)",
+      "needs_kr_row": "Re-link a KR: last week's KR doesn't cover this week (new month)",
+      "excluded": "{p0} more item(s) are done (or the feature is done / deleted) and won't be carried",
+      "total": "{p0} selected · {p1}h in total",
+      "apply": "Add to plan",
+      "added": "Added {p0} item(s); remember to save"
+    },
+    "suggest": {
+      "title": "Suggestions for next week",
+      "hint": "From unplanned hours in {p0}, features due by {p1}, and requirement docs you own",
+      "empty": "No suggestions",
+      "source": {
+        "UNPLANNED": "Unplanned last week",
+        "SAVED": "Saved suggestion",
+        "DUE_SOON": "Due within 2 weeks",
+        "DOC_OWNER": "My requirement doc"
+      },
+      "due": "Due {p0}",
+      "unplanned_h": "{p0}h unplanned",
+      "add": "Add item",
+      "not_mine": "This feature isn't yours, so it can't go into your plan"
+    },
+    "team": {
+      "menu": "Team",
+      "title": "Team",
+      "subtitle": "One row per person: plan submitted or not, planned vs actual, unplanned share, done / accepted, monthly KR progress. Click a row to see their week (read-only)",
+      "subtitle_project": "You lead projects: only items and hours on your projects are shown",
+      "forbidden": "You don't have permission to view this team",
+      "filter_team": "All teams",
+      "filter_project": "By project",
+      "only_unsubmitted": "Not submitted only",
+      "unplanned_over": "Unplanned > 30%",
+      "project_scope_bar": "Only items and hours on projects you lead are shown",
+      "empty": "Nobody matches the filters",
+      "sum_people": "People",
+      "submission": {
+        "UNSUBMITTED": "Not submitted",
+        "LATE": "Late",
+        "SUBMITTED": "Submitted"
+      },
+      "col_name": "Name",
+      "col_status": "This week's plan",
+      "col_planned": "Planned h",
+      "col_actual": "Actual h",
+      "col_unplanned": "Unplanned",
+      "col_done": "Done",
+      "col_verified": "Accepted",
+      "col_month_kr": "Monthly KR avg",
+      "view_okr": "OKRs",
+      "proxy_year": "Fill in yearly goals",
+      "confirm_year": "Confirm yearly goals",
+      "remind": "Remind",
+      "reminded": "Reminded",
+      "remind_ok": "Reminded {p0}",
+      "confirm_ok": "Confirmed {p0}'s yearly goals",
+      "foot": "Same numbers as their “My week” page: actual = submitted + approved hours; settled weeks use the settlement snapshot. One reminder per person per hour"
+    },
+    "autolock_bar": "Locks automatically at {p0} (lock date {p1} 24:00 or 7 days after manager confirmation, whichever comes first); after that, changes need a change request",
+    "proxy_bar": "You're filling in {p0}'s yearly goals: they'll be notified when you submit, and the change log records you as the operator"
   }
 }

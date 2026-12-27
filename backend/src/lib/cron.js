@@ -13,6 +13,7 @@ import { okr27PeriodTick } from '../services/okr27Periods.js'
 import { okr27PlanTick, okr27PlanSettleTick } from '../services/okr27Plan.js'
 import { okr27KrSettleTick, okr27CalcTick } from '../services/okr27Calc.js'
 import { weeklySwitchOf } from '../services/okr27Switch.js'
+import { okr27YearLockTick } from '../services/okr27YearLock.js'
 import { isoWeekOf } from '../services/okrRules.js'
 
 let started = false
@@ -68,6 +69,19 @@ export function startCronJobs() {
   const okr27Settle = () => okr27PlanSettleTick().then(async w => ({ week: w, kr: await okr27KrSettleTick(), calc: await okr27CalcTick() }))
   setTimeout(() => runWithCatch('okr27Settle', okr27Settle), 35 * 1000)
   setInterval(() => runWithCatch('okr27Settle', okr27Settle), 60 * 60 * 1000)
+
+  // 0.8.13 年度目标自动锁定(5.1): 每天 02:00(上海)—— 每小时检查一次, 02:00 后当天第一次才跑(幂等, 重启后当天会再跑一次也无妨)。
+  // 锁定日 okr27.yearLockDate(默认 01-15)24:00 后或主管确认满 7 天 → LOCKED; 到期前 3 天提醒本人 + 主管一次
+  let lastYearLockDay = null
+  const yearLock = () => {
+    const sh = new Date(Date.now() + 8 * 3600e3)
+    const day = sh.toISOString().slice(0, 10)
+    if (sh.getUTCHours() < 2 || lastYearLockDay === day) return null
+    lastYearLockDay = day
+    return okr27YearLockTick().then(({ locked, reminded, ...r }) => ({ ...r, locked: locked.length, reminded: reminded.length }))
+  }
+  setTimeout(() => runWithCatch('okr27YearLock', yearLock), 40 * 1000)
+  setInterval(() => runWithCatch('okr27YearLock', yearLock), 60 * 60 * 1000)
 
   // OKR 6.0 卡点到期提醒: 启动 10 分钟后一次, 之后每 24 小时。扫依赖截止日 ≤ 今天且 O 未完成的, 通知负责人与卡点人;
   // 按通知表去重(同一 O 同一天每人最多一条), 重启不重发。顺带把阶段逾期的阶段型 KR 推成 AT_RISK

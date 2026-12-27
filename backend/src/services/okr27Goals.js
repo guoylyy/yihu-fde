@@ -31,7 +31,7 @@ import { computeOwnerYear, calcView } from './okr27Calc.js'
 import {
   Okr27Error, GOAL_LEVELS, YEAR_READY_STATES, AUTO_KR_READONLY_MSG, isAutoMetric, parsePeriodKey, periodKey,
   normalizeGoals, throwGoalErrors, defaultChildTarget, effectiveRollupWeights, openDateOf, nextMonthHintWindow,
-  quarterOfMonth, dbDateKey, checkReason, REASON_RANGE
+  quarterOfMonth, dbDateKey, checkReason, REASON_RANGE, YEAR_LOCK_KEY, yearLockDateOf, yearLockDue
 } from './okr27Rules.js'
 
 const r4 = n => (n == null ? null : Math.round(n * 10000) / 10000)
@@ -42,7 +42,11 @@ const GOAL_LINK = (level, key, ownerId) => `/admin/okr/goals?level=${level}&peri
 const bad = (msg, code = 8205) => new OkrRuleError(msg, { code })
 const isAdminUser = u => getDataScope(u?.role) === 'ALL'
 
-export const NOTIFY = { SUBMITTED: 'OKR27_GOAL_SUBMITTED', CONFIRMED: 'OKR27_GOAL_CONFIRMED', CHANGE_REQUEST: 'OKR_PLAN_CHANGE_REQUEST', CHANGE_DECIDED: 'OKR_PLAN_CHANGE_DECIDED' }
+export const NOTIFY = {
+  SUBMITTED: 'OKR27_GOAL_SUBMITTED', CONFIRMED: 'OKR27_GOAL_CONFIRMED', CHANGE_REQUEST: 'OKR_PLAN_CHANGE_REQUEST', CHANGE_DECIDED: 'OKR_PLAN_CHANGE_DECIDED',
+  // 0.8.13: 主管代填(Q6)通知本人 / 自动锁定前 3 天提醒(本人 + 主管)/ 已自动锁定(本人)
+  PROXY: 'OKR27_GOAL_PROXY', LOCK_SOON: 'OKR27_GOAL_LOCK_SOON', LOCKED: 'OKR27_GOAL_LOCKED'
+}
 
 // ---------------------------------------------------------------- 周期 / 人
 
@@ -249,9 +253,17 @@ export async function goalsView({ viewer, viaAssistant = false, ownerId, level, 
   const calc = objs.length ? await computeOwnerYear(owner.id, period.year, { now }).catch((e) => { console.error('[okr27 goalsView calc]', e); return null }) : null
   const views = objs.map(o => objectiveView(o, rollup, calc))
   const cp = calc?.periods.get(String(period.id))
+  // 0.8.13 年度自动锁定: 锁定日(okr27.yearLockDate)与这个人什么时候会被锁(提交 / 确认后才有)
+  let autoLock = null
+  if (year) {
+    const lockDate = yearLockDateOf(period.year, (await prisma.appSetting.findUnique({ where: { key: YEAR_LOCK_KEY } }).catch(() => null))?.value)
+    const due = yearLockDue({ status, confirmedAt: st?.confirmedAt }, lockDate)
+    autoLock = { lockDate, dueAt: due?.dueAt ?? null, reason: due?.reason ?? null }
+  }
   return {
     level, period: periodView(period, today), owner: brief(owner),
     state: year ? stateView(st, users) : null,
+    autoLock,
     objectives: views,
     completion: cp && cp.progress != null ? cp.progress : r4(personProgress(objs.map(o => ({ ...o, status: 'ON_TRACK', keyResults: o.keyResults.map(forProgress) })))),
     timeProgress: cp?.timeProgress ?? null,
@@ -437,7 +449,7 @@ function writeGoalAudit(db, { periodId, ownerId, actorId, rows, reason = null, s
   })
 }
 
-async function notifySafe(list) {
+export async function notifySafe(list) {
   for (const n of list) {
     try { await pushNotification({ channels: ['site'], ...n }) } catch (e) { console.error('[okr27 notify]', e.message) }
   }
@@ -541,6 +553,17 @@ export async function saveGoals({ target, level, period, objectives, reason, sub
       link: GOAL_LINK('YEAR', key, owner)
     })))
   }
+  // 0.8.13 Q6 主管代填年度目标: 本人收到通知(操作人记在 submitted_by / operator_id 与修改记录里)
+  if (!dryRun && level === 'YEAR' && operator && !change && (submit || result.diffs.length)) {
+    const key = periodKey(period)
+    const opName = await ownerName(operator)
+    await notifySafe([{
+      userId: String(owner), actorId: String(operator), type: NOTIFY.PROXY, data: { period: key, ownerId: String(owner), operatorId: String(operator), submitted: !!submit },
+      title: `${opName} 代填了你的 ${key} 年度目标`,
+      body: submit ? '已代你提交，等待主管确认；可以在「OKR 目标 → 年度」查看，确认前还能修改' : '已代你保存草稿，请查看后提交',
+      link: GOAL_LINK('YEAR', key)
+    }])
+  }
   return result
 }
 
@@ -570,14 +593,14 @@ export async function confirmYear({ period, ownerId, actorId, now = new Date() }
 }
 
 /** ADMIN 手动锁定(自动锁定是 P0-b 的定时任务, 也调这里): SUBMITTED / CONFIRMED → LOCKED */
-export async function lockYear({ period, ownerId, actorId = null, now = new Date() }) {
+export async function lockYear({ period, ownerId, actorId = null, now = new Date(), systemReason = null }) {
   const owner = BigInt(ownerId)
   await prisma.$transaction(async (tx) => {
     const st = await lockState(tx, period.id, owner)
     if (st.status === 'LOCKED') throw new Okr27Error('GOAL_STATE', '年度目标已锁定')
     if (!['SUBMITTED', 'CONFIRMED'].includes(st.status)) throw new Okr27Error('GOAL_STATE', '年度目标还没提交，不能锁定')
     await tx.okr27GoalState.update({ where: { id: st.id }, data: { status: 'LOCKED', lockedAt: now, lockedBy: actorId != null ? BigInt(actorId) : null } })
-    await writeGoalAudit(tx, { periodId: period.id, ownerId: owner, actorId: actorId ?? owner, now, source: 'CONFIRM', rows: [{ action: 'GOAL_LOCK', beforeText: STATE_LABEL[st.status], afterText: actorId ? '已锁定(管理员)' : '已锁定(系统)' }] })
+    await writeGoalAudit(tx, { periodId: period.id, ownerId: owner, actorId: actorId ?? owner, now, source: 'CONFIRM', rows: [{ action: 'GOAL_LOCK', beforeText: STATE_LABEL[st.status], afterText: actorId ? '已锁定(管理员)' : `已锁定(系统${systemReason ? '：' + systemReason : ''})` }] })
   })
 }
 

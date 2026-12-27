@@ -1,7 +1,8 @@
 <template>
   <!-- 0.8.10 编辑周时间规划(OKR-06 / 08 / 09)。顶部「可用 40h · 已排 32h · 剩 8h」(超了变红), 可用工时可改(要选原因);
        条目行: 计划工时(0.5 步长)/ 挂 KR(月度 / 季度分组, 或「未归属」+ 说明)/ 预期产出 / 状态 / 删除 / 拖动排序。
-       提交: 超可用工时不弹框直接红字; 有未归属先确认「返回修改 / 仍然提交」。校验以后端为准(422 的字段级错误标到行上) -->
+       提交: 超可用工时不弹框直接红字; 有未归属先确认「返回修改 / 仍然提交」。校验以后端为准(422 的字段级错误标到行上)
+       0.8.13 OKR-10:「复制上周未完成项」(上周没规划置灰)+ 底部「下周建议」栏(每条 + 加入); 跨月清空 KR 的条目标「请重新挂 KR」 -->
   <el-drawer
     :model-value="modelValue" :size="mobile ? '100%' : '880px'" :title="$t('okr27.week.edit_title', { p0: week })" append-to-body
     class="okr27-editor" data-test="okr27-editor" :close-on-click-modal="false" @update:model-value="v => $emit('update:modelValue', v)" @open="reset"
@@ -30,6 +31,16 @@
         <p v-if="errs.availableReasonType || errs.availableReason || errs.availableHours" class="pe-err" role="alert" data-test="okr27-available-err">
           {{ errs.availableReasonType || errs.availableReason || errs.availableHours }}
         </p>
+      </div>
+
+      <!-- 0.8.13 复制上周未完成项 -->
+      <div class="pe-tools">
+        <el-tooltip :disabled="!copyState.disabled" :content="$t('okr27.carry.no_last')" placement="top">
+          <span>
+            <el-button :disabled="copyState.disabled" data-test="okr27-copy-last" @click="copyOpen = true">{{ $t('okr27.carry.button') }}</el-button>
+          </span>
+        </el-tooltip>
+        <small v-if="copyState.disabled" class="pe-hint" data-test="okr27-copy-last-hint">{{ $t('okr27.carry.no_last') }}</small>
       </div>
 
       <!-- 条目 -->
@@ -83,6 +94,7 @@
               </el-select>
             </div>
           </div>
+          <p v-if="it.needsKr && !it.krChoice" class="pe-needs-kr" :data-test="`okr27-needs-kr-${i}`">{{ $t('okr27.carry.needs_kr_row') }}</p>
           <div v-if="it.krChoice === UNASSIGNED || (!it.krChoice && unassignedTouched)" class="pe-row3">
             <el-input
               v-model="it.unassignedReason" maxlength="100" show-word-limit :placeholder="$t('okr27.week.unassigned_ph')"
@@ -95,6 +107,8 @@
         </li>
       </ol>
       <el-button class="pe-add" data-test="okr27-add" @click="pickOpen = true">+ {{ $t('okr27.week.add_item') }}</el-button>
+
+      <Okr27SuggestPanel :week="week" :form="form" :active="modelValue" @add="onAdd" />
     </div>
 
     <template #footer>
@@ -111,6 +125,7 @@
     </template>
 
     <Okr27PickDialog v-model="pickOpen" :week="week" :form="form" :mobile="mobile" @add="onAdd" />
+    <Okr27CopyLastDialog v-model="copyOpen" :week="week" :targets="formTargets(form)" :mobile="mobile" @apply="onCarry" />
   </el-drawer>
 </template>
 
@@ -120,9 +135,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import Okr27PickDialog from './Okr27PickDialog.vue'
+import Okr27CopyLastDialog from './Okr27CopyLastDialog.vue'
+import Okr27SuggestPanel from './Okr27SuggestPanel.vue'
 import {
   ITEM_STATUSES, REASON_TYPES, UNASSIGNED, fmtH, formFromView, toPlanPayload, formSummary, overCapacityParams, unassignedConfirm,
-  availableChanged, addToForm, moveTo, krGroups, krEmptyHint, planErrorsOf, itemError, missingReasons
+  availableChanged, addToForm, moveTo, krGroups, krEmptyHint, planErrorsOf, itemError, missingReasons, formTargets, addCarried, copyLastState
 } from '@/views/okr/okr27Week.js'
 
 const props = defineProps({
@@ -131,7 +148,9 @@ const props = defineProps({
   view: { type: Object, default: null },
   mobile: Boolean,
   // 0.8.11 打开时先加进条目的候选(我的本周「下周建议」→ 加入规划)
-  preset: { type: Array, default: () => [] }
+  preset: { type: Array, default: () => [] },
+  // 0.8.13 打开后直接弹「复制上周未完成项」(我的本周空状态的按钮)
+  autoCopy: Boolean
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
@@ -142,6 +161,8 @@ const busy = ref('')
 const pickOpen = ref(false)
 const dragFrom = ref(-1)
 const unassignedTouched = ref(false)
+const copyOpen = ref(false)
+const copyState = computed(() => copyLastState(props.view))
 
 const sum = computed(() => formSummary(form.value))
 const changed = computed(() => availableChanged(form.value, props.view?.defaultAvailableHours ?? 40))
@@ -155,6 +176,14 @@ function reset() {
   topError.value = ''
   unassignedTouched.value = false
   if (props.preset?.length) addToForm(form.value, props.preset, $t)
+  if (props.autoCopy && !copyState.value.disabled) copyOpen.value = true
+}
+/** 复制上周: 勾选的条目加进表单(重复的跳过; 后端已跳过的也一起提示) */
+function onCarry({ picked, skipped: serverSkipped }) {
+  const { added, skipped } = addCarried(form.value, picked, $t)
+  const dup = skipped + (serverSkipped || 0)
+  if (dup) ElMessage.warning($t('okr27.week.skipped_dup', { p0: dup }))
+  if (added) ElMessage.success($t('okr27.carry.added', { p0: added }))
 }
 function clearErr(path) {
   if (errs.value[path]) { const e = { ...errs.value }; delete e[path]; errs.value = e }
@@ -211,7 +240,7 @@ async function save(submit) {
   } finally { busy.value = '' }
 }
 
-defineExpose({ form, errs, save, reset })
+defineExpose({ form, errs, save, reset, copyOpen, onCarry })
 </script>
 
 <style scoped>
@@ -248,6 +277,8 @@ defineExpose({ form, errs, save, reset })
 .pe-kr-empty { font-size: 12px; color: var(--el-text-color-secondary); padding: 4px 0; }
 .pe-link { color: var(--el-color-primary); margin-left: 4px; }
 .pe-add { align-self: flex-start; }
+.pe-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pe-needs-kr { margin: 0; font-size: 12px; color: var(--el-color-warning-dark-2); font-weight: 500; }
 .pe-foot { display: flex; flex-direction: column; gap: 8px; }
 .pe-over { color: var(--el-color-danger); margin: 0; font-size: 13px; text-align: left; }
 .pe-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
@@ -261,6 +292,7 @@ defineExpose({ form, errs, save, reset })
   .pe-reason-type { width: 100%; }
   .pe-reason-text { min-width: 0; width: 100%; }
   .pe-add { width: 100%; min-height: 44px; }
+  .pe-tools > span, .pe-tools :deep(.el-button) { width: 100%; min-height: 44px; }
   .pe-btns :deep(.el-button) { flex: 1; min-height: 44px; }
 }
 </style>

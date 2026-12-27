@@ -67,7 +67,7 @@
             <span><el-button type="primary" :disabled="split.disabled" data-test="okr27-split-btn" @click="splitOpen = true">{{ $t(`okr27.split.${tab}`) }}</el-button></span>
           </el-tooltip>
           <el-button v-if="view.can.edit" :type="tab === 'YEAR' && !view.objectives.length ? 'primary' : 'default'" data-test="okr27-edit" @click="openDrawer()">
-            {{ tab === 'YEAR' && !view.objectives.length ? $t('okr27.new_year_o') : $t('okr27.edit') }}
+            {{ tab === 'YEAR' && !view.objectives.length ? (isMine ? $t('okr27.new_year_o') : $t('okr27.team.proxy_year')) : $t('okr27.edit') }}
           </el-button>
           <el-button v-if="view.can.submit && view.objectives.length && view.state?.status === 'DRAFT'" type="primary" :loading="busy === 'submit'" data-test="okr27-submit-page" @click="submitCurrent">{{ $t('okr27.submit') }}</el-button>
           <el-button v-if="view.can.confirm" type="primary" :loading="busy === `confirm:${view.owner.id}`" data-test="okr27-confirm" @click="confirmYear(view.owner)">{{ $t('okr27.confirm') }}</el-button>
@@ -80,6 +80,12 @@
       <p v-else-if="view.window && !view.window.open" class="okr27-bar" data-test="okr27-not-open">{{ $t('okr27.not_open', { p0: view.period.key, p1: view.window.openDate }) }}</p>
       <p v-if="view.state?.status === 'SUBMITTED' && isMine" class="okr27-bar is-warn" data-test="okr27-pending-bar">{{ $t('okr27.pending_confirm_bar') }}</p>
       <p v-if="view.state?.status === 'LOCKED'" class="okr27-bar" data-test="okr27-locked-bar">{{ $t('okr27.locked_bar') }}</p>
+      <!-- 0.8.13 年度自动锁定: 提交 / 确认后显示什么时候会被锁 -->
+      <p v-if="tab === 'YEAR' && view.autoLock?.dueAt" class="okr27-bar" data-test="okr27-autolock-bar">
+        {{ $t('okr27.autolock_bar', { p0: shortTime(view.autoLock.dueAt), p1: view.autoLock.lockDate }) }}
+      </p>
+      <!-- 0.8.13 Q6 主管代填 -->
+      <p v-if="tab === 'YEAR' && !isMine && view.can.proxy && view.can.edit" class="okr27-bar is-warn" data-test="okr27-proxy-bar">{{ $t('okr27.proxy_bar', { p0: view.owner?.name }) }}</p>
       <p v-if="view.pendingChange" class="okr27-bar is-warn" data-test="okr27-change-pending">{{ $t('okr27.change_pending') }}</p>
       <p v-if="view.hints?.nextMonthMissing" class="okr27-bar is-warn" data-test="okr27-next-month">
         {{ $t('okr27.next_month_missing') }}

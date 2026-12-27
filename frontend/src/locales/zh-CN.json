@@ -4179,6 +4179,72 @@
       "hours_foot": "合计 {p0}h（本人在关联功能 / 文档上的工时）",
       "ts_pending": "待审",
       "plan_vs_actual": "计划 {p0}h · 实际 {p1}h"
-    }
+    },
+    "carry": {
+      "button": "复制上周未完成项",
+      "title": "复制上周未完成项 · {p0}",
+      "no_last": "上周没有时间规划",
+      "nothing": "上周的条目都完成了，没有要带入的",
+      "all": "全选（{p0} 条）",
+      "formula": "上周计划 {p0}h − 实际 {p1}h → 本周 {p2}h（最少 1h）",
+      "needs_kr": "请重新挂 KR（原 KR 不覆盖本周）",
+      "needs_kr_row": "请重新挂 KR：上周挂的 KR 不覆盖本周（跨月）",
+      "excluded": "另有 {p0} 条已完成（或功能已完成 / 已删除），不带入",
+      "total": "已选 {p0} 条 · 合计 {p1}h",
+      "apply": "带入",
+      "added": "已带入 {p0} 条，记得保存"
+    },
+    "suggest": {
+      "title": "下周建议",
+      "hint": "来自 {p0} 的计划外工时、{p1} 前到期的功能、你负责的需求文档",
+      "empty": "暂无建议",
+      "source": {
+        "UNPLANNED": "上周计划外",
+        "SAVED": "已加入建议",
+        "DUE_SOON": "两周内到期",
+        "DOC_OWNER": "我负责的文档"
+      },
+      "due": "{p0} 到期",
+      "unplanned_h": "计划外 {p0}h",
+      "add": "加入条目",
+      "not_mine": "这个功能不是你的，不能排进你的规划"
+    },
+    "team": {
+      "menu": "团队",
+      "title": "团队",
+      "subtitle": "每人一行：本周规划交没交、计划 vs 实际、计划外占比、完成 / 验收、月度 KR 达成。点行看这个人的本周（只读）",
+      "subtitle_project": "你是项目负责人：只显示挂在你负责项目上的条目与工时",
+      "forbidden": "你没有查看该团队的权限",
+      "filter_team": "全部团队",
+      "filter_project": "按项目看",
+      "only_unsubmitted": "只看未提交",
+      "unplanned_over": "计划外超 30%",
+      "project_scope_bar": "只显示挂在你负责项目上的条目与工时",
+      "empty": "没有符合条件的人",
+      "sum_people": "人",
+      "submission": {
+        "UNSUBMITTED": "未提交",
+        "LATE": "迟交",
+        "SUBMITTED": "已提交"
+      },
+      "col_name": "姓名",
+      "col_status": "本周规划",
+      "col_planned": "计划 h",
+      "col_actual": "实际 h",
+      "col_unplanned": "计划外占比",
+      "col_done": "完成",
+      "col_verified": "验收",
+      "col_month_kr": "月度 KR 平均达成",
+      "view_okr": "我的 OKR",
+      "proxy_year": "代填年度目标",
+      "confirm_year": "确认年度目标",
+      "remind": "催交",
+      "reminded": "已提醒",
+      "remind_ok": "已提醒 {p0}",
+      "confirm_ok": "已确认 {p0} 的年度目标",
+      "foot": "数字与个人页「我的本周」同一个来源：实际 = 已提交 + 已通过的工时；已结算的周取结算快照。催交同一个人 1 小时内只发一次"
+    },
+    "autolock_bar": "将于 {p0} 自动锁定（锁定日 {p1} 24:00 或主管确认满 7 天，先到为准），锁定后改动只能申请变更",
+    "proxy_bar": "你正在代填 {p0} 的年度目标：提交后本人会收到通知，修改记录会记你为操作人"
   }
 }

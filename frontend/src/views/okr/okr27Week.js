@@ -175,7 +175,7 @@ export function formFromView(view) {
       key: uid(), id: it.id, kind: it.kind, taskId: it.taskId, requirementDocId: it.requirementDocId, workCategory: it.workCategory,
       label: it.label, sub: itemSub(it), krChoice: krChoiceOf(it), plannedHours: it.plannedHours ?? null,
       expectedOutput: it.expectedOutput || '', status: it.status || 'TODO', statusSource: it.statusSource || 'AUTO',
-      unassignedReason: it.unassignedReason || ''
+      unassignedReason: it.unassignedReason || '', carriedFromItemId: it.carriedFromItemId || null, needsKr: false
     }))
   }
 }
@@ -199,6 +199,7 @@ export function toPlanPayload(form) {
         plannedHours: it.plannedHours === '' || it.plannedHours == null ? null : Number(it.plannedHours),
         expectedOutput: String(it.expectedOutput || '').trim() || null,
         unassignedReason: kr ? null : (String(it.unassignedReason || '').trim() || null),
+        ...(it.carriedFromItemId ? { carriedFromItemId: String(it.carriedFromItemId) } : {}),
         ...(it.statusSource === 'MANUAL' ? { status: it.status, statusSource: 'MANUAL' } : {})
       }
     })
@@ -338,4 +339,67 @@ export function planErrorsOf(err) {
 export function itemError(map, i) {
   const p = `items.${i}`
   return map[`${p}.plannedHours`] || map[`${p}.krId`] || map[`${p}.unassignedReason`] || map[`${p}.taskId`] || map[`${p}.requirementDocId`] || map[`${p}.expectedOutput`] || map[p] || ''
+}
+
+// ---------------------------------------------------------------- 0.8.13 复制上周未完成项 / 下周建议(OKR-10)
+
+/** 编辑表单里已有的功能 / 文档(调 copy-last 时带上, 让后端按没保存的表单判重) */
+export function formTargets(form) {
+  return (form?.items || []).filter(it => it.kind !== 'CHORE').map(it => ({
+    kind: it.kind, ...(it.kind === 'TASK' ? { taskId: String(it.taskId) } : { requirementDocId: String(it.requirementDocId) })
+  }))
+}
+
+/** copy-last 的一条 → 表单条目: 计划工时按公式带好; 跨月 KR 被清空的标 needsKr(行上提示「请重新挂 KR」) */
+export function itemFromCarry(c, t = k => k) {
+  const isChore = c.kind === 'CHORE'
+  const label = c.label || (isChore ? t(`okr27.week.category.${c.workCategory}`) : '')
+  const krChoice = c.krId ? String(c.krId) : (c.unassignedReason || isChore ? UNASSIGNED : '')
+  return {
+    key: uid(), id: null, kind: c.kind, taskId: c.taskId ?? null, requirementDocId: c.requirementDocId ?? null, workCategory: c.workCategory ?? null,
+    label, sub: itemSub(c), krChoice, plannedHours: c.plannedHours ?? null, expectedOutput: c.expectedOutput || '',
+    status: 'TODO', statusSource: 'AUTO', unassignedReason: c.unassignedReason || (isChore && !c.krId ? label : ''),
+    carriedFromItemId: c.carriedFromItemId || null, needsKr: !!c.needsKr
+  }
+}
+
+/** 带入勾选的条目: 表单里已有的功能 / 文档跳过; 返回 { added, skipped } */
+export function addCarried(form, picked, t) {
+  let added = 0
+  let skipped = 0
+  for (const c of picked) {
+    if (inForm(form, c)) { skipped++; continue }
+    form.items.push(itemFromCarry(c, t))
+    added++
+  }
+  return { added, skipped }
+}
+
+/** 弹窗底部合计(只算勾选的) */
+export function carryTotal(items = [], selected = new Set()) {
+  return r2(items.filter(x => selected.has(x.carriedFromItemId)).reduce((s, x) => s + (Number(x.plannedHours) || 0), 0))
+}
+
+/** 「复制上周」按钮: 上周没有规划 → 置灰 + 提示 */
+export function copyLastState(view) {
+  const c = view?.copyLast
+  return { disabled: !c?.hasPlan, fromWeek: c?.fromWeek || null }
+}
+
+export const SUGGEST_SOURCES = ['UNPLANNED', 'SAVED', 'DUE_SOON', 'DOC_OWNER']
+
+/** 下周建议一行 → 选择器候选(交给 itemFromCandidate); 不能直接加的(别人的功能)返回 null */
+export function candidateFromSuggestRow(r) {
+  if (!r || r.addable === false) return null
+  if (r.kind === 'CHORE' && r.workCategory) return { kind: 'CHORE', workCategory: r.workCategory }
+  if (r.kind === 'TASK' && r.taskId) {
+    return { kind: 'TASK', taskId: String(r.taskId), title: r.title, project: r.project || null, doc: r.doc || null, docItemNo: r.docItemNo ?? null, suggestedKrId: r.suggestedKrId ?? null }
+  }
+  return null
+}
+
+/** 建议栏里去掉已经在表单里的 */
+export function visibleSuggestions(rows = [], form) {
+  return rows.filter(r => !(r.kind === 'TASK' && form?.items?.some(it => it.kind === 'TASK' && String(it.taskId) === String(r.taskId))) &&
+    !(r.kind === 'CHORE' && form?.items?.some(it => it.kind === 'CHORE' && it.workCategory === r.workCategory)))
 }

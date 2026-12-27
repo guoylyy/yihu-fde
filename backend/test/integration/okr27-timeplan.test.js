@@ -142,7 +142,7 @@ describe('0.8.10 OKR 2.0 周时间规划', () => {
     assert.deepEqual(r.data.krOptions.month.krs.map(k => k.title), ['本月投入 130h', '验收 3 个功能'])
     assert.deepEqual(r.data.krOptions.quarter.krs.map(k => k.title), ['本季投入 400h'])
     assert.equal(r.data.krOptions.month.krs[0].objectiveTitle, '月度交付')
-    assert.deepEqual(r.data.can, { edit: true, submit: true })
+    assert.deepEqual(r.data.can, { edit: true, submit: true, teamView: false }, '0.8.13 起带 teamView(普通工程师没有团队页入口)')
   })
 
   test('② 草稿: 2 功能 + 1 事务 8+8+4=20h; 可用改 32 不写原因 → 422; 写原因(请假)保存成功', async () => {

@@ -2,7 +2,8 @@
   <!-- 0.8.10「我的本周」(OKR-13, OKR 模块默认页; 旧 /okr 跳到这里): 周时间规划 + 顶部 4 个数(计划 h / 已用 h / 完成 / 验收)。
        周选择器左右切换; 本周与未来周「编辑规划」, 过去周只读。手机(<768)表格变卡片, 信息不丢。
        0.8.11 OKR-11: 条目表加「实际 h / 偏差」(偏差 > +30% 橙、实际 0 且过了周三灰「未开工」), 表下「计划外工时 6h」点开看明细,
-       每行「加入下周规划」(先存成下周建议); 右上「工时更新于 10:32」; 已结算的周显示结算快照。复制上周 / 计划 vs 实际横条是 0.8.12 -->
+       每行「加入下周规划」(先存成下周建议); 右上「工时更新于 10:32」; 已结算的周显示结算快照。
+       0.8.13: 空状态多「复制上周未完成项」; 有团队范围 / 项目负责人显示「团队 →」; 项目负责人看别人时只显示挂在自己项目上的条目(?projectId=) -->
   <div class="mw" v-loading="loading" data-test="okr27-week-page">
     <header class="mw-head">
       <div class="mw-head-text">
@@ -10,6 +11,8 @@
         <p class="mw-subtitle">{{ $t('okr27.week.subtitle') }}</p>
       </div>
       <nav class="mw-links">
+        <router-link v-if="route.query.from === 'team'" :to="{ path: '/admin/okr/team-week', query: { week: weekKeyNow } }" data-test="okr27-week-back-team">‹ {{ $t('okr27.team.menu') }}</router-link>
+        <router-link v-if="view?.can?.teamView" :to="{ path: '/admin/okr/team-week', query: { week: weekKeyNow } }" data-test="okr27-week-team-link">{{ $t('okr27.team.menu') }} →</router-link>
         <router-link to="/admin/okr/goals" data-test="okr27-week-goals-link">{{ $t('okr27.menu') }} →</router-link>
         <router-link to="/admin/okr/weekly" data-test="okr27-week-legacy-link">{{ $t('okr27.week.legacy_link') }} →</router-link>
       </nav>
@@ -41,8 +44,9 @@
     <template v-if="view">
       <div v-if="!isMine" class="mw-bar" data-test="okr27-week-viewing">
         {{ $t('okr27.week.viewing', { p0: view.owner?.name }) }}
-        <button type="button" class="mw-link" @click="go({ userId: '' })">{{ $t('okr27.back_mine') }}</button>
+        <button type="button" class="mw-link" @click="go({ userId: '', projectId: '', from: '' })">{{ $t('okr27.back_mine') }}</button>
       </div>
+      <p v-if="view.projectScope" class="mw-bar is-info" data-test="okr27-week-project-scope">{{ $t('okr27.team.project_scope_bar') }}</p>
 
       <!-- 顶部 4 个数 -->
       <ul class="mw-stats" data-test="okr27-week-stats">
@@ -59,7 +63,7 @@
           <template v-if="view.plan.availableReasonLabel"> · {{ view.plan.availableReasonLabel }}<template v-if="view.plan.availableReason">（{{ view.plan.availableReason }}）</template></template>
         </span>
         <span v-if="view.phase === 'PAST'" class="mw-readonly" data-test="okr27-week-readonly">{{ $t('okr27.week.past_readonly') }}</span>
-        <el-button v-if="view.can.edit" type="primary" class="mw-edit" data-test="okr27-week-edit" @click="editorOpen = true">
+        <el-button v-if="view.can.edit" type="primary" class="mw-edit" data-test="okr27-week-edit" @click="openEditor(false)">
           {{ view.plan ? $t('okr27.week.edit_plan') : $t('okr27.week.go_edit') }}
         </el-button>
       </div>
@@ -81,7 +85,12 @@
       <!-- 空状态 -->
       <div v-if="!view.items.length" class="mw-empty" data-test="okr27-week-empty">
         <p>{{ $t('okr27.week.empty') }}</p>
-        <el-button v-if="view.can.edit" type="primary" data-test="okr27-week-empty-edit" @click="editorOpen = true">{{ $t('okr27.week.go_edit') }}</el-button>
+        <div v-if="view.can.edit" class="mw-empty-btns">
+          <el-button type="primary" data-test="okr27-week-empty-edit" @click="openEditor(false)">{{ $t('okr27.week.go_edit') }}</el-button>
+          <el-tooltip :disabled="!!view.copyLast?.hasPlan" :content="$t('okr27.carry.no_last')" placement="top">
+            <span><el-button :disabled="!view.copyLast?.hasPlan" data-test="okr27-week-empty-copy" @click="openEditor(true)">{{ $t('okr27.carry.button') }}</el-button></span>
+          </el-tooltip>
+        </div>
       </div>
 
       <!-- 桌面: 表格 -->
@@ -183,7 +192,7 @@
       </p>
     </template>
 
-    <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" @saved="onSaved" />
+    <Okr27PlanEditor v-if="view" v-model="editorOpen" :week="weekKeyNow" :view="view" :mobile="isMobile" :preset="preset" :auto-copy="autoCopy" @saved="onSaved" />
   </div>
 </template>
 
@@ -209,6 +218,7 @@ const me = currentUser()
 
 const weekKeyNow = computed(() => (validWeekKey(route.query.week) ? String(route.query.week) : defaultWeekKey()))
 const userId = computed(() => String(route.query.userId || ''))
+const projectId = computed(() => String(route.query.projectId || ''))
 const isMine = computed(() => !userId.value || userId.value === String(me.id || ''))
 // 新体系第一周之前是旧周 OKR(去「历史周 OKR」看), 左箭头到这里置灰
 const prevDisabled = computed(() => isLegacyWeek(shiftKey(weekKeyNow.value, -1)))
@@ -228,6 +238,11 @@ const unplannedOpen = ref(false)
 const suggesting = ref('')
 const suggestedIds = ref(new Set())
 const preset = ref([])
+const autoCopy = ref(false)
+function openEditor(copy) {
+  autoCopy.value = !!copy
+  editorOpen.value = true
+}
 
 /** 计划外一行「加入下周规划」: 先存成下周建议 */
 async function suggest(r) {
@@ -248,7 +263,7 @@ function addSuggested(sg) {
   preset.value = [c]
   editorOpen.value = true
 }
-watch(editorOpen, (v) => { if (!v) preset.value = [] })
+watch(editorOpen, (v) => { if (!v) { preset.value = []; autoCopy.value = false } })
 
 function go(patch) {
   const q = { ...route.query, ...patch }
@@ -264,10 +279,10 @@ async function load() {
   loadError.value = ''
   notAvailable.value = false
   try {
-    const [v, a] = await Promise.all([
-      fde.okr27.timePlan(weekKeyNow.value, isMine.value ? undefined : userId.value),
-      fde.okr27.actuals(weekKeyNow.value, isMine.value ? undefined : userId.value).catch(() => null)
-    ])
+    const who = isMine.value ? undefined : userId.value
+    const [v, a] = await Promise.all(projectId.value
+      ? [fde.okr27.timePlanScoped(weekKeyNow.value, who, projectId.value), fde.okr27.actualsScoped(weekKeyNow.value, who, projectId.value).catch(() => null)]
+      : [fde.okr27.timePlan(weekKeyNow.value, who), fde.okr27.actuals(weekKeyNow.value, who).catch(() => null)])
     view.value = v
     actuals.value = a
   } catch (e) {
@@ -283,14 +298,14 @@ function onSaved(v) {
   fde.okr27.actuals(weekKeyNow.value).then(a => { actuals.value = a }).catch(() => {})
 }
 
-watch(() => [weekKeyNow.value, userId.value], load)
+watch(() => [weekKeyNow.value, userId.value, projectId.value], load)
 onMounted(() => {
   // 从旧周 OKR 页(对 2027 的周点编辑)跳过来: 提示一次
   if (route.query.from === 'legacy') flash.value = $t('okr27.week.from_legacy')
   load()
 })
 
-defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset })
+defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset, autoCopy, openEditor })
 </script>
 
 <style scoped>
@@ -321,6 +336,8 @@ defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset })
 .mw-cap { font-size: 13px; color: var(--el-text-color-secondary); }
 .mw-readonly { font-size: 13px; color: var(--el-text-color-secondary); }
 .mw-edit { margin-left: auto; }
+.mw-empty-btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.mw-empty-btns :deep(.el-button + .el-button) { margin-left: 0; }
 .mw-empty { text-align: center; color: var(--el-text-color-secondary); padding: 32px 0; border: 1px dashed var(--el-border-color); border-radius: 10px; }
 .mw-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--el-bg-color); }
 .mw-table th, .mw-table td { border-bottom: 1px solid var(--el-border-color-lighter); padding: 10px 8px; text-align: left; vertical-align: top; }

@@ -38,6 +38,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         { path: '/admin/okr/week', title: 'okr27.week.menu', icon: 'Calendar', show: moduleEnabled('okr') },
         // 0.8.11 我的 OKR(年 → 季 → 月 → 周 树, 达成率系统算): 人人都有, okr 模块开着就全员可见
         { path: '/admin/okr/tree', title: 'okr27.tree.menu', icon: 'DataAnalysis', show: moduleEnabled('okr') },
+        // 0.8.13 团队向下看: ADMIN / 经理 / 组长 / 有主管评分权限的人; 只负责项目的工程师从「我的本周」的「团队 →」进(后端判范围, 没权限 403)
+        { path: '/admin/okr/team-week', title: 'okr27.team.menu', icon: 'UserFilled', show: moduleEnabled('okr') && (isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD' || can('okr.score.manager')) },
         // 0.8.9 OKR 2.0 年 / 季 / 月目标: 人人都要填年度目标(员工改自己的, 主管确认), 所以 okr 模块开着就全员可见
         { path: '/admin/okr/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled('okr') },
         { path: '/admin/okr/weekly', title: 'okr27.week.legacy_menu', icon: 'Aim', show: isAdmin && moduleEnabled('okr') },
@@ -87,7 +89,7 @@ export function activeMenuPath(path) {
   const p = String(path || '')
   const prefixes = ['/admin/projects', '/admin/requirement-docs', '/admin/knowledge', '/admin/okr', '/admin/ideas', '/admin/team/members', '/admin/conversations', '/admin/assets']
   // 0.8.9 OKR 目标 / 0.8.10 我的本周 / 0.8.11 我的 OKR / 历史周 OKR 是独立菜单项, 先于 /admin/okr 前缀匹配
-  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly', '/admin/okr/tree']) {
+  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly', '/admin/okr/tree', '/admin/okr/team-week']) {
     if (p === own || p.startsWith(own + '/')) return own
   }
   // /admin/okr 本身跳我的本周; 团队 / 历史 / 个人页属于旧周 OKR

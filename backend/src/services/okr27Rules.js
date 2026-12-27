@@ -70,7 +70,11 @@ export const ERR = Object.freeze({
   PLAN_NOT_AVAILABLE: { code: 8426, status: 422 },
   ITEM_INVALID: { code: 8427, status: 422 },
   ARCHIVED: { code: 8430, status: 409 },
-  WEEKLY_OKR_RETIRED: { code: 8431, status: 410 }
+  WEEKLY_OKR_RETIRED: { code: 8431, status: 410 },
+  // 0.8.13 团队向下看(OKR-15)与催交
+  TEAM_FORBIDDEN: { code: 8432, status: 403 },
+  REMIND_TOO_SOON: { code: 8433, status: 429 },
+  REMIND_NOT_NEEDED: { code: 8434, status: 409 }
 })
 
 export class Okr27Error extends OkrRuleError {
@@ -407,4 +411,48 @@ export function checkReason(raw) {
   const [lo, hi] = REASON_RANGE
   if (s.length < lo || s.length > hi) return null
   return s
+}
+
+// ---------------------------------------------------------------- 年度自动锁定(5.1, 0.8.13)
+
+export const YEAR_LOCK_KEY = 'okr27.yearLockDate'
+export const YEAR_LOCK_DEFAULT_MD = '01-15'
+export const CONFIRM_LOCK_DAYS = 7
+export const LOCK_REMIND_DAYS = 3
+const DAY = 24 * 3600 * 1000
+
+/**
+ * 某年年度目标的锁定日(这一天 24:00 之后锁)。app_settings okr27.yearLockDate = 'YYYY-MM-DD':
+ * 落在 1–6 月的算当年的, 落在 7–12 月的算下一年的(提前锁: 设成 2026-12-25 = 2027 年度目标 12-25 24:00 锁);
+ * 没配 / 坏值 / 不是这一年的 → 默认 Y-01-15
+ */
+export function yearLockDateOf(year, raw) {
+  const v = typeof raw === 'string' ? raw.trim().replace(/^"|"$/g, '') : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(keyToDate(v).getTime()) && dateKey(keyToDate(v)) === v) {
+    const y = Number(v.slice(0, 4))
+    const owner = Number(v.slice(5, 7)) >= 7 ? y + 1 : y
+    if (owner === Number(year)) return v
+  }
+  return `${year}-${YEAR_LOCK_DEFAULT_MD}`
+}
+
+/** 'YYYY-MM-DD' 这一天 24:00(上海)= 次日 00:00 +08:00 */
+export function endOfDayShanghai(key) {
+  return new Date(`${addDays(key, 1)}T00:00:00+08:00`)
+}
+
+/**
+ * 年度目标该什么时候自动锁(两者先到): ① 锁定日 24:00; ② 主管确认(CONFIRMED)满 7 天。
+ * 返回 { dueAt, reason: 'LOCK_DATE' | 'CONFIRMED_7D', remindAt(提前 3 天) }; 不是 SUBMITTED / CONFIRMED → null
+ */
+export function yearLockDue({ status, confirmedAt = null }, lockDate) {
+  if (!['SUBMITTED', 'CONFIRMED'].includes(status)) return null
+  const byDate = endOfDayShanghai(lockDate)
+  let dueAt = byDate
+  let reason = 'LOCK_DATE'
+  if (status === 'CONFIRMED' && confirmedAt) {
+    const byConfirm = new Date(new Date(confirmedAt).getTime() + CONFIRM_LOCK_DAYS * DAY)
+    if (byConfirm < byDate) { dueAt = byConfirm; reason = 'CONFIRMED_7D' }
+  }
+  return { dueAt, reason, remindAt: new Date(dueAt.getTime() - LOCK_REMIND_DAYS * DAY) }
 }

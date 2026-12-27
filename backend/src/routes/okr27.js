@@ -28,6 +28,14 @@
 //   DELETE /time-plan/suggestions/:id                     删掉一条建议(只能本人)
 //   GET    /tree?year=&userId=                            我的 OKR 树: 年 → 季 → 月 → 周, 每层进度 + 时间进度 + 颜色(看别人同目标的范围)
 //   GET    /krs/:id/breakdown                             KR 明细抽屉: 功能 · 工时 · 周规划条目(看这条 KR 所属人的范围)
+//
+// 0.8.13(P0-b2): 复制上周未完成项 + 下周建议(OKR-10)、团队向下看 + 催交(OKR-15)、年度自动锁定(5.1)。口径见 services/okr27Carry.js / okr27Team.js / okr27YearLock.js
+//   POST /time-plan/copy-last { week, items? }   可带入清单(只算不写): 上周未完成且功能未完成的条目, 计划工时 = max(1, 上周计划 − 实际), 跨月 KR 清空标 needsKr, 本周已有的跳过(skipped)
+//   GET  /time-plan/suggestions?week=            下周建议: 上周计划外的功能 / 两周内到期 / 我负责的文档里还没排进规划的功能
+//   GET  /team/week?week=&team=&project=&onlyUnsubmitted=&unplannedOver=   团队向下看(ADMIN 全部 / MANAGER 本团队 / 项目负责人只看自己项目上的条目与工时, 其余 403)
+//   POST /team/remind { week, userId }           催交(同一人 1 小时内只一次, 429)
+//   POST /admin/year-lock-tick                    ADMIN 手动跑一次年度自动锁定(cron 每天 02:00 跑同一个)
+//   GET /time-plan、/time-plan/actuals 多一个 projectId: 项目负责人看别人时只给挂在自己项目上的条目与工时
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -41,6 +49,9 @@ import {
 import prisma from '../lib/prisma.js'
 import { resolveWeekPeriod, planView, savePlan, candidates, actuals, addSuggestion, removeSuggestion } from '../services/okr27Plan.js'
 import { ownerTree, krBreakdown } from '../services/okr27Calc.js'
+import { copyLast, nextWeekSuggestions } from '../services/okr27Carry.js'
+import { teamWeek, remindPlan, projectScopeFor, teamAccess, REMIND_ACTION } from '../services/okr27Team.js'
+import { okr27YearLockTick, yearLockDate } from '../services/okr27YearLock.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -216,10 +227,36 @@ function planHumanOnly(what) {
 
 const weekParam = req => req.query.week ?? req.body?.week
 
+/**
+ * 看别人的规划 / 实际时的项目范围: 带 projectId → 只看这个项目(ADMIN / 该项目负责人); 不带且同年度目标的范围看不了 →
+ * 项目负责人只看挂在自己项目上的(0.8.13 OKR-15); 都不行 → 原样 403
+ */
+async function planScope(req, ownerId, wk) {
+  const projectId = req.query.projectId
+  if (ownerId === String(req.user.id) && (projectId == null || projectId === '')) return null
+  if (projectId != null && projectId !== '') return projectScopeFor(req.user, ownerId, wk, projectId)
+  const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: { id: true, role: true } })
+  if (!owner) throw new Okr27Error('BAD_REQUEST', '用户不存在')
+  try {
+    await assertCanView(req.user, owner, { viaAssistant: viaAssistant(req) })
+    return null
+  } catch (e) {
+    if (viaAssistant(req)) throw e
+    const scope = await projectScopeFor(req.user, ownerId, wk)
+    if (!scope) throw e
+    return scope
+  }
+}
+
 router.get('/time-plan', async (req, res) => {
   try {
     const wk = await resolveWeekPeriod(weekParam(req))
-    ok(res, await planView({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId: subjectOf(req), wk }))
+    const ownerId = subjectOf(req)
+    const projectScope = await planScope(req, ownerId, wk)
+    const view = await planView({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId, wk, projectScope })
+    // 0.8.13: 「OKR → 团队」入口(ADMIN / 有团队范围 / 项目负责人才显示)
+    if (ownerId === String(req.user.id) && !viaAssistant(req)) view.can.teamView = (await teamAccess(req.user)).any
+    ok(res, view)
   } catch (e) { fail(res, e, 'time-plan') }
 })
 
@@ -267,14 +304,28 @@ router.get('/time-plan/actuals', async (req, res) => {
   try {
     const wk = await resolveWeekPeriod(weekParam(req))
     const ownerId = subjectOf(req)
-    if (ownerId !== String(req.user.id)) {
-      const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: { id: true, role: true } })
-      if (!owner) throw new Okr27Error('BAD_REQUEST', '用户不存在')
-      await assertCanView(req.user, owner, { viaAssistant: viaAssistant(req) })
-    }
+    const projectScope = await planScope(req, ownerId, wk)
     const live = ['1', 'true'].includes(String(req.query.live || ''))
-    ok(res, await actuals({ ownerId, wk, live }))
+    ok(res, await actuals({ ownerId, wk, live, projectIds: projectScope }))
   } catch (e) { fail(res, e, 'time-plan/actuals') }
+})
+
+// 0.8.13 OKR-10 复制上周未完成项(只算不写, 本人; 页面把结果加进编辑表单, 保存时才落库)
+router.post('/time-plan/copy-last', planHumanOnly('复制上周未完成项'), async (req, res) => {
+  try {
+    if (req.body?.userId != null && String(req.body.userId) !== String(req.user.id)) throw new Okr27Error('PLAN_FORBIDDEN', '时间规划只能本人编辑')
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const items = Array.isArray(req.body?.items) ? req.body.items : null
+    ok(res, await copyLast({ userId: req.user.id, wk, items }))
+  } catch (e) { fail(res, e, 'time-plan/copy-last') }
+})
+
+// 0.8.13 OKR-10 下周建议(本人)
+router.get('/time-plan/suggestions', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    ok(res, await nextWeekSuggestions({ userId: req.user.id, wk }))
+  } catch (e) { fail(res, e, 'time-plan/suggestions get') }
 })
 
 router.post('/time-plan/suggestions', planHumanOnly('加入下周规划'), async (req, res) => {
@@ -287,6 +338,53 @@ router.post('/time-plan/suggestions', planHumanOnly('加入下周规划'), async
 
 router.delete('/time-plan/suggestions/:id', planHumanOnly('删除下周建议'), async (req, res) => {
   try { ok(res, await removeSuggestion({ userId: req.user.id, id: req.params.id })) } catch (e) { fail(res, e, 'time-plan/suggestions delete') }
+})
+
+// ---------------------------------------------------------------- 团队向下看 / 催交(OKR-15)
+
+const flag = v => ['1', 'true', 'yes'].includes(String(v ?? '').toLowerCase())
+
+router.get('/team/week', async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    ok(res, await teamWeek({
+      viewer: req.user, wk, teamId: req.query.team || null, projectId: req.query.project || null,
+      onlyUnsubmitted: flag(req.query.onlyUnsubmitted), unplannedOver: flag(req.query.unplannedOver)
+    }))
+  } catch (e) { fail(res, e, 'team/week') }
+})
+
+router.post('/team/remind', planHumanOnly('催交时间规划'), async (req, res) => {
+  try {
+    const wk = await resolveWeekPeriod(weekParam(req))
+    const userId = req.body?.userId
+    const r = await remindPlan({
+      viewer: req.user, wk, userId,
+      logAudit: details => logInternalAction(req, REMIND_ACTION, { resourceType: 'user', resourceId: String(userId), details })
+    })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'team/remind') }
+})
+
+// ---------------------------------------------------------------- 年度自动锁定(5.1)
+
+router.post('/admin/year-lock-tick', humanOnly('跑年度自动锁定'), async (req, res) => {
+  try {
+    if (!isAdmin(req)) throw new Okr27Error('GOAL_FORBIDDEN', '只有管理员能手动跑年度自动锁定')
+    const r = await okr27YearLockTick(new Date())
+    await logInternalAction(req, 'okr27.goals.lock-tick', { resourceType: 'okr27_period', details: { scanned: r.scanned, locked: r.locked.length, reminded: r.reminded.length } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'admin/year-lock-tick') }
+})
+
+router.get('/year-lock', async (req, res) => {
+  try {
+    const start = await okr27StartDate()
+    const raw = req.query.year
+    const year = raw == null || raw === '' ? Math.max(Number(shanghaiDateKey().slice(0, 4)), Number(start.slice(0, 4))) : Number(raw)
+    if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Okr27Error('BAD_REQUEST', 'year 要是 2000–2999 的整数')
+    ok(res, { year, lockDate: await yearLockDate(year), confirmLockDays: 7, remindDays: 3 })
+  } catch (e) { fail(res, e, 'year-lock') }
 })
 
 // ---------------------------------------------------------------- 我的 OKR 树 / KR 明细(OKR-12 / 14)

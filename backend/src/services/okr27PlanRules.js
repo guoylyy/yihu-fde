@@ -147,8 +147,11 @@ export function normalizeTimePlan(body, { defaultHours = 40 } = {}) {
     const manual = String(r.statusSource ?? '').toUpperCase() === 'MANUAL'
     const status = r.status ? String(r.status).toUpperCase() : null
     if (manual && !ITEM_STATUSES.includes(status)) err('PLAN_INVALID', `${p}.status`, `第 ${i + 1} 条状态只能是 待开始 / 进行中 / 完成`)
+    // 0.8.13 OKR-10: 从上周带入的条目记来源(只记 id, 不查库)
+    const carried = idOf(r.carriedFromItemId)
     return {
       id: idOf(r.id), seq: i + 1, kind, taskId, requirementDocId, workCategory, krId,
+      carriedFromItemId: carried && /^\d+$/.test(carried) ? carried : null,
       plannedHours: plannedHours == null ? null : round2(plannedHours),
       expectedOutput: expectedOutput ? expectedOutput.slice(0, EXPECTED_OUTPUT_MAX) : null,
       unassignedReason: unassignedReason ? unassignedReason.slice(0, UNASSIGNED_REASON_RANGE[1]) : null,
@@ -248,6 +251,34 @@ export function autoItemStatus(item, { task = null, doc = null } = {}) {
     return 'TODO'
   }
   return item.status && ITEM_STATUSES.includes(item.status) ? item.status : 'TODO'
+}
+
+// ---------------------------------------------------------------- 复制上周未完成项(OKR-10, 0.8.13)
+
+/**
+ * 带入本周的计划工时 = 上周计划 − 上周实际, 按 0.5 取整(四舍五入), 最少 1h、最多 40h。
+ * 上周没填计划工时 → 1h
+ */
+export function carryHours(planned, actual) {
+  const p = Number(planned) || 0
+  const a = Number(actual) || 0
+  const left = Math.round((p - a) * 2) / 2
+  return Math.min(ITEM_HOURS_RANGE[1], Math.max(1, left))
+}
+
+/**
+ * 上周这一条要不要带入: 条目状态不是「完成」, 且挂的功能不是 DONE / VERIFIED(功能已删 / 文档已作废也不带)。
+ * status = 条目现在的状态(MANUAL 用手填, AUTO 按功能 / 文档现在的状态算)
+ * 返回 null = 带入; 否则是不带的原因 'ITEM_DONE' | 'TASK_DONE' | 'TASK_GONE' | 'DOC_GONE'
+ */
+export function carrySkipReason(item, { status, task = null, doc = null } = {}) {
+  if (item.kind === 'TASK') {
+    if (!task || task.deletedAt) return 'TASK_GONE'
+    if (['DONE', 'VERIFIED'].includes(task.status)) return 'TASK_DONE'
+  }
+  if (item.kind === 'REQ_DOC' && (!doc || doc.deletedAt || doc.status === 'VOIDED')) return 'DOC_GONE'
+  if (status === 'DONE') return 'ITEM_DONE'
+  return null
 }
 
 // ---------------------------------------------------------------- 新旧切换(OKR-16)
