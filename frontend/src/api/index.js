@@ -752,7 +752,16 @@ export const fde = {
     planAudit: (week, userId) => request('/api/okr/v27/time-plan/audit?' + new URLSearchParams(clean({ week, userId })).toString()),
     // 0.8.14 OKR-19 周结算卡 + 补充说明
     weekSettlement: (week, userId) => request('/api/okr/v27/week-settlement?' + new URLSearchParams(clean({ week, userId })).toString()),
-    saveSettlementNote: (week, content) => request('/api/okr/v27/week-settlement/note', { method: 'POST', body: JSON.stringify({ week, content }) })
+    saveSettlementNote: (week, content) => request('/api/okr/v27/week-settlement/note', { method: 'POST', body: JSON.stringify({ week, content }) }),
+    // 0.8.15 P1-b: 风险提醒(OKR-20)、对齐视图(OKR-21); 导出(OKR-22)走 views/okr/okr27P1b.js 的 download27(要拿文件头)
+    risk: (asOf) => request('/api/okr/v27/risk?' + new URLSearchParams(clean({ asOf })).toString()),
+    teamRisk: (params = {}) => request('/api/okr/v27/team/risk?' + new URLSearchParams(clean(params)).toString()),
+    alignGoals: (year, level) => request('/api/okr/v27/align-goals?' + new URLSearchParams(clean({ year, level })).toString()),
+    createAlignGoal: (body) => request('/api/okr/v27/align-goals', { method: 'POST', body: JSON.stringify(body) }),
+    updateAlignGoal: (id, body) => request(`/api/okr/v27/align-goals/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+    deleteAlignGoal: (id) => request(`/api/okr/v27/align-goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    setAlignment: (objectiveId, parentObjectiveId) => request(`/api/okr/v27/goals/${encodeURIComponent(objectiveId)}/alignment`, { method: 'PUT', body: JSON.stringify({ parentObjectiveId: parentObjectiveId || null }) }),
+    alignTree: (year) => request('/api/okr/v27/align?' + new URLSearchParams(clean({ year })).toString())
   },
   reports: {
     projects: (params = {}) => {

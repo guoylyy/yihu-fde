@@ -42,6 +42,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
         { path: '/admin/okr/team-week', title: 'okr27.team.menu', icon: 'UserFilled', show: moduleEnabled('okr') && (isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD' || can('okr.score.manager')) },
         // 0.8.9 OKR 2.0 年 / 季 / 月目标: 人人都要填年度目标(员工改自己的, 主管确认), 所以 okr 模块开着就全员可见
         { path: '/admin/okr/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled('okr') },
+        // 0.8.15 OKR-21 对齐视图(公司 → 部门 → 个人): 人人可看, 看不了的人只显示「1 人」(后端按团队权限)
+        { path: '/admin/okr/align', title: 'okr27.align.menu', icon: 'Connection', show: moduleEnabled('okr') },
         { path: '/admin/okr/weekly', title: 'okr27.week.legacy_menu', icon: 'Aim', show: isAdmin && moduleEnabled('okr') },
         // 0.7.0 P1-b1 需求文档接替里程碑做交付节点; 任务菜单显示名改「功能」(路由 / 权限键不动)
         { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document', show: can('project.view') },
@@ -89,7 +91,7 @@ export function activeMenuPath(path) {
   const p = String(path || '')
   const prefixes = ['/admin/projects', '/admin/requirement-docs', '/admin/knowledge', '/admin/okr', '/admin/ideas', '/admin/team/members', '/admin/conversations', '/admin/assets']
   // 0.8.9 OKR 目标 / 0.8.10 我的本周 / 0.8.11 我的 OKR / 历史周 OKR 是独立菜单项, 先于 /admin/okr 前缀匹配
-  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly', '/admin/okr/tree', '/admin/okr/team-week']) {
+  for (const own of ['/admin/okr/goals', '/admin/okr/week', '/admin/okr/weekly', '/admin/okr/tree', '/admin/okr/team-week', '/admin/okr/align']) {
     if (p === own || p.startsWith(own + '/')) return own
   }
   // /admin/okr 本身跳我的本周; 团队 / 历史 / 个人页属于旧周 OKR

@@ -3,7 +3,8 @@
        现有周 OKR(/admin/okr)不动, 两页互相有入口。
        老板 12-26 拍板: 年度目标仍需主管确认(SUBMITTED → CONFIRMED); 已确认后再改回到 SUBMITTED;
        锁定后只能「申请变更」(复用 /plan/changes); Q6 主管可代填(走现有代管口径, 记操作人)。
-       季 / 月: 从上级 KR 拆, 前置不满足按钮置灰 + 原文提示, 后端同样 422 拦。权限都以后端为准, 这里只决定画不画 -->
+       季 / 月: 从上级 KR 拆, 前置不满足按钮置灰 + 原文提示, 后端同样 422 拦。权限都以后端为准, 这里只决定画不画
+       0.8.15 OKR-21: 年度 O 卡片里「对齐到」下拉(公司 / 部门 O), 不选提示「不对齐的 O 不出现在对齐视图里」 -->
   <div class="okr27" v-loading="loading" data-test="okr27-page">
     <header class="okr27-head">
       <div class="okr27-head-text">
@@ -98,6 +99,7 @@
           <b class="okr27-o-title">O{{ i + 1 }} · {{ o.title }}</b>
           <span class="okr27-o-w">{{ o.weight }}%</span>
         </div>
+        <Okr27AlignSelect v-if="tab === 'YEAR'" :objective="o" :year="view.period.year" :editable="!!view.can.align" @changed="r => (o.alignment = r.parent)" />
         <ul class="okr27-krs">
           <li v-for="(k, j) in o.keyResults" :key="k.id" class="okr27-kr" :data-test="`okr27-kr-row-${i}-${j}`">
             <div class="okr27-kr-main">
@@ -133,6 +135,7 @@ import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27GoalDrawer from '@/components/okr/Okr27GoalDrawer.vue'
 import Okr27SplitDialog from '@/components/okr/Okr27SplitDialog.vue'
+import Okr27AlignSelect from '@/components/okr/Okr27AlignSelect.vue'
 import OkrChangeReviewDialog from '@/components/okr/OkrChangeReviewDialog.vue'
 import { currentUser } from './okrPeople.js'
 import { shortTime } from './okrConfirm.js'

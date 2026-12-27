@@ -2,7 +2,9 @@
   <!-- 0.8.13 OKR-15「OKR → 团队」(团队向下看): 周选择器 + 筛选(团队 / 项目 / 只看未提交 / 计划外超 30%), 每人一行:
        规划状态(未提交 / 已提交 / 迟交)· 计划 h · 实际 h · 计划外占比 · 完成 · 验收 · 月度 KR 平均达成。点行进这个人的「我的本周」(只读),
        「我的 OKR」链接进 OKR 树(只读)。按权限显示「确认年度目标」「代填年度目标」「催交」(同一人 1 小时内只一次)。
-       范围以后端为准: ADMIN 全部 / MANAGER 本团队 / 项目负责人只看自己项目上的条目与工时; 没权限 → 403 页面。手机(<768)表格变卡片 -->
+       范围以后端为准: ADMIN 全部 / MANAGER 本团队 / 项目负责人只看自己项目上的条目与工时; 没权限 → 403 页面。手机(<768)表格变卡片
+       0.8.15: 周选择器旁「风险 N」角标(OKR-20, 点开按规则分组的名单; ?risk=1 自动打开); 右上「导出」团队月度(OKR-22); 链接多「对齐 →」。
+       项目负责人模式(只看项目)不显示这两个(后端按团队范围, 会 403) -->
   <div class="tw" v-loading="loading" data-test="okr27-team-page">
     <div v-if="forbidden" class="tw-403" role="alert" data-test="okr27-team-403">
       <b class="tw-403-code">403</b>
@@ -19,6 +21,11 @@
         <nav class="tw-links">
           <router-link :to="{ path: '/admin/okr/week', query: { week: weekKeyNow } }">{{ $t('okr27.week.menu') }} →</router-link>
           <router-link :to="{ path: '/admin/okr/goals', query: { level: 'TEAM' } }">{{ $t('okr27.menu') }} →</router-link>
+          <router-link :to="{ path: '/admin/okr/align', query: { year: weekKeyNow.slice(0, 4) } }" data-test="okr27-team-align-link">{{ $t('okr27.align.menu') }} →</router-link>
+          <Okr27ExportButton
+            v-if="data && data.mode !== 'PROJECT'" :scopes="PAGE_SCOPES.team" :month="defaultMonth(weekKeyNow, data.period?.month)"
+            :year="weekKeyNow.slice(0, 4)" :team="filters.team"
+          />
         </nav>
       </header>
 
@@ -29,6 +36,7 @@
           <span v-if="data?.period" class="tw-range">{{ data.period.startDate }} ~ {{ data.period.endDate }}</span>
         </div>
         <button type="button" class="tw-arrow" :aria-label="$t('okr.next_week')" data-test="okr27-team-next" @click="shift(1)">›</button>
+        <Okr27TeamRisk v-if="data && data.mode !== 'PROJECT'" :team="filters.team" :week="weekKeyNow" />
       </div>
 
       <div class="tw-filters" data-test="okr27-team-filters">
@@ -140,6 +148,9 @@ import { $t } from '@/i18n'
 import { fde } from '@/api/index.js'
 import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
+import Okr27TeamRisk from '@/components/okr/Okr27TeamRisk.vue'
+import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
+import { PAGE_SCOPES, defaultMonth } from './okr27P1b.js'
 import { shiftKey } from './okrUtils.js'
 import { defaultWeekKey, validWeekKey, isLegacyWeek, fmtH } from './okr27Week.js'
 import {
@@ -259,9 +270,9 @@ defineExpose({ data, forbidden, load, remind, confirmYear, openPerson, openCard,
 .tw-head-text { min-width: 0; }
 .tw-title { margin: 0; font-size: 20px; }
 .tw-sub { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); }
-.tw-links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+.tw-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 13px; }
 .tw-links a { color: var(--el-color-primary); text-decoration: none; padding: 6px 0; }
-.tw-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.tw-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .tw-arrow { width: 36px; height: 36px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-bg-color); cursor: pointer; font-size: 18px; }
 .tw-arrow:disabled { opacity: .35; cursor: not-allowed; }
 .tw-week { display: flex; flex-direction: column; align-items: center; min-width: 120px; }

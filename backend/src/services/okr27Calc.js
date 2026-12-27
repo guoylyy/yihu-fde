@@ -45,7 +45,7 @@ async function loadOwnerYear(ownerId, year) {
   const periods = await prisma.okr27Period.findMany({ where: { year, type: { in: [...LEVELS, 'WEEK'] } } })
   const goalPeriods = periods.filter(p => LEVELS.includes(p.type))
   const objs = goalPeriods.length
-    ? await prisma.okrObjective.findMany({ where: { ownerId: uid, periodId: { in: goalPeriods.map(p => p.id) } }, include: { keyResults: { orderBy: { seq: 'asc' } } }, orderBy: { seq: 'asc' } })
+    ? await prisma.okrObjective.findMany({ where: { ownerId: uid, level: 'PERSONAL', periodId: { in: goalPeriods.map(p => p.id) } }, include: { keyResults: { orderBy: { seq: 'asc' } } }, orderBy: { seq: 'asc' } })
     : []
   const krIds = objs.flatMap(o => o.keyResults.map(k => k.id))
   const [snapshots, links, eng, state, reviewRows, noteRows] = await Promise.all([
@@ -293,7 +293,7 @@ export async function okr27KrSettleTick(now = new Date(), { years = null } = {})
   const out = []
   const config = await workdayConfigOf()
   for (const p of due) {
-    const owners = await prisma.okrObjective.findMany({ where: { periodId: p.id }, select: { ownerId: true }, distinct: ['ownerId'] })
+    const owners = await prisma.okrObjective.findMany({ where: { periodId: p.id, level: 'PERSONAL' }, select: { ownerId: true }, distinct: ['ownerId'] })
     let snaps = 0
     for (const { ownerId } of owners) {
       const c = await computeOwnerYear(ownerId, p.year, { now, settlePeriodIds: [p.id], detail: true, config })
@@ -328,7 +328,7 @@ export async function okr27CalcTick(now = new Date(), { userIds = null, year = n
   if (y < startYear) return { skipped: 'before-start', updated: 0 }
   const pids = (await prisma.okr27Period.findMany({ where: { year: y, type: { in: LEVELS } }, select: { id: true } })).map(p => p.id)
   if (!pids.length) return { updated: 0 }
-  const owners = await prisma.okrObjective.findMany({ where: { periodId: { in: pids }, ...(userIds ? { ownerId: { in: userIds.map(BigInt) } } : {}) }, select: { ownerId: true }, distinct: ['ownerId'] })
+  const owners = await prisma.okrObjective.findMany({ where: { periodId: { in: pids }, level: 'PERSONAL', ...(userIds ? { ownerId: { in: userIds.map(BigInt) } } : {}) }, select: { ownerId: true }, distinct: ['ownerId'] })
   const config = await workdayConfigOf()
   let updated = 0
   for (const { ownerId } of owners) {
@@ -543,3 +543,69 @@ export async function ownerTree({ ownerId, year, now = new Date(), can = null })
   }
 }
 
+
+// ---------------------------------------------------------------- 工时归属(0.8.15 对齐视图 / 团队月度导出)
+
+/**
+ * 工时 → KR / 年度 O 的归属。c = computeOwnerYear 的结果(用它的 data, 不再查库)。
+ * 每条工时(本人、SUBMITTED + APPROVED、挂了功能)按 月 → 季 → 年 的顺序找「人 + 功能 / 文档 → KR」关联(krOfTimesheet),
+ * 第一层命中就归那条 KR(一条工时只算一次, 不会同时算给月度 KR 和它的季度上级); KR 再沿 parentKrId → 上级 O(parentObjectiveId)找到年度 O。
+ * range: 只算 work_date ∈ [from, to](缺省 = 全年)。按分累加, 合计误差 0。
+ * 返回 { byKr: Map<krId, cents>, byYearObjective: Map<oId, cents>, totalCents, attributedCents }
+ */
+export function hoursAttribution(c, { from = null, to = null } = {}) {
+  const d = c.data
+  const F = from || `${d.year}-01-01`
+  const T = to || `${d.year}-12-31`
+  const goalPeriods = d.periods.filter(p => LEVELS.includes(p.type))
+  const periodById = new Map(d.periods.map(p => [String(p.id), p]))
+  const krRows = d.objs.flatMap(o => o.keyResults.map(k => ({ id: String(k.id), parentKrId: sid(k.parentKrId), objectiveId: String(o.id), periodId: String(o.periodId) })))
+  const krById = new Map(krRows.map(k => [k.id, k]))
+  const objById = new Map(d.objs.map(o => [String(o.id), o]))
+  const segs = new Map()
+  for (const p of goalPeriods) {
+    const pid = String(p.id)
+    segs.set(pid, linkSegments(d.links.filter(l => krById.get(l.krId)?.periodId === pid), dbDateKey(p.startDate), dbDateKey(p.endDate)))
+  }
+  const ordered = goalPeriods
+    .map(p => ({ id: String(p.id), type: p.type, start: dbDateKey(p.startDate), end: dbDateKey(p.endDate) }))
+    .sort((a, b) => LEVEL_ORDER[a.type] - LEVEL_ORDER[b.type])
+  const typeOfObj = o => periodById.get(String(o.periodId))?.type
+  const rootCache = new Map()
+  const rootOf = (krId) => {
+    if (rootCache.has(krId)) return rootCache.get(krId)
+    let k = krById.get(krId)
+    const seen = new Set()
+    while (k?.parentKrId && krById.has(k.parentKrId) && !seen.has(k.parentKrId)) { seen.add(k.id); k = krById.get(k.parentKrId) }
+    let o = k ? objById.get(k.objectiveId) : null
+    const seenO = new Set()
+    while (o && typeOfObj(o) !== 'YEAR' && o.parentObjectiveId != null && objById.has(String(o.parentObjectiveId)) && !seenO.has(String(o.id))) {
+      seenO.add(String(o.id))
+      o = objById.get(String(o.parentObjectiveId))
+    }
+    const out = o && typeOfObj(o) === 'YEAR' ? String(o.id) : null
+    rootCache.set(krId, out)
+    return out
+  }
+  const byKr = new Map()
+  const byYearObjective = new Map()
+  let total = 0
+  let attributed = 0
+  for (const t of d.timesheets) {
+    if (t.workDate < F || t.workDate > T) continue
+    const ct = cents(t.hours)
+    total += ct
+    if (!t.taskId) continue
+    for (const p of ordered) {
+      if (t.workDate < p.start || t.workDate > p.end) continue
+      const kr = krOfTimesheet(t, segs.get(p.id), d.taskDoc)
+      if (!kr) continue
+      byKr.set(kr, (byKr.get(kr) || 0) + ct)
+      const root = rootOf(kr)
+      if (root) byYearObjective.set(root, (byYearObjective.get(root) || 0) + ct)
+      attributed += ct
+      break
+    }
+  }
+  return { byKr, byYearObjective, totalCents: total, attributedCents: attributed }
+}

@@ -45,6 +45,18 @@
 //   GET  /time-plan/audit?week=&userId=                                时间规划修改记录(本人 / 主管, 其余 403)
 //   GET  /week-settlement?week=&userId=                                周结算卡(本人 / 主管 / ADMIN): 功能 · 文档 · 工时(按项目 / KR / 计划外)· 计划 vs 实际 · 补充说明
 //   POST /week-settlement/note { week, content }                       结算卡补充说明(本人, ≤500 字)
+//
+// 0.8.15(P1-b): 风险提醒(OKR-20)、对齐视图(OKR-21)、导出(OKR-22)。口径见 services/okr27Risk.js / okr27Align.js / okr27Export.js
+//   GET  /risk?asOf=                            我的风险(实时; 4 条规则, 红 / 黄条 + 去处理链接; 免提交名单 exempt=true 不算)
+//   GET  /team/risk?team=&asOf=                 团队风险(主管本团队 / ADMIN 全部; 按规则分组名单, total = 「风险 N」徽标)
+//   POST /admin/risk-tick                       ADMIN 手动跑一次每日 09:00 的扫描 + 推送(同一人同一规则每天只推 1 次)
+//   GET  /align-goals?year=&level=              当年的公司 / 部门 O(「对齐到」下拉 / 对齐页)
+//   POST /align-goals { level, year, title, description?, teamId?, parentObjectiveId? }   建公司 O(ADMIN)/ 部门 O(ADMIN / 部门负责人)
+//   PUT  /align-goals/:id { title?, description?, parentObjectiveId? } · DELETE /align-goals/:id(下面挂着 O → 409)
+//   PUT  /goals/:id/alignment { parentObjectiveId | null }   年度 O「对齐到」(只能指向当年的公司 / 部门 O, 否则 422)
+//   GET  /align?year=                           对齐树: 公司 O → 部门 O → 个人 O, 达成 % + 投入 h(子节点之和); 看不了的人只显示「1 人」
+//   GET  /export?scope=personal-year|team-month|week-plan&format=xlsx|docx&year=&month=&week=&userId=&team=
+//                                               导出(权限同个人页 / 团队页; 无权 403「无权导出该成员」; >5000 行按月拆表, 响应头 X-Okr-Export-Split)
 import express from 'express'
 import { internalAuth } from '../lib/auth.js'
 import { logInternalAction } from '../lib/audit.js'
@@ -65,6 +77,10 @@ import { saveNote, reviewKr, reviewHistory, canReview, loadKr } from '../service
 import { planAudit, assertCanSeePlanAudit } from '../services/okr27PlanChange.js'
 import { weekSettlement, saveWeeklyNote } from '../services/okr27Settlement.js'
 import { pushNotification } from '../lib/notify.js'
+import { myRisks, teamRisks, okr27RiskTick, parseAsOf } from '../services/okr27Risk.js'
+import { teamMemberIds } from '../services/okr27Team.js'
+import { createAlignGoal, updateAlignGoal, deleteAlignGoal, listAlignGoals, setAlignment, alignTree } from '../services/okr27Align.js'
+import { export27, SPLIT_NOTICE } from '../services/okr27Export.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -499,6 +515,109 @@ router.get('/krs/:id/reviews', async (req, res) => {
     await assertSubject(req, ownerId)
     ok(res, { ...(await reviewHistory(req.params.id)), ownerId, can: { review: await canReview(req.user, ownerId, { viaAssistant: viaAssistant(req) }) } })
   } catch (e) { fail(res, e, 'krs/reviews') }
+})
+
+// ---------------------------------------------------------------- 风险提醒(OKR-20)
+
+/** ?asOf=: 测试 / 回看某一时刻的扫描结果(只影响「现在」, 不放宽权限) */
+function asOfParam(req) {
+  const raw = req.query.asOf
+  if (raw == null || raw === '') return new Date()
+  const d = parseAsOf(raw)
+  if (!d) throw new Okr27Error('BAD_REQUEST', 'asOf 格式: YYYY-MM-DD 或 YYYY-MM-DDTHH:mm(上海时间)')
+  return d
+}
+
+router.get('/risk', async (req, res) => {
+  try { ok(res, await myRisks({ userId: req.user.id, now: asOfParam(req) })) } catch (e) { fail(res, e, 'risk') }
+})
+
+router.get('/team/risk', async (req, res) => {
+  try {
+    ok(res, await teamRisks({ viewer: req.user, teamId: req.query.team || null, now: asOfParam(req), teamAccess, teamMemberIds }))
+  } catch (e) { fail(res, e, 'team/risk') }
+})
+
+router.post('/admin/risk-tick', humanOnly('跑风险扫描'), async (req, res) => {
+  try {
+    if (!isAdmin(req)) throw new Okr27Error('GOAL_FORBIDDEN', '只有管理员能手动跑风险扫描')
+    const r = await okr27RiskTick(new Date())
+    await logInternalAction(req, 'okr27.risk.tick', { resourceType: 'okr27_period', details: { scanned: r.scanned, hits: r.hits, pushed: r.pushed, summaries: r.summaries, ms: r.ms } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'admin/risk-tick') }
+})
+
+// ---------------------------------------------------------------- 对齐视图(OKR-21)
+
+const yearParam = async (raw) => {
+  const start = await okr27StartDate()
+  const year = raw == null || raw === '' ? Math.max(Number(shanghaiDateKey().slice(0, 4)), Number(start.slice(0, 4))) : Number(raw)
+  if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Okr27Error('BAD_REQUEST', 'year 要是 2000–2999 的整数')
+  return year
+}
+
+router.get('/align-goals', async (req, res) => {
+  try { ok(res, await listAlignGoals({ viewer: req.user, year: await yearParam(req.query.year), level: req.query.level || null })) } catch (e) { fail(res, e, 'align-goals') }
+})
+
+router.post('/align-goals', humanOnly('建公司 / 部门 O'), async (req, res) => {
+  try {
+    const r = await createAlignGoal({ viewer: req.user, body: req.body || {} })
+    await logInternalAction(req, 'okr27.align.create', { resourceType: 'okr_objective', resourceId: r.id, details: { level: r.level, year: r.year, title: r.title, teamId: r.teamId, parentObjectiveId: r.parentObjectiveId } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'align-goals post') }
+})
+
+router.put('/align-goals/:id', humanOnly('改公司 / 部门 O'), async (req, res) => {
+  try {
+    const r = await updateAlignGoal({ viewer: req.user, id: req.params.id, body: req.body || {} })
+    await logInternalAction(req, 'okr27.align.update', { resourceType: 'okr_objective', resourceId: r.id, details: { title: r.title } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'align-goals put') }
+})
+
+router.delete('/align-goals/:id', humanOnly('删公司 / 部门 O'), async (req, res) => {
+  try {
+    const r = await deleteAlignGoal({ viewer: req.user, id: req.params.id })
+    await logInternalAction(req, 'okr27.align.delete', { resourceType: 'okr_objective', resourceId: r.id })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'align-goals delete') }
+})
+
+router.put('/goals/:id/alignment', humanOnly('改对齐'), async (req, res) => {
+  try {
+    const raw = req.body?.parentObjectiveId
+    const r = await setAlignment({ viewer: req.user, objectiveId: req.params.id, parentObjectiveId: raw == null || raw === '' ? null : String(raw) })
+    await logInternalAction(req, 'okr27.align.set', { resourceType: 'okr_objective', resourceId: r.objectiveId, details: { parentObjectiveId: r.parent?.id ?? null } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'goals/alignment') }
+})
+
+router.get('/align', async (req, res) => {
+  try { ok(res, await alignTree({ viewer: req.user, year: await yearParam(req.query.year) })) } catch (e) { fail(res, e, 'align') }
+})
+
+// ---------------------------------------------------------------- 导出(OKR-22)
+
+router.get('/export', async (req, res) => {
+  try {
+    const r = await export27(req.user, req.query, { viaAssistant: viaAssistant(req) })
+    const d = r.data
+    // 等审计落库再回包: 导出了谁的数据要查得到
+    await logInternalAction(req, 'okr27.export', {
+      resourceType: 'okr27_period',
+      details: { scope: d.scope, format: r.format, year: d.year, ...(d.owner ? { subjectId: d.owner.id } : {}), ...(d.month ? { month: d.month } : {}), ...(d.week ? { week: d.week } : {}), ...(d.people ? { people: d.people.length } : {}), ...(r.split ? { split: r.split } : {}) }
+    })
+    res.setHeader('Content-Type', r.contentType)
+    res.setHeader('Content-Disposition', r.disposition)
+    res.setHeader('Content-Length', r.buffer.length)
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Okr-Export-Split, X-Okr-Export-Notice')
+    if (r.split) {
+      res.setHeader('X-Okr-Export-Split', r.split)
+      res.setHeader('X-Okr-Export-Notice', encodeURIComponent(SPLIT_NOTICE))
+    }
+    res.end(r.buffer)
+  } catch (e) { fail(res, e, 'export') }
 })
 
 export default router

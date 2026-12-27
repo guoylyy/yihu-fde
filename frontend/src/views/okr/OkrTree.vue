@@ -1,7 +1,8 @@
 <template>
   <!-- 0.8.11「我的 OKR」(OKR-14): 年 → 季 → 月 → 周 四层树, 默认展开当年 / 当季 / 当月。
        每层 O / KR 带进度条(数字来自后端自动计算, OKR-12), 旁边灰字「时间已过 x%」; 落后 0–20 个百分点黄、> 20 红。
-       KR 右侧「明细」→ 抽屉(功能 · 工时 · 周规划)。年度目标没确认 → 顶部黄条「年度目标待主管确认」。员工改不了这些数字 -->
+       KR 右侧「明细」→ 抽屉(功能 · 工时 · 周规划)。年度目标没确认 → 顶部黄条「年度目标待主管确认」。员工改不了这些数字
+       0.8.15: 右上「导出」个人年度(OKR-22); 链接多「对齐 →」(OKR-21) -->
   <div class="ot" v-loading="loading" data-test="okr27-tree-page">
     <header class="ot-head">
       <div class="ot-head-text">
@@ -11,6 +12,8 @@
       <nav class="ot-links">
         <router-link to="/admin/okr/week" data-test="okr27-tree-week-link">{{ $t('okr27.week.menu') }} →</router-link>
         <router-link to="/admin/okr/goals" data-test="okr27-tree-goals-link">{{ $t('okr27.menu') }} →</router-link>
+        <router-link :to="{ path: '/admin/okr/align', query: { year } }" data-test="okr27-tree-align-link">{{ $t('okr27.align.menu') }} →</router-link>
+        <Okr27ExportButton v-if="data" :scopes="PAGE_SCOPES.tree" :year="year" :user-id="ownerQuery" />
       </nav>
     </header>
 
@@ -108,6 +111,8 @@ import Okr27TreeBar from '@/components/okr/Okr27TreeBar.vue'
 import Okr27TreeObjectives from '@/components/okr/Okr27TreeObjectives.vue'
 import Okr27KrNoteDialog from '@/components/okr/Okr27KrNoteDialog.vue'
 import Okr27KrReviewDialog from '@/components/okr/Okr27KrReviewDialog.vue'
+import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
+import { PAGE_SCOPES } from './okr27P1b.js'
 import { currentUser } from './okrPeople.js'
 import { PLAN_STATUS_TONE, START_DATE } from './okr27Week.js'
 import { defaultExpanded, periodLabel, settledLabel, weekLink, goalLink } from './okr27Tree.js'
@@ -181,7 +186,7 @@ defineExpose({ data, open, load, drawerOpen, drawerKr, openDetail, toggle, noteO
 .ot-head-text { min-width: 0; }
 .ot-title { margin: 0; font-size: 20px; }
 .ot-subtitle { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); }
-.ot-links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+.ot-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 13px; }
 .ot-links a { color: var(--el-color-primary); text-decoration: none; padding: 6px 0; }
 .ot-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ot-arrow { width: 36px; height: 36px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-bg-color); cursor: pointer; font-size: 18px; }

@@ -120,7 +120,7 @@ export async function linkableKrs(ownerId, period, calc = null) {
   const pids = [mp, qp].filter(Boolean).map(p => p.id)
   const objs = pids.length
     ? await prisma.okrObjective.findMany({
-      where: { periodId: { in: pids }, ownerId: BigInt(ownerId), status: { not: 'DROPPED' } },
+      where: { periodId: { in: pids }, ownerId: BigInt(ownerId), level: 'PERSONAL', status: { not: 'DROPPED' } },
       include: { keyResults: { orderBy: { seq: 'asc' } } },
       orderBy: { seq: 'asc' }
     })

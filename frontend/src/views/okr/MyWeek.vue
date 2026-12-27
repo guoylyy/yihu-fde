@@ -5,7 +5,8 @@
        每行「加入下周规划」(先存成下周建议); 右上「工时更新于 10:32」; 已结算的周显示结算快照。
        0.8.13: 空状态多「复制上周未完成项」; 有团队范围 / 项目负责人显示「团队 →」; 项目负责人看别人时只显示挂在自己项目上的条目(?projectId=)
        0.8.14: 过去的周顶部「结算卡」(OKR-19, 功能 / 文档 / 工时 + 补充说明); 已提交的规划「修改」(保存要原因, OKR-18), 右上「修改记录」;
-       已结算的周「修改」置灰「本周已结算，不能修改」 -->
+       已结算的周「修改」置灰「本周已结算，不能修改」
+       0.8.15: 顶部风险条(OKR-20, 只看自己时); 右上「导出」(OKR-22: 周规划明细 / 个人年度); 链接多「对齐 →」(OKR-21) -->
   <div class="mw" v-loading="loading" data-test="okr27-week-page">
     <header class="mw-head">
       <div class="mw-head-text">
@@ -16,11 +17,16 @@
         <router-link v-if="route.query.from === 'team'" :to="{ path: '/admin/okr/team-week', query: { week: weekKeyNow } }" data-test="okr27-week-back-team">‹ {{ $t('okr27.team.menu') }}</router-link>
         <router-link v-if="view?.can?.teamView" :to="{ path: '/admin/okr/team-week', query: { week: weekKeyNow } }" data-test="okr27-week-team-link">{{ $t('okr27.team.menu') }} →</router-link>
         <router-link to="/admin/okr/goals" data-test="okr27-week-goals-link">{{ $t('okr27.menu') }} →</router-link>
+        <router-link :to="{ path: '/admin/okr/align', query: { year: weekKeyNow.slice(0, 4) } }" data-test="okr27-week-align-link">{{ $t('okr27.align.menu') }} →</router-link>
         <router-link to="/admin/okr/weekly" data-test="okr27-week-legacy-link">{{ $t('okr27.week.legacy_link') }} →</router-link>
+        <Okr27ExportButton v-if="view && !view.projectScope" :scopes="PAGE_SCOPES.week" :week="weekKeyNow" :user-id="isMine ? '' : userId" />
       </nav>
     </header>
 
     <p v-if="flash" class="mw-bar is-info" role="status" data-test="okr27-week-flash">{{ flash }}</p>
+
+    <!-- 0.8.15 OKR-20 风险条: 只在看自己时显示; 保存规划后重算 -->
+    <Okr27RiskBar v-if="isMine" :reload-key="riskKey" />
 
     <div class="mw-nav">
       <button type="button" class="mw-arrow" :aria-label="$t('okr.prev_week')" :disabled="prevDisabled" data-test="okr27-week-prev" @click="shift(-1)">‹</button>
@@ -216,6 +222,9 @@ import { useIsMobile } from '@/composables/useResponsive.js'
 import Okr27PlanEditor from '@/components/okr/Okr27PlanEditor.vue'
 import Okr27PlanAuditDrawer from '@/components/okr/Okr27PlanAuditDrawer.vue'
 import Okr27SettlementCard from '@/components/okr/Okr27SettlementCard.vue'
+import Okr27RiskBar from '@/components/okr/Okr27RiskBar.vue'
+import Okr27ExportButton from '@/components/okr/Okr27ExportButton.vue'
+import { PAGE_SCOPES } from './okr27P1b.js'
 import { editButtonState, showCard } from './okr27Review.js'
 import { currentUser } from './okrPeople.js'
 import { shiftKey } from './okrUtils.js'
@@ -238,6 +247,7 @@ const prevDisabled = computed(() => isLegacyWeek(shiftKey(weekKeyNow.value, -1))
 
 const loading = ref(false)
 const loadError = ref('')
+const riskKey = ref(0)
 const notAvailable = ref(false)
 const view = ref(null)
 const actuals = ref(null)
@@ -310,6 +320,7 @@ async function load() {
 
 function onSaved(v) {
   view.value = v
+  riskKey.value++
   fde.okr27.actuals(weekKeyNow.value).then(a => { actuals.value = a }).catch(() => {})
 }
 
@@ -329,7 +340,7 @@ defineExpose({ view, actuals, load, editorOpen, unplannedOpen, preset, autoCopy,
 .mw-head-text { min-width: 0; }
 .mw-title { margin: 0; font-size: 20px; }
 .mw-subtitle { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); }
-.mw-links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+.mw-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 13px; }
 .mw-links a { color: var(--el-color-primary); text-decoration: none; padding: 6px 0; }
 .mw-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .mw-arrow { width: 36px; height: 36px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-bg-color); cursor: pointer; font-size: 18px; }

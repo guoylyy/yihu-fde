@@ -146,7 +146,7 @@ export async function reviewHistory(krId) {
 export async function reviewShare(ownerId, year) {
   const pids = (await prisma.okr27Period.findMany({ where: { year, type: { in: ['YEAR', 'QUARTER', 'MONTH'] } }, select: { id: true } })).map(p => p.id)
   if (!pids.length) return { total: 0, reviewed: 0, ratio: 0 }
-  const krs = await prisma.okrKeyResult.findMany({ where: { objective: { ownerId: BigInt(ownerId), periodId: { in: pids } } }, select: { id: true } })
+  const krs = await prisma.okrKeyResult.findMany({ where: { objective: { ownerId: BigInt(ownerId), level: 'PERSONAL', periodId: { in: pids } } }, select: { id: true } })
   if (!krs.length) return { total: 0, reviewed: 0, ratio: 0 }
   const reviewed = await prisma.okr27KrReview.findMany({ where: { krId: { in: krs.map(k => k.id) } }, select: { krId: true }, distinct: ['krId'] })
   return { total: krs.length, reviewed: reviewed.length, ratio: r4(reviewed.length / krs.length) }

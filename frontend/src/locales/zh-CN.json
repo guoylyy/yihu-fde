@@ -4340,6 +4340,72 @@
       "team_btn": "上周结算",
       "team_title": "{p0} · {p1} 结算卡",
       "readonly": "只读"
+    },
+    "risk": {
+      "rule": {
+        "KR_LAG": "① 月度 KR 落后",
+        "PLAN_UNSUBMITTED": "② 本周规划未提交",
+        "UNPLANNED_HIGH": "③ 上周计划外过多",
+        "NO_MONTH_KR": "④ 当月没有月度 KR"
+      },
+      "go": "去处理",
+      "badge": "风险 {p0}",
+      "drawer_title": "团队风险 {p0} 项（{p1} 人）",
+      "people": "{p0} 人",
+      "none": "没有人命中"
+    },
+    "export": {
+      "button": "导出",
+      "title": "导出 OKR",
+      "scope": "范围",
+      "format": "格式",
+      "scopes": {
+        "personal-year": "个人年度",
+        "team-month": "团队月度",
+        "week-plan": "周规划明细"
+      },
+      "hints": {
+        "personal-year": "{p0} 年 → 季 → 月达成 + 每周计划 vs 实际",
+        "team-month": "{p0} 每人 × 月度 KR 达成 + 工时",
+        "week-plan": "{p0} 条目、计划、实际、偏差、计划外"
+      },
+      "done": "已导出 {p0}",
+      "split": "数据较多，已按月拆成多个工作表"
+    },
+    "align": {
+      "menu": "对齐",
+      "title": "OKR 对齐",
+      "subtitle": "公司 O → 部门 O → 个人 O；每个节点显示达成 % 和投入工时（上级 = 下级之和）",
+      "to": "对齐到",
+      "none": "不对齐",
+      "not_aligned_hint": "不对齐的 O 不出现在对齐视图里",
+      "saved": "已对齐到「{p0}」",
+      "cleared": "已取消对齐",
+      "level": {
+        "COMPANY": "公司 O",
+        "DEPT": "部门 O",
+        "PERSON": "个人 O"
+      },
+      "level_label": "类型",
+      "title_label": "目标",
+      "title_ph": "例如：全年交付 40 个项目",
+      "desc_label": "说明（可选）",
+      "team_label": "部门",
+      "parent_label": "挂到公司 O（可选）",
+      "parent_none": "不挂公司 O",
+      "edit_title": "编辑目标",
+      "new_COMPANY": "新建公司 O",
+      "new_DEPT": "新建部门 O",
+      "saved_goal": "已保存",
+      "err_title": "目标要 2–200 字",
+      "err_team": "请选部门",
+      "sum_people": "对齐的人",
+      "col_hours": "投入工时",
+      "empty": "还没有公司 / 部门 O。管理员先建公司 O，部门负责人再建部门 O",
+      "people": "{p0} 人",
+      "legend": "达成 %：个人 = 他这个年度 O 的系统达成；部门 / 公司 = 下级的简单平均。投入 h：挂在这个 O（含季 / 月 KR）上的工时，上级 = 下级之和。没有权限看的人只显示「1 人」",
+      "delete_confirm": "删除「{p0}」？",
+      "deleted": "已删除"
     }
   }
 }

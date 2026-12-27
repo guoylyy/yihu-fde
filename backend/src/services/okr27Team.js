@@ -88,7 +88,7 @@ export async function projectScopeFor(viewer, ownerId, wk, projectId = null) {
 }
 
 /** TEAM 模式的人: ADMIN = 在职工程师 / 组长 / 经理(免提交除外)+ 本周有规划的人; 其余 = 主管评分范围 */
-async function teamPeople(acc, wk) {
+export async function teamPeople(acc, wk) {
   if (!acc.isAdmin) return new Set(acc.scope)
   const exempt = await exemptIds()
   const [us, plans] = await Promise.all([
@@ -113,7 +113,7 @@ async function filterOptions(viewer, acc) {
   return { teams: teams.map(t => ({ id: String(t.id), name: t.name })), projects: projects.map(p => ({ id: String(p.id), name: p.name, code: p.code })) }
 }
 
-async function teamMemberIds(teamId) {
+export async function teamMemberIds(teamId) {
   const t = await prisma.team.findFirst({ where: { id: BigInt(teamId), deletedAt: null }, select: { id: true, leaderId: true, members: { select: { userId: true } } } })
   if (!t) return null
   const ids = new Set(t.members.map(m => String(m.userId)))

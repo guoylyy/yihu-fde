@@ -4340,6 +4340,72 @@
       "team_btn": "Last week's card",
       "team_title": "{p0} · {p1} settlement card",
       "readonly": "Read-only"
+    },
+    "risk": {
+      "rule": {
+        "KR_LAG": "① Monthly KR behind",
+        "PLAN_UNSUBMITTED": "② Weekly plan not submitted",
+        "UNPLANNED_HIGH": "③ Too much unplanned time last week",
+        "NO_MONTH_KR": "④ No monthly KR this month"
+      },
+      "go": "Fix it",
+      "badge": "Risks {p0}",
+      "drawer_title": "Team risks: {p0} ({p1} people)",
+      "people": "{p0} people",
+      "none": "Nobody"
+    },
+    "export": {
+      "button": "Export",
+      "title": "Export OKR",
+      "scope": "Scope",
+      "format": "Format",
+      "scopes": {
+        "personal-year": "Personal year",
+        "team-month": "Team month",
+        "week-plan": "Weekly plan detail"
+      },
+      "hints": {
+        "personal-year": "{p0}: year → quarter → month progress + weekly plan vs actual",
+        "team-month": "{p0}: each person × monthly KR progress + hours",
+        "week-plan": "{p0}: items, planned, actual, variance, unplanned"
+      },
+      "done": "Exported {p0}",
+      "split": "Lots of data, split into one sheet per month"
+    },
+    "align": {
+      "menu": "Alignment",
+      "title": "OKR alignment",
+      "subtitle": "Company O → department O → personal O; each node shows progress and hours (parent = sum of children)",
+      "to": "Align to",
+      "none": "Not aligned",
+      "not_aligned_hint": "Objectives that are not aligned do not appear in the alignment view",
+      "saved": "Aligned to \"{p0}\"",
+      "cleared": "Alignment removed",
+      "level": {
+        "COMPANY": "Company O",
+        "DEPT": "Department O",
+        "PERSON": "Personal O"
+      },
+      "level_label": "Type",
+      "title_label": "Objective",
+      "title_ph": "e.g. Deliver 40 projects this year",
+      "desc_label": "Description (optional)",
+      "team_label": "Department",
+      "parent_label": "Under company O (optional)",
+      "parent_none": "No company O",
+      "edit_title": "Edit objective",
+      "new_COMPANY": "New company O",
+      "new_DEPT": "New department O",
+      "saved_goal": "Saved",
+      "err_title": "Objective must be 2–200 characters",
+      "err_team": "Pick a department",
+      "sum_people": "People aligned",
+      "col_hours": "Hours",
+      "empty": "No company or department objectives yet. An admin creates the company O first, then department leads add theirs",
+      "people": "{p0} people",
+      "legend": "Progress: personal = system progress of that yearly O; department / company = simple average of children. Hours: time logged on that O (including quarter / month KRs); parent = sum of children. People you cannot view show as \"1 person\"",
+      "delete_confirm": "Delete \"{p0}\"?",
+      "deleted": "Deleted"
     }
   }
 }

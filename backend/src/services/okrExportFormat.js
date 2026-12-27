@@ -177,7 +177,12 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 /** Word: 标题 + 每人 / 每个 O 一段 → Buffer */
 export async function renderDocx(data) {
-  const body = docxOutline(data).map(paragraph).join('')
+  return renderDocxOutline(docxOutline(data))
+}
+
+/** 0.8.15: 任意段落串([{ style: Heading1|Heading2|Heading3|Normal, text, bullet? }])→ docx Buffer(okr27 导出复用) */
+export async function renderDocxOutline(outline) {
+  const body = outline.map(paragraph).join('')
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document ${W_NS}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`
   const zip = new JSZip()

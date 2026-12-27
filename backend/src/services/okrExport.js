@@ -173,7 +173,7 @@ function objectiveRow(o, { projects, blockerNames, updatesByKr, today, showManag
 const SCOPE_ASCII = { team: 'team', person: 'person', project: 'project' }
 
 /** 去掉文件名里不能出现的字符 */
-const safeName = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+export const safeName = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
 
 /** { ascii, utf8 }: OKR-2026-W48-team.xlsx / OKR-2026-W48-团队.xlsx */
 export function exportFileNames(data, format) {

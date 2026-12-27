@@ -190,7 +190,7 @@ import { ArrowDown, Bell, User, Document, Avatar, UserFilled, List, DataAnalysis
 // 0.7.0 P2-b 铃铛「查看全部」去完整通知列表(通知菜单已摘, 直连 /admin/notifications 是「已并入顶栏铃铛」提示页)
 import { NOTIFICATIONS_FULL_LIST } from './retired/retiredModules.js'
 import { buildNav, activeMenuPath, DEFAULT_OPENEDS } from './navMenu.js'
-const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Timer, Notebook, Stamp, Flag, Calendar }
+const NAV_ICONS = { User, Document, Avatar, UserFilled, List, DataAnalysis, Reading, Key, Setting, Checked, Guide, Opportunity, OfficeBuilding, Aim, Timer, Notebook, Stamp, Flag, Calendar, Connection }
 import { fde } from '@/api/index.js'
 import LangSwitch from '@/components/common/LangSwitch.vue'
 import { can as permCan, refreshMyPermissions, clearMyPermissions } from '@/api/permissions.js'

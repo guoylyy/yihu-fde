@@ -28,6 +28,7 @@ import { managersOf, assertCanDecide, isSelfDecide, SELF_DECIDE_MARK } from './o
 import { exemptIds } from './okrExempt.js'
 import { findPeriod, periodView } from './okr27Periods.js'
 import { computeOwnerYear, calcView } from './okr27Calc.js'
+import { alignmentsOf } from './okr27Align.js'
 import {
   Okr27Error, GOAL_LEVELS, YEAR_READY_STATES, AUTO_KR_READONLY_MSG, isAutoMetric, parsePeriodKey, periodKey,
   normalizeGoals, throwGoalErrors, defaultChildTarget, effectiveRollupWeights, openDateOf, nextMonthHintWindow,
@@ -91,7 +92,7 @@ export async function assertCanView(viewer, owner, { viaAssistant = false } = {}
 
 function loadSet(db, periodId, ownerId) {
   return db.okrObjective.findMany({
-    where: { periodId: BigInt(periodId), ownerId: BigInt(ownerId) },
+    where: { periodId: BigInt(periodId), ownerId: BigInt(ownerId), level: 'PERSONAL' },
     include: { keyResults: true },
     orderBy: { seq: 'asc' }
   })
@@ -126,7 +127,7 @@ async function requirementOf(db, level, period, ownerId) {
     const ok = !!st && YEAR_READY_STATES.includes(st.status)
     return { ok, error: ok ? null : 'YEAR_REQUIRED', message: ok ? null : '没有年度目标，不能建季度目标', hint: ok ? null : '请先提交年度目标' }
   }
-  const n = parent ? await db.okrKeyResult.count({ where: { objective: { periodId: parent.id, ownerId: BigInt(ownerId) } } }) : 0
+  const n = parent ? await db.okrKeyResult.count({ where: { objective: { periodId: parent.id, ownerId: BigInt(ownerId), level: 'PERSONAL' } } }) : 0
   const q = quarterOfMonth(period.seq)
   return { ok: n > 0, error: n > 0 ? null : 'QUARTER_REQUIRED', message: n > 0 ? null : '没有季度目标，不能建月度目标', hint: n > 0 ? null : `请先建 Q${q} 季度目标` }
 }
@@ -230,7 +231,7 @@ async function nextMonthHint(db, ownerId, today) {
   const nx = nextMonthHintWindow(today)
   if (!nx) return null
   const p = await db.okr27Period.findUnique({ where: { type_year_seq: { type: 'MONTH', year: nx.year, seq: nx.seq } } })
-  const n = p ? await db.okrKeyResult.count({ where: { objective: { periodId: p.id, ownerId: BigInt(ownerId) } } }) : 0
+  const n = p ? await db.okrKeyResult.count({ where: { objective: { periodId: p.id, ownerId: BigInt(ownerId), level: 'PERSONAL' } } }) : 0
   return n ? null : { period: periodKey({ type: 'MONTH', ...nx }), exists: !!p }
 }
 
@@ -252,6 +253,11 @@ export async function goalsView({ viewer, viaAssistant = false, ownerId, level, 
   const isAdmin = isAdminUser(viewer)
   const calc = objs.length ? await computeOwnerYear(owner.id, period.year, { now }).catch((e) => { console.error('[okr27 goalsView calc]', e); return null }) : null
   const views = objs.map(o => objectiveView(o, rollup, calc))
+  // 0.8.15 OKR-21: 年度 O 的「对齐到」(公司 / 部门 O; 没对齐 = null)
+  if (year && views.length) {
+    const al = await alignmentsOf(views.map(v => v.id))
+    for (const v of views) v.alignment = al.get(v.id) ?? null
+  }
   const cp = calc?.periods.get(String(period.id))
   // 0.8.13 年度自动锁定: 锁定日(okr27.yearLockDate)与这个人什么时候会被锁(提交 / 确认后才有)
   let autoLock = null
@@ -280,7 +286,9 @@ export async function goalsView({ viewer, viaAssistant = false, ownerId, level, 
       lock: year && !viaAssistant && isAdmin && ['SUBMITTED', 'CONFIRMED'].includes(status),
       requestChange: year && actor && status === 'LOCKED' && !pending,
       viewAudit: mine || scopeCovers(scope, owner.id),
-      proxy
+      proxy,
+      // 0.8.15 OKR-21「对齐到」下拉: 本人 / 代管 / ADMIN(锁定后也能改, 对齐不影响达成计算)
+      align: year && !viaAssistant && (mine || proxy || isAdmin)
     }
   }
 }
@@ -623,7 +631,7 @@ export async function goalTeam({ viewer, period }) {
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids.map(BigInt) }, deletedAt: null }, select: USER_SELECT }) : []
   const byOwner = new Map(states.map(s => [String(s.ownerId), s]))
   const counts = users.length
-    ? await prisma.okrObjective.findMany({ where: { periodId: period.id, ownerId: { in: users.map(u => u.id) } }, select: { ownerId: true, _count: { select: { keyResults: true } } } })
+    ? await prisma.okrObjective.findMany({ where: { periodId: period.id, level: 'PERSONAL', ownerId: { in: users.map(u => u.id) } }, select: { ownerId: true, _count: { select: { keyResults: true } } } })
     : []
   const isAdmin = isAdminUser(viewer)
   const order = { SUBMITTED: 0, DRAFT: 1, CONFIRMED: 2, LOCKED: 3 }

@@ -81,7 +81,14 @@ export const ERR = Object.freeze({
   NOTE_INVALID: { code: 8437, status: 422 },
   CHANGE_REASON_REQUIRED: { code: 8438, status: 422 },
   PLAN_AUDIT_FORBIDDEN: { code: 8439, status: 403 },
-  WEEK_NOT_STARTED: { code: 8440, status: 409 }
+  WEEK_NOT_STARTED: { code: 8440, status: 409 },
+  // 0.8.15 P1-b: 对齐(OKR-21)、导出(OKR-22)
+  ALIGN_INVALID: { code: 8441, status: 422 },
+  ALIGN_FORBIDDEN: { code: 8442, status: 403 },
+  ALIGN_GOAL_INVALID: { code: 8443, status: 422 },
+  ALIGN_IN_USE: { code: 8444, status: 409 },
+  EXPORT_FORBIDDEN: { code: 8445, status: 403 },
+  EXPORT_INVALID: { code: 8446, status: 400 }
 })
 
 export class Okr27Error extends OkrRuleError {

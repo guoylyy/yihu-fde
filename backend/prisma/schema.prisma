@@ -1492,6 +1492,10 @@ model OkrObjective {
   blockerOwnerId BigInt?   @map("blocker_owner_id") // 卡在谁那里(userId)
   blockerDueDate DateTime? @map("blocker_due_date") @db.Date // 依赖截止日; 到期提醒按它扫
   riskLevel      String    @default("LOW") @map("risk_level") @db.VarChar(10) // LOW|MEDIUM|HIGH
+  // 0.8.15 OKR-21 对齐: PERSONAL(个人, 默认)| DEPT(部门年度 O, teamId = 部门)| COMPANY(公司年度 O)。
+  // 公司 / 部门 O 挂年度 period, ownerId = 创建人; 个人目标的所有查询都按 level = PERSONAL 过滤
+  level          String    @default("PERSONAL") @db.VarChar(10)
+  teamId         BigInt?   @map("team_id")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -1506,6 +1510,7 @@ model OkrObjective {
   @@index([periodId, ownerId])
   @@index([ownerId])
   @@index([blockerDueDate])
+  @@index([level, periodId])
   @@map("okr_objectives")
 }
 
@@ -1953,6 +1958,33 @@ model Okr27WeeklyNote {
   @@unique([userId, periodId])
   @@index([periodId])
   @@map("okr27_weekly_notes")
+}
+
+// 0.8.15 OKR-21 对齐关系: 个人年度 O → 公司 / 部门 O, 部门 O → 公司 O(一个 O 最多对齐一个上级; 只能指向当年的公司 / 部门 O)
+model Okr27Alignment {
+  id                BigInt   @id @default(autoincrement())
+  objectiveId       BigInt   @unique @map("objective_id")
+  parentObjectiveId BigInt   @map("parent_objective_id")
+  createdBy         BigInt   @map("created_by")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@index([parentObjectiveId])
+  @@map("okr27_alignments")
+}
+
+// 0.8.15 OKR-20 风险提醒推送记录: 同一人同一规则同一天(上海)最多推 1 次(唯一键); rule = KR_LAG|PLAN_UNSUBMITTED|UNPLANNED_HIGH|NO_MONTH_KR|SUMMARY(主管汇总)
+model Okr27RiskPush {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt   @map("user_id")
+  rule      String   @db.VarChar(20)
+  day       DateTime @db.Date
+  detail    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, rule, day])
+  @@index([day])
+  @@map("okr27_risk_pushes")
 }
 
 // OKR 5.0: O 挂项目(一个 O 可挂多个项目, 空 = 个人发展类 O)。结构化归属, 与 okr_project_docs(叙述)并存。

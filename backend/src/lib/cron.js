@@ -14,6 +14,7 @@ import { okr27PlanTick, okr27PlanSettleTick } from '../services/okr27Plan.js'
 import { okr27KrSettleTick, okr27CalcTick } from '../services/okr27Calc.js'
 import { weeklySwitchOf } from '../services/okr27Switch.js'
 import { okr27YearLockTick } from '../services/okr27YearLock.js'
+import { okr27RiskTick, riskTickDue } from '../services/okr27Risk.js'
 import { isoWeekOf } from '../services/okrRules.js'
 
 let started = false
@@ -82,6 +83,18 @@ export function startCronJobs() {
   }
   setTimeout(() => runWithCatch('okr27YearLock', yearLock), 40 * 1000)
   setInterval(() => runWithCatch('okr27YearLock', yearLock), 60 * 60 * 1000)
+
+  // 0.8.15 OKR-20 风险提醒: 每天 09:00(上海)扫一次 —— 每 10 分钟检查, 09:00 后当天第一次才跑。
+  // 命中推本人(每条规则一条)、汇总推主管; 同一人同一规则同一天只推 1 次(okr27_risk_pushes 唯一键), 重启后当天再跑也不重发
+  let lastRiskDay = null
+  const riskTick = () => {
+    const { due, day } = riskTickDue(new Date(), lastRiskDay)
+    if (!due) return null
+    lastRiskDay = day
+    return okr27RiskTick()
+  }
+  setTimeout(() => runWithCatch('okr27Risk', riskTick), 45 * 1000)
+  setInterval(() => runWithCatch('okr27Risk', riskTick), 10 * 60 * 1000)
 
   // OKR 6.0 卡点到期提醒: 启动 10 分钟后一次, 之后每 24 小时。扫依赖截止日 ≤ 今天且 O 未完成的, 通知负责人与卡点人;
   // 按通知表去重(同一 O 同一天每人最多一条), 重启不重发。顺带把阶段逾期的阶段型 KR 推成 AT_RISK

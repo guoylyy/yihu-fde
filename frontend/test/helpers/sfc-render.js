@@ -8,6 +8,7 @@ import { parse, compileTemplate } from '@vue/compiler-sfc'
 import { i18n } from '../../src/i18n/index.js'
 import { selfCell } from '../../src/views/okr/okrClose.js'
 import { editButtonState, showCard } from '../../src/views/okr/okr27Review.js'
+import { PAGE_SCOPES, defaultMonth } from '../../src/views/okr/okr27P1b.js'
 
 export function compileView(relPath) {
   const file = new URL(`../../src/${relPath}`, import.meta.url)
@@ -24,7 +25,9 @@ const passthrough = { setup: (_, { slots }) => () => Vue.h('div', slots.default?
 const STUBS = ['el-input', 'el-button', 'el-tag', 'el-progress', 'el-avatar', 'el-skeleton', 'el-empty', 'el-tooltip',
   'el-dialog', 'el-radio-group', 'el-radio-button', 'el-select', 'el-option', 'el-form', 'el-form-item', 'el-icon',
   'LoadError', 'router-link', 'TaskDetailDialog', 'el-date-picker', 'el-checkbox', 'el-switch', 'Okr27CopyLastDialog', 'Okr27SuggestPanel',
-  'Okr27SettlementCard', 'Okr27PlanAuditDrawer', 'Okr27KrNoteDialog', 'Okr27KrReviewDialog', 'Okr27ChangeReasonDialog']
+  'Okr27SettlementCard', 'Okr27PlanAuditDrawer', 'Okr27KrNoteDialog', 'Okr27KrReviewDialog', 'Okr27ChangeReasonDialog',
+  // 0.8.15 P1-b
+  'el-drawer', 'el-radio', 'Okr27RiskBar', 'Okr27ExportButton', 'Okr27TeamRisk', 'Okr27AlignSelect', 'Okr27AlignGoalDialog']
 
 // OKR 前端第五批(导出 / 连续未达成)在 MyOkr / TeamOkr / O 卡里加的 setup 名字: 给「什么都没有」的缺省值,
 // 老用例手给的 state 不用逐个补; 新用例自己传值覆盖(决策 / 团队风险面板 / 项目导出已在精简第二轮下线)
@@ -77,9 +80,12 @@ export const OKR27_P1A_DEFAULTS = {
   changeOpen: false, changeDiff: [], changeBusy: false, onChangeConfirm() {}
 }
 
+// 0.8.15 P1-b 风险条 / 导出 / 对齐在「我的本周」、团队页、树里加的 setup 名字
+export const OKR27_P1B_DEFAULTS = { riskKey: 0, PAGE_SCOPES, defaultMonth }
+
 /** 渲染; el-table 把 data 逐行喂给列的默认插槽, 列头插槽也渲染(看 tooltip 文案) */
 export async function renderView(render, state, extra = {}) {
-  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...TIMELINE_DEFAULTS, ...OKR27_B2_DEFAULTS, ...OKR27_P1A_DEFAULTS, ...state }) })
+  const app = Vue.createSSRApp({ render, setup: () => ({ ...FE5_DEFAULTS, ...CONFIRM_DEFAULTS, ...CLOSE_DEFAULTS, ...LIMIT_DEFAULTS, ...FN_DIALOG_DEFAULTS, ...TIMELINE_DEFAULTS, ...OKR27_B2_DEFAULTS, ...OKR27_P1A_DEFAULTS, ...OKR27_P1B_DEFAULTS, ...state }) })
   app.use(i18n) // 测试环境语言为 en(Node 没有中文浏览器语言)
   for (const name of STUBS) app.component(name, passthrough)
   // extra: { 组件名: 组件 | true(透传 div) }, 给页面里自带的子组件(如 OkrWeekBar)用
