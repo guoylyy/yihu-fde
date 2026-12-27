@@ -15,6 +15,8 @@ import { logStatusChange } from '../../services/deliveryLog.js'   // 0.7.0 P1-c 
 import { locateFunction, INTERACTION_MAX, timelineSummary } from '../../services/requirementDocs.js'   // 0.7.4 功能 → 文档原文定位; 0.8.1 交互要求上限
 import { logInternalAction } from '../../lib/audit.js'
 import { assignableUsers } from '../../services/assignable.js'   // 0.7.9 快速指派候选人
+import { evidenceCounts, missingEvidence } from './task-acceptance.js'   // 0.8.21 验收材料
+import { EVIDENCE_REQUIRED_MESSAGE } from '../../services/taskAcceptance.js'
 
 /**
  * 0.7.4 requirementDocId 查询参数: 逗号分隔多值; 'none' = 手工创建(没挂文档)的功能。
@@ -100,6 +102,15 @@ export function verifyBlocked(user, task) {
   if (!['ADMIN', 'MANAGER'].includes(user?.role)) return '验收是经理的动作：只有项目经理或管理员能把任务置为已验收'
   if (task.status !== 'DONE') return `只有生产完成(DONE)的任务才能验收，当前是 ${task.status}`
   return null
+}
+
+/**
+ * 0.8.21 进入 VERIFIED 的硬校验: 必须有 ≥1 个未删的验收材料(截图 / 视频); 已经是 VERIFIED 的存量不查。
+ * 422 ACCEPTANCE_EVIDENCE_REQUIRED(code 8394), data.missing = 缺材料的功能 id
+ */
+export const EVIDENCE_REQUIRED = { status: 422, code: 8394, error: 'ACCEPTANCE_EVIDENCE_REQUIRED' }
+export function sendEvidenceRequired(res, missing, message = EVIDENCE_REQUIRED_MESSAGE) {
+  return res.status(EVIDENCE_REQUIRED.status).json({ code: EVIDENCE_REQUIRED.code, error: EVIDENCE_REQUIRED.error, message, data: { missing: missing.map(String) } })
 }
 
 /** 0.5.4 抢单/状态竞争失败的 409 响应体(code 9010): 带当前状态与负责人姓名; 任务已不存在返回 null */
@@ -352,6 +363,8 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
       taskStartedAt: new Map(list.map(t => [t.id, { startedAt: t.startedAt }]))
     })
 
+    const evidenceMap = await evidenceCounts(taskIds)   // 0.8.21 验收材料条数(未删)
+
     const statMap = {}
     for (const s of subtaskStats) {
       const k = String(s.taskId)
@@ -366,6 +379,7 @@ router.get('/', requirePermission('task.view'), async (req, res) => {
         ? { id: engMap.get(String(t.assigneeId)).id, name: engMap.get(String(t.assigneeId)).user.name, userId: engMap.get(String(t.assigneeId)).user.id }
         : null,
       subtaskStats: statMap[String(t.id)] || { total: 0, done: 0 },
+      acceptanceFileCount: evidenceMap.get(String(t.id)) || 0,   // 0.8.21
       // 0.5.0: actualHours 是任务上人填的实际工时; 旧工时表的已审批之和改名 timesheetHours(只读历史)
       actualHours: hoursOut(t.actualHours),
       timesheetHours: hourMap[String(t.id)] || 0,   // v2.1.7(#494) 任务实耗(已审批工时)
@@ -658,6 +672,9 @@ router.patch('/bulk', requirePermission('task.edit'), async (req, res) => {
     if (set.status === 'VERIFIED') {
       const blocked = tasks.filter(t => t.status !== 'VERIFIED').map(t => ({ id: String(t.id), reason: verifyBlocked(req.user, t) })).filter(x => x.reason)
       if (blocked.length) return res.status(403).json({ code: 9003, message: `${blocked.length} 条不能置为已验收`, data: { blocked } })
+      // 0.8.21 每条都要有验收材料, 缺一条整批不改
+      const missing = await missingEvidence(tasks.filter(t => t.status !== 'VERIFIED').map(t => t.id))
+      if (missing.length) return sendEvidenceRequired(res, missing, `${missing.length} 条功能还没有验收材料：${EVIDENCE_REQUIRED_MESSAGE}`)
     }
     let assigneeName = null
     if (set.assigneeUserId) {
@@ -762,14 +779,15 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     const wantAssets = hasPermission(req.user, 'asset.view') && isModuleEnabled('assets')
     // v2.8.0(#1143) 路径图: 上下游依赖 + blockedBy(Agent 取任务时知道谁挡着它)
     // 0.7.0 P1-b2 所属需求文档(功能从哪份文档确认入库), 详情页顶部「所属需求文档：RD-000x · 标题」回跳用
-    const [agg, participants, suggestedAssets, neighbors, requirementDoc] = await Promise.all([
+    const [agg, participants, suggestedAssets, neighbors, requirementDoc, acceptanceFileCount] = await Promise.all([
       prisma.timesheet.aggregate({ where: { taskId: id, status: 'APPROVED', deletedAt: null }, _sum: { hours: true }, _count: { _all: true } }),
       prisma.timesheet.groupBy({ by: ['engineerId'], where: { taskId: id, status: 'APPROVED', deletedAt: null } }),
       wantAssets ? suggestAssets(taskContextText(task)) : [],
       loadTaskNeighbors(id),
       task.requirementDocId
         ? prisma.requirementDoc.findFirst({ where: { id: task.requirementDocId }, select: { id: true, docNo: true, title: true, version: true, status: true, contentMd: true, deletedAt: true } })
-        : null
+        : null,
+      prisma.taskAcceptanceFile.count({ where: { taskId: id, deletedAt: null } })   // 0.8.21
     ])
     // 0.7.7 来源文档已删除 / 作废后解除绑定: 仍给原文档号
     const detachedRaw = !task.requirementDocId && task.detachedDocId
@@ -796,7 +814,7 @@ router.get('/:id', requirePermission('task.view'), async (req, res) => {
     })
     let activeWork = fallbackActiveWork(task, activeWorkMap.get(String(id)))
     if (!isInternalView(req.user)) activeWork = redactActiveWork(activeWork)
-    res.json({ code: 0, data: { ...task, assignee, ...actual, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc: reqDocOut, ...detachedDocOut(task, detachedRaw) } })
+    res.json({ code: 0, data: { ...task, assignee, ...actual, acceptanceFileCount, suggestedAssets, ...neighbors, blocked: neighbors.blockedBy.length > 0, activeWork, requirementDoc: reqDocOut, ...detachedDocOut(task, detachedRaw) } })
   } catch (e) {
     res.status(500).json({ code: 9001, message: e.message })
   }
@@ -948,6 +966,7 @@ router.put('/:id', requirePermission('task.edit'), async (req, res) => {
       if (status === 'VERIFIED' && existing.status !== 'VERIFIED') {
         const why = verifyBlocked(req.user, existing)
         if (why) return res.status(403).json({ code: 9003, message: why })
+        if ((await missingEvidence([id])).length) return sendEvidenceRequired(res, [id])   // 0.8.21
       }
       data.status = status
       if (status === 'DONE' && !existing.completedAt) data.completedAt = new Date()
@@ -1133,6 +1152,8 @@ router.post('/batch-verify', requirePermission('task.changeStatus'), async (req,
       if (!task) { failed.push({ id: String(id), reason: '任务不存在' }); continue }
       const why = verifyBlocked(req.user, task)
       if (why) { failed.push({ id: String(id), reason: why }); continue }
+      // 0.8.21 没有验收材料的跳过, 其余照常验收
+      if ((await missingEvidence([id])).length) { failed.push({ id: String(id), reason: EVIDENCE_REQUIRED_MESSAGE, error: EVIDENCE_REQUIRED.error }); continue }
       await prisma.task.update({ where: { id }, data: { status: 'VERIFIED', ...(task.status !== 'VERIFIED' ? { verifiedAt: new Date() } : {}) } })
       await logStatusChange(prisma, { taskId: id, from: task.status, to: 'VERIFIED', operatorId: req.user.userId ?? req.user.id })   // DONE→VERIFIED 不重复记完成
       await recordActivity({
@@ -1200,6 +1221,7 @@ router.post('/:id/status', requirePermission('task.changeStatus'), async (req, r
     if (status === 'VERIFIED' && existing.status !== 'VERIFIED') {
       const why = verifyBlocked(req.user, existing)
       if (why) return res.status(403).json({ code: 9003, message: why })
+      if ((await missingEvidence([id])).length) return sendEvidenceRequired(res, [id])   // 0.8.21
     }
 
     const data = {

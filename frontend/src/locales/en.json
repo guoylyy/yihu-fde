@@ -4521,5 +4521,35 @@
       "kr_title": "KR",
       "submit_bar_hint": "Planned {p0} / available {p1}"
     }
+  },
+  "taskEvidence": {
+    "title": "Acceptance evidence ({n})",
+    "upload": "Upload",
+    "empty": "No acceptance evidence yet. Upload screenshots or videos as evidence before marking this feature accepted",
+    "legacy": "This feature was accepted before evidence was required; no acceptance evidence was kept",
+    "hint": "Images jpg / png / webp / gif up to 10MB each, videos mp4 / mov / webm up to 200MB each; at most {max} per feature, {left} left",
+    "full": "Limit of {max} reached — delete unused ones first",
+    "delete": "Delete",
+    "delete_title": "Delete evidence",
+    "delete_confirm": "This cannot be undone. Delete \"{name}\"?",
+    "deleted": "Deleted",
+    "uploaded": "Uploaded {n} evidence file(s)",
+    "st_pending": "Waiting",
+    "retry": "Retry",
+    "remove_from_queue": "Remove",
+    "err_type": "\"{name}\": file type{ext}can't be used as evidence. Images: jpg / jpeg / png / webp / gif; videos: mp4 / mov / webm",
+    "err_size_image": "\"{name}\" is {size}, over the {max} image limit",
+    "err_size_video": "\"{name}\" is {size}, over the {max} video limit",
+    "err_count": "Over the limit: at most {max} evidence files per feature",
+    "play": "Play",
+    "image_of": "{i} of {n}",
+    "prev": "Previous",
+    "next": "Next",
+    "load_error": "Failed to load acceptance evidence",
+    "required_before_verify": "Upload acceptance evidence (screenshot or video) before marking this feature accepted",
+    "uploaded_by": "Uploaded by {name}",
+    "list_badge": "Evidence {n}",
+    "list_pending": "Evidence needed",
+    "card_badge_title": "{n} evidence file(s)"
   }
 }

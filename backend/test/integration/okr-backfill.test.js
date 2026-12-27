@@ -72,8 +72,12 @@ describe('周 OKR 补录(接口, 本年真实的过去周)', () => {
     if (weeks.length < 4) skipReason = `本年可用的空过去周不足 4 个(当前 ${weekKey(isoWeekOf())}), 跳过接口层补录用例`
     // 0.8.10 OKR-16: 新旧切换后本年真实的周都已归档(2026)或停用(2027 起), 周 OKR 不再能补录 —— 接口层用例跳过,
     // 切换本身由 okr27-switch.test.js 验证; 下面「服务层, 注入时间」的用例照跑
-    const probe = await a.get(`/api/okr/my?week=${weekKey(isoWeekOf())}`)
-    if (probe.data?.weeklySwitch?.state) skipReason = `OKR-16 切换后本年的周 OKR 只读(${probe.data.weeklySwitch.state}), 跳过接口层补录用例`
+    // 0.8.21: 只看「本周」不够 —— 2026-W53 是跨切换日的过渡周(0.8.12 起可写, state=null), 进入 W53 后本周探测不再跳过,
+    // 但用例写的是过去的周(都已 ARCHIVED)。所以本周 + 要用到的过去周一起探测, 任何一周只读就跳过
+    for (const w of [isoWeekOf(), ...weeks]) {
+      const probe = await a.get(`/api/okr/my?week=${weekKey(w)}`)
+      if (probe.data?.weeklySwitch?.state) { skipReason = `OKR-16 切换后 ${weekKey(w)} 的周 OKR 只读(${probe.data.weeklySwitch.state}), 跳过接口层补录用例`; break }
+    }
   })
 
   after(async () => {

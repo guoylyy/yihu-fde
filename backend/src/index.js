@@ -22,6 +22,7 @@ import projectSummaryRouter from './routes/fde/project-summary.js'
 import projectRecordsRouter from './routes/fde/project-records.js'
 import requirementDocsRouter from './routes/fde/requirement-docs.js'
 import { attachmentsRouter as reqdocAttachmentsRouter } from './routes/fde/reqdoc-attachments.js'
+import { taskAcceptanceRouter, acceptanceFilesRouter } from './routes/fde/task-acceptance.js'
 import reqdocAcceptanceRouter from './routes/fde/reqdoc-acceptance.js'
 import deliveryRouter from './routes/fde/delivery.js'
 import decompositionRouter from './routes/fde/decomposition.js'
@@ -128,6 +129,8 @@ app.use('/api/fde/requirement-docs', requirementDocsRouter) // 0.7.0 P1-a 需求
 app.use('/api/fde/attachments', reqdocAttachmentsRouter) // 0.8.2 需求文档附件: 下载 / 删除
 app.use('/api/fde/delivery', deliveryRouter) // 0.7.0 P1-c 交付三视图 / 交付清单 / 历史迁移
 app.use('/api/fde/decomposition', decompositionRouter)
+app.use('/api/fde/tasks/:id/acceptance-files', taskAcceptanceRouter) // 0.8.21 功能验收材料(列表 / 上传), 挂在任务路由前
+app.use('/api/fde/acceptance-files', acceptanceFilesRouter) // 0.8.21 验收材料查看(Range) / 删除
 app.use('/api/fde/tasks', tasksRouter)
 app.use('/api/fde/subtasks', subtasksRouter)
 app.use('/api/fde/task-dependencies', taskDependenciesRouter)

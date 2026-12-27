@@ -599,6 +599,9 @@ export const fde = {
     // v1.4.x 任务附件
     addAttachment: (id, data) => request(`/api/fde/tasks/${id}/attachments`, { method: 'POST', body: JSON.stringify(data) }),
     removeAttachment: (attId) => request(`/api/fde/tasks/attachments/${attId}`, { method: 'DELETE' }),
+    // 0.8.21 验收材料(图片 / 视频): 列表里每条 url 已带 30 分钟短票(<img> / <video> 直接用); 上传走 taskEvidence.js 的 XHR(要进度)
+    acceptanceFiles: (id) => request(`/api/fde/tasks/${id}/acceptance-files`),
+    removeAcceptanceFile: (aid) => request(`/api/fde/acceptance-files/${aid}`, { method: 'DELETE' }),
     // v2.12.0(#1261) 运行事件流（派工+巡检）
     runTimeline: (id) => request(`/api/fde/tasks/${id}/run-timeline`),
     // 0.7.9 快速指派候选人: 项目成员 + 本部门工程师(projectIds 可多个, 批量跨项目时取并集)

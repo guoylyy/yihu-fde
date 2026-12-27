@@ -116,6 +116,10 @@
                 <li v-for="(a, i) in acList" :key="i"><span v-if="a.acNo" class="ac-no">{{ a.acNo }}</span>{{ a.text }}</li>
               </ol>
             </el-col>
+            <!-- 0.8.21 验收材料(截图 / 视频): 紧跟验收标准, 单独成区; 标「已验收」前至少要有 1 份 -->
+            <el-col :span="24">
+              <TaskEvidence ref="evidenceRef" :key="task.id" :task-id="task.id" :task-status="task.status" @changed="onEvidenceChanged" />
+            </el-col>
             <el-col :span="24" v-if="task.description" style="margin-top: 12px;">
               <div class="info-label">{{ $t('common.description') }}</div>
               <div class="info-value md-body" v-html="renderedDescription"></div>
@@ -239,6 +243,7 @@ import ActiveWorkBadge from '@/components/common/ActiveWorkBadge.vue'   // v2.12
 import QuickAssignee from '@/components/admin/quick/QuickAssignee.vue'   // 0.7.9 弹窗里直接改负责人 / 完成时间 / 优先级
 import QuickDate from '@/components/admin/quick/QuickDate.vue'
 import QuickPriority from '@/components/admin/quick/QuickPriority.vue'
+import TaskEvidence from '@/components/admin/TaskEvidence.vue'   // 0.8.21 验收材料
 import { docLinkOf, excerptText, voidedSource } from '@/utils/taskDocSource.js'   // 0.7.4
 
 const props = defineProps({
@@ -493,8 +498,22 @@ watch(() => [props.modelValue, props.taskId], ([visible]) => {
   else task.value = null
 })
 
+// 0.8.21 验收材料条数变了(上传 / 删除): 同步到 task, 通知宿主列表刷新「证据 N」
+const evidenceRef = ref(null)
+function onEvidenceChanged(n) {
+  if (!task.value || task.value.acceptanceFileCount === n) return
+  task.value.acceptanceFileCount = n
+  emit('changed')
+}
+
 // v2.0.1(#391): 转等候生产不再强制填计划起止(主人反馈这步多余), 直接流转
 async function quickChange(status) {
+  // 0.8.21 没有验收材料不能标「已验收」: 先提示并滚到验收材料区(后端同样 422 兜底)
+  if (status === 'VERIFIED' && !(task.value?.acceptanceFileCount > 0)) {
+    ElMessage.warning($t('taskEvidence.required_before_verify'))
+    evidenceRef.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    return
+  }
   try {
     await fde.tasks.changeStatus(props.taskId, status)
     task.value.status = status

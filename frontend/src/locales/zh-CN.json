@@ -4521,5 +4521,35 @@
       "kr_title": "挂的 KR",
       "submit_bar_hint": "已排 {p0} / 可用 {p1}"
     }
+  },
+  "taskEvidence": {
+    "title": "验收材料（{n}）",
+    "upload": "上传",
+    "empty": "还没有验收材料。验收通过前请上传截图或视频作为验收证据",
+    "legacy": "这条功能是历史验收，没有留存验收材料",
+    "hint": "图片 jpg / png / webp / gif 单个 ≤10MB，视频 mp4 / mov / webm 单个 ≤200MB；每个功能最多 {max} 个，还能传 {left} 个",
+    "full": "已满 {max} 个，先删掉不用的再传",
+    "delete": "删除",
+    "delete_title": "删除验收材料",
+    "delete_confirm": "删除后不可恢复。确定删除「{name}」吗？",
+    "deleted": "已删除",
+    "uploaded": "已上传 {n} 个验收材料",
+    "st_pending": "等待上传",
+    "retry": "重试",
+    "remove_from_queue": "移除",
+    "err_type": "「{name}」的类型{ext}不能作为验收材料。图片只收 jpg / jpeg / png / webp / gif，视频只收 mp4 / mov / webm",
+    "err_size_image": "「{name}」有 {size}，超过图片单个上限 {max}",
+    "err_size_video": "「{name}」有 {size}，超过视频单个上限 {max}",
+    "err_count": "超出上限：每个功能最多 {max} 个验收材料",
+    "play": "播放",
+    "image_of": "第 {i} / {n} 张",
+    "prev": "上一张",
+    "next": "下一张",
+    "load_error": "验收材料加载失败",
+    "required_before_verify": "请先上传验收材料（截图或视频）再标记验收通过",
+    "uploaded_by": "{name} 上传",
+    "list_badge": "证据 {n}",
+    "list_pending": "待上传验收证据",
+    "card_badge_title": "{n} 份验收材料"
   }
 }

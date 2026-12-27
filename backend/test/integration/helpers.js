@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import crypto from 'node:crypto'
 import { join } from 'node:path'
 import prisma from '../../src/lib/prisma.js'
 import { deleteKeyResultsById } from '../../src/lib/okrKrDelete.js'
@@ -233,4 +234,15 @@ export async function deleteKrsOfObjectives(objectiveIds) {
   if (!oids.length) return 0
   const krs = await prisma.okrKeyResult.findMany({ where: { objectiveId: { in: oids } }, select: { id: true } })
   return deleteKeyResultsById(prisma, krs.map(k => k.id))
+}
+
+/**
+ * 0.8.21 进入 VERIFIED 要先有验收材料: 测试里直接插一条(只有库行, 不落盘), 功能硬删时级联删除。
+ * 只为了让走接口转 VERIFIED 的老用例能继续测它原本要测的东西; 验收材料本身的上传 / 下载见 task-acceptance.test.js
+ */
+export async function seedEvidence(taskId, uploadedBy) {
+  const sha = crypto.randomBytes(32).toString('hex')
+  return prisma.taskAcceptanceFile.create({
+    data: { taskId: BigInt(taskId), kind: 'IMAGE', fileName: 'seed-evidence.png', mime: 'image/png', sizeBytes: 1n, sha256: sha, storageKey: `private/task-acceptance/${taskId}/${sha.slice(0, 16)}.png`, uploadedBy: BigInt(uploadedBy) }
+  })
 }

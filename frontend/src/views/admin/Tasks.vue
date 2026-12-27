@@ -151,6 +151,8 @@
               <div class="head-left">
                 <el-tag :type="priorityType(t.priority)" size="small" effect="dark">{{ priorityLabel(t.priority) }}</el-tag>
                 <span class="task-no">#{{ t.id }}</span>
+                <!-- 0.8.21 有验收材料: 小相机 + 数量 -->
+                <span v-if="t.acceptanceFileCount > 0" class="ev-cam" :title="$t('taskEvidence.card_badge_title', { n: t.acceptanceFileCount })" data-test="card-evidence">📷 {{ t.acceptanceFileCount }}</span>
                         <el-tag v-if="t.status === 'BLOCKED'" type="danger" size="small" effect="light" data-test="card-blocked">{{ taskStatusLabel('BLOCKED') }}</el-tag>
               </div>
               <!-- 1.2.7: 带上项目名, 只看编号会疑惑 -->
@@ -226,6 +228,9 @@
             <!-- 0.7.9 文档编号(F1…) + 标题; 下面一行灰字 = 说明首句 -->
             <div class="table-title-cell"><span v-if="row.docItemNo" class="fn-no" data-test="row-item-no">{{ row.docItemNo }}</span>{{ titleWithoutNo(row.title, row.docItemNo) }}</div>
             <div v-if="row.description" class="fn-desc" data-test="row-desc">{{ firstSentence(row.description) }}</div>
+            <!-- 0.8.21 验收材料: 有材料「证据 N」; 生产完成还没材料灰字提示(不用红色) -->
+            <span v-if="evidenceBadge(row)?.type === 'count'" class="ev-badge" data-test="row-evidence">{{ $t('taskEvidence.list_badge', { n: evidenceBadge(row).n }) }}</span>
+            <span v-else-if="evidenceBadge(row)?.type === 'pending'" class="ev-pending" data-test="row-evidence-pending">{{ $t('taskEvidence.list_pending') }}</span>
             <ActiveWorkBadge :active-work="row.activeWork" :task-id="row.id" :task-title="row.title" />
           </template>
         </el-table-column>
@@ -371,6 +376,7 @@ import QuickStatus from '@/components/admin/quick/QuickStatus.vue'
 import QuickPriority from '@/components/admin/quick/QuickPriority.vue'
 import BulkBar from '@/components/admin/quick/BulkBar.vue'
 import { firstSentence, titleWithoutNo } from '@/utils/quickEdit.js'
+import { evidenceBadge } from '@/components/admin/taskEvidence.js'   // 0.8.21 验收材料标签
 
 // v1.9.7(#353): 任务状态流重构为五态, 新增 QUEUED(等候生产)
 const STATUS_TYPES = { TODO: 'info', QUEUED: 'warning', IN_PROGRESS: 'primary', DONE: 'success', VERIFIED: 'success', REWORK: 'danger' }
@@ -624,6 +630,12 @@ function nextActions(s) {
 }
 // v2.0.1(#391): 转等候生产不再强制填计划起止(主人反馈这步多余), 直接流转
 async function quickChange(t, status) {
+  // 0.8.21 没有验收材料不能验收: 提示并打开详情去传(后端同样 422 兜底)
+  if (status === 'VERIFIED' && !(t.acceptanceFileCount > 0)) {
+    ElMessage.warning($t('taskEvidence.required_before_verify'))
+    openDetail(t)
+    return
+  }
   try {
     await fde.tasks.changeStatus(t.id, status)
     ElMessage.success($t('common.updated'))
@@ -873,6 +885,9 @@ onUnmounted(() => {
 .src-voided, .task-doc.voided { display: inline-flex; align-items: center; max-width: 100%; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 20px; }
 .task-doc.voided { width: fit-content; }
 /* 0.8.1 交互待补(来源文档旁的小标) */
+.ev-badge { display: inline-block; width: fit-content; margin: 3px 6px 0 0; padding: 0 6px; border-radius: 4px; background: #eaf5ee; color: #2e7d4f; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.ev-pending { display: inline-block; margin: 3px 6px 0 0; color: #a8a29e; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.ev-cam { font-size: 12px; color: #2e7d4f; white-space: nowrap; }
 .ix-miss { display: inline-block; width: fit-content; margin-top: 3px; padding: 0 6px; border-radius: 4px; background: #f1efec; color: #78716c; font-size: 12px; line-height: 18px; white-space: nowrap; }
 .att-row { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.8; }
 .att-size { font-size: 11px; color: #909399; }

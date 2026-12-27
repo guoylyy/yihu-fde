@@ -654,6 +654,28 @@ model TaskAttachment {
   @@map("task_attachments")
 }
 
+// 0.8.21 功能(task)的验收材料: 图片 / 视频作为验收证据, 软删(文件留在私有存储, 证据不丢)。
+// 存储 key = private/task-acceptance/<taskId>/<sha256 前 16 位>.<ext>(不经 /uploads 静态托管, 只走鉴权下载)
+// 进入 VERIFIED 时必须有 ≥1 条未删的验收材料(存量 VERIFIED 不受影响)
+model TaskAcceptanceFile {
+  id         BigInt    @id @default(autoincrement())
+  taskId     BigInt    @map("task_id")
+  task       Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  kind       String    @db.VarChar(10)                       // IMAGE / VIDEO
+  fileName   String    @map("file_name") @db.VarChar(255)    // 原文件名(展示用)
+  mime       String    @db.VarChar(100)                      // 按扩展名定(不信客户端)
+  sizeBytes  BigInt    @map("size_bytes")
+  sha256     String    @db.Char(64)
+  storageKey String    @map("storage_key") @db.VarChar(500)
+  uploadedBy BigInt    @map("uploaded_by")
+  uploadedAt DateTime  @default(now()) @map("uploaded_at")
+  deletedAt  DateTime? @map("deleted_at")
+  deletedBy  BigInt?   @map("deleted_by")
+
+  @@index([taskId])
+  @@map("task_acceptance_file")
+}
+
 model Task {
   id             BigInt    @id @default(autoincrement())
   projectId      BigInt    @map("project_id")
@@ -686,6 +708,7 @@ model Task {
   project     Project          @relation(fields: [projectId], references: [id])
   milestone   Milestone?       @relation(fields: [milestoneId], references: [id])
   attachments TaskAttachment[]
+  acceptanceFiles TaskAcceptanceFile[] // 0.8.21 验收材料(截图 / 视频)
 
   // v2.1.8(#510) 验收自动化地基: AC checklist [{acNo,text,level}] + 验收级别(L1_API接口/L2_UI浏览器/L3_STATIC静态检查)
   acceptanceCriteria Json?   @map("acceptance_criteria")

@@ -11,7 +11,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, uniqName, TIMELINE, deleteKrsOfObjectives } from './helpers.js'
+import { createTestUser, api, uniqName, TIMELINE, deleteKrsOfObjectives, seedEvidence } from './helpers.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { addDays, dbDateKey, keyToDate } from '../../src/services/okr27Rules.js'
 import { okr27PlanSettleTick } from '../../src/services/okr27Plan.js'
@@ -230,6 +230,7 @@ describe('0.8.11 OKR 2.0 工时匹配 + 自动计算 + 我的 OKR 树', () => {
   })
 
   test('验收时间: 走接口转 VERIFIED 写 verified_at, 退回 DONE 清空', async () => {
+    await seedEvidence(T.flow.id, M.id)   // 0.8.21 进入 VERIFIED 要先有验收材料
     const ok = await m.post(`/api/fde/tasks/${T.flow.id}/status`, { status: 'VERIFIED' })
     assert.equal(ok.status, 200, ok.message)
     const t1 = await prisma.task.findUnique({ where: { id: T.flow.id } })

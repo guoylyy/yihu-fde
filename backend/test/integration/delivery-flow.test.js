@@ -2,7 +2,7 @@
 // 守的是 2026-10 走查发现的缺陷: 验收绕过、工时批后可改 / 自批 / 越权批、通知漏发、机器人在关闭的项目上继续领活等
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { login, api, uniqName, BASE, createTestUser, seedMilestone } from './helpers.js'
+import { login, api, uniqName, BASE, createTestUser, seedMilestone, seedEvidence } from './helpers.js'
 import prisma from '../../src/lib/prisma.js'
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms))
@@ -89,6 +89,9 @@ describe('交付全流程: 可追踪与权限', () => {
       assert.equal((await eng.put(`/api/fde/tasks/${t.data.id}`, { status: 'VERIFIED' })).status, 403)
       assert.equal((await mgr.post(`/api/fde/tasks/${t.data.id}/status`, { status: 'VERIFIED' })).status, 403, '未完成不能验收')
       assert.equal((await eng.post(`/api/fde/tasks/${t.data.id}/status`, { status: 'DONE' })).code, 0)
+      // 0.8.21 没有验收材料 → 422; 补一份再验收
+      assert.equal((await mgr.post(`/api/fde/tasks/${t.data.id}/status`, { status: 'VERIFIED' })).status, 422)
+      await seedEvidence(t.data.id, mgrUser.id)
       assert.equal((await mgr.post(`/api/fde/tasks/${t.data.id}/status`, { status: 'VERIFIED' })).code, 0)
       assert.equal((await eng.post('/api/fde/tasks', { projectId: P, title: 'x', status: 'VERIFIED' })).status, 400)
     })

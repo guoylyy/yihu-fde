@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
 import { createDoc } from '../../src/services/requirementDocs.js'
 import { parseWeek, parseMonth, parseDay, bucketsInPeriod } from '../../src/services/deliveryLog.js'
-import { api, createTestUser, uniqName, seedMilestone, BASE, TIMELINE } from './helpers.js'
+import { api, createTestUser, uniqName, seedMilestone, BASE, TIMELINE, seedEvidence } from './helpers.js'
 
 const D = '/api/fde/delivery'
 const R = '/api/fde/requirement-docs'
@@ -88,6 +88,7 @@ describe('交付三视图 / 导出 / 历史迁移 P1-c', () => {
     assert.equal((await status(F['F-01'], 'IN_PROGRESS')).code, 0)
     assert.equal((await pm.put(`/api/fde/tasks/${F['F-01']}`, { status: 'IN_PROGRESS' })).code, 0)
     assert.equal((await status(F['F-01'], 'DONE')).code, 0)
+    await seedEvidence(F['F-01'], PM.id)   // 0.8.21 进入 VERIFIED 要先有验收材料
     assert.equal((await status(F['F-01'], 'VERIFIED')).code, 0)
     assert.deepEqual(await eventsOf(F['F-01']), ['STARTED', 'COMPLETED'])
 
