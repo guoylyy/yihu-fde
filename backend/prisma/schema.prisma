@@ -1466,7 +1466,10 @@ model OkrCycle {
 
 model OkrObjective {
   id             BigInt    @id @default(autoincrement())
-  cycleId        BigInt    @map("cycle_id")
+  // 0.8.9 okr27: 周 O 挂 cycle(旧), 年 / 季 / 月 O 挂 period(新), 两列恰好一个非空(服务层校验)
+  cycleId        BigInt?   @map("cycle_id")
+  periodId          BigInt? @map("period_id")
+  parentObjectiveId BigInt? @map("parent_objective_id") // 季 O → 年 O, 月 O → 季 O(不建外键)
   ownerId        BigInt    @map("owner_id") // userId
   seq            Int       @default(1)
   title          String    @db.VarChar(200)
@@ -1489,13 +1492,15 @@ model OkrObjective {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  cycle      OkrCycle       @relation(fields: [cycleId], references: [id])
+  cycle      OkrCycle?      @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  period     Okr27Period?   @relation(fields: [periodId], references: [id], onDelete: Restrict)
   keyResults OkrKeyResult[]
   updates    OkrUpdate[]
   scores     OkrScore[]
   misses     OkrMiss[]
 
   @@index([cycleId, ownerId])
+  @@index([periodId, ownerId])
   @@index([ownerId])
   @@index([blockerDueDate])
   @@map("okr_objectives")
@@ -1506,7 +1511,8 @@ model OkrKeyResult {
   objectiveId  BigInt   @map("objective_id")
   seq          Int      @default(1)
   title        String   @db.VarChar(200)
-  metricType   String   @default("BINARY") @map("metric_type") @db.VarChar(10) // BINARY|PERCENT|NUMBER|MILESTONE
+  // 0.8.9 加宽到 20: okr27 年 / 季 / 月 KR 另有 AUTO_HOURS / AUTO_FEATURES(当前值只由系统写)
+  metricType   String   @default("BINARY") @map("metric_type") @db.VarChar(20) // BINARY|PERCENT|NUMBER|MILESTONE|AUTO_HOURS|AUTO_FEATURES
   unit         String?  @db.VarChar(20)
   targetValue  Float?   @map("target_value") // BINARY 恒为 1
   currentValue Float    @default(0) @map("current_value")
@@ -1516,6 +1522,12 @@ model OkrKeyResult {
   // OKR 6.0 MILESTONE: 阶段明细 JSON [{name, dueDate, done}]; targetValue = 阶段数, currentValue = 已完成阶段数
   milestones   String?  @db.Text
   blockers     String?  @db.Text // OKR 6.0: 这条 KR 的外部依赖 / 卡点说明
+  // 0.8.9 okr27: 季 KR → 年 KR, 月 KR → 季 KR(不建外键); 拆解权重空 = 同一上级下均分
+  parentKrId     BigInt?   @map("parent_kr_id")
+  rollupWeight   Float?    @map("rollup_weight")
+  autoValue      Float?    @map("auto_value") // 自动类型的系统值(P0-b 自动计算写入)
+  autoProgress   Float?    @map("auto_progress")
+  autoComputedAt DateTime? @map("auto_computed_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -1523,6 +1535,7 @@ model OkrKeyResult {
   updates   OkrUpdate[]
 
   @@index([objectiveId])
+  @@index([parentKrId])
   @@map("okr_key_results")
 }
 
@@ -1674,7 +1687,9 @@ model OkrPlanConfirm {
 // 0.6.2: 锁定后的计划变更申请。payload = 完整 objectives(与 POST /plan 同形); 批准后覆盖计划
 model OkrPlanChange {
   id           BigInt    @id @default(autoincrement())
-  cycleId      BigInt    @map("cycle_id")
+  // 0.8.9: 年度目标锁定后的变更申请也走这张表(periodId 非空, cycleId 空); 周计划的照旧 cycleId 非空
+  cycleId      BigInt?   @map("cycle_id")
+  periodId     BigInt?   @map("period_id")
   ownerId      BigInt    @map("owner_id")
   requestedBy  BigInt    @map("requested_by")
   reason       String    @db.Text
@@ -1688,6 +1703,7 @@ model OkrPlanChange {
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   @@index([cycleId, ownerId, status])
+  @@index([periodId, ownerId, status])
   @@index([status])
   @@map("okr_plan_changes")
 }
@@ -1695,7 +1711,9 @@ model OkrPlanChange {
 // 0.6.2: 计划层修改记录(只增不改)。进展 / 完成 / 评分不进这里(走 okr_updates / okr_scores)
 model OkrPlanAudit {
   id         BigInt   @id @default(autoincrement())
-  cycleId    BigInt   @map("cycle_id")
+  // 0.8.9: 年 / 季 / 月目标的修改记录 periodId 非空、cycleId 空
+  cycleId    BigInt?  @map("cycle_id")
+  periodId   BigInt?  @map("period_id")
   ownerId    BigInt   @map("owner_id")
   actorId    BigInt   @map("actor_id")
   action     String   @db.VarChar(30)
@@ -1709,8 +1727,56 @@ model OkrPlanAudit {
   createdAt  DateTime @default(now()) @map("created_at")
 
   @@index([cycleId, ownerId, createdAt])
+  @@index([periodId, ownerId, createdAt])
   @@index([actorId])
   @@map("okr_plan_audit")
+}
+
+// ===== 0.8.9 OKR 2.0(2027, 代号 okr27) =====
+// 四层周期: 年 1 / 季 4 / 月 12 / 周 52|53(ISO 周, 跨月的周按周四所在月归属 = monthOfWeek)。
+// parent: 季 → 年, 月 → 季, 周 → 归属月。唯一键 (type, year, seq) 拦重复生成; 周的 year = ISO 年。
+// status 存生成时的状态, 读时按日期现算(UPCOMING / OPEN / SETTLING), settledAt 非空 = SETTLED(P0-b 月结写入)
+model Okr27Period {
+  id          BigInt    @id @default(autoincrement())
+  type        String    @db.VarChar(10) // YEAR|QUARTER|MONTH|WEEK
+  year        Int
+  seq         Int // 年 1 / 季 1-4 / 月 1-12 / 周 1-53
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime  @map("end_date") @db.Date
+  parentId    BigInt?   @map("parent_id")
+  monthOfWeek Int?      @map("month_of_week") // 只有 WEEK 有: 周四所在月 1-12
+  status      String    @default("UPCOMING") @db.VarChar(20)
+  settledAt   DateTime? @map("settled_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  objectives OkrObjective[]
+
+  @@unique([type, year, seq])
+  @@index([parentId])
+  @@map("okr27_periods")
+}
+
+// 年度目标的状态(某人某年一行): DRAFT → SUBMITTED → CONFIRMED(主管确认) → LOCKED(锁定后改动走 /plan/changes)。
+// CONFIRMED 下再保存回到 SUBMITTED。季 / 月目标不走两级确认, 没有这一行
+model Okr27GoalState {
+  id          BigInt    @id @default(autoincrement())
+  periodId    BigInt    @map("period_id")
+  ownerId     BigInt    @map("owner_id")
+  status      String    @default("DRAFT") @db.VarChar(20)
+  submittedAt DateTime? @map("submitted_at")
+  submittedBy BigInt?   @map("submitted_by") // 主管代填(Q6)时 = 操作人
+  confirmedAt DateTime? @map("confirmed_at")
+  confirmedBy BigInt?   @map("confirmed_by")
+  lockedAt    DateTime? @map("locked_at")
+  lockedBy    BigInt?   @map("locked_by") // 空 = 系统自动锁定(P0-b)
+  operatorId  BigInt?   @map("operator_id") // 最近一次代填保存的操作人; 本人保存清空
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([periodId, ownerId])
+  @@index([ownerId])
+  @@map("okr27_goal_states")
 }
 
 // OKR 5.0: O 挂项目(一个 O 可挂多个项目, 空 = 个人发展类 O)。结构化归属, 与 okr_project_docs(叙述)并存。

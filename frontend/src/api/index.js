@@ -711,6 +711,20 @@ export const fde = {
     cancelChange: (id) => request(`/api/okr/plan/changes/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
     audit: (params = {}) => request('/api/okr/plan/audit?' + new URLSearchParams(clean(params)).toString())
   },
+  // 0.8.9 OKR 2.0(2027): 周期 + 年 / 季 / 月目标(/api/okr/v27); 年度目标锁定后的变更申请走上面的 okr.requestChange 同一接口(带 period)
+  okr27: {
+    periods: (params = {}) => request('/api/okr/v27/periods?' + new URLSearchParams(clean(params)).toString()),
+    generate: (year) => request('/api/okr/v27/periods/generate', { method: 'POST', body: JSON.stringify({ year }) }),
+    goals: (params = {}) => request('/api/okr/v27/goals?' + new URLSearchParams(clean(params)).toString()),
+    save: ({ level, period, objectives, reason }, targetUserId) => request('/api/okr/v27/goals', { method: 'POST', body: JSON.stringify(withTarget({ level, period, objectives, ...(reason ? { reason } : {}) }, targetUserId)) }),
+    submit: ({ period, objectives }, targetUserId) => request('/api/okr/v27/goals/submit', { method: 'POST', body: JSON.stringify(withTarget({ period, objectives }, targetUserId)) }),
+    confirm: (period, userId) => request('/api/okr/v27/goals/confirm', { method: 'POST', body: JSON.stringify({ period, userId: String(userId) }) }),
+    lock: (period, userId) => request('/api/okr/v27/goals/lock', { method: 'POST', body: JSON.stringify({ period, userId: String(userId) }) }),
+    team: (period) => request('/api/okr/v27/goals/team?' + new URLSearchParams(clean({ period })).toString()),
+    audit: (params = {}) => request('/api/okr/v27/goals/audit?' + new URLSearchParams(clean(params)).toString()),
+    requestChange: ({ period, reason, objectives }, targetUserId) => request('/api/okr/plan/changes', { method: 'POST', body: JSON.stringify(withTarget({ period, reason, objectives }, targetUserId)) }),
+    changes: (period, status = 'PENDING') => request('/api/okr/plan/changes?' + new URLSearchParams(clean({ period, status })).toString())
+  },
   reports: {
     projects: (params = {}) => {
       const q = new URLSearchParams(params).toString()

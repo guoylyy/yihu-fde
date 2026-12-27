@@ -19,6 +19,7 @@ import {
   creatableRange, isCreatableWeek, isPastWeek, planWritable, isProgressWritable, unhandledKrs,
   shanghaiDateKey, parseMilestones, milestonesWithDone, milestoneStatus, checkMilestoneValue
 } from './okrRules.js'
+import { Okr27Error, isAutoMetric, AUTO_KR_READONLY_MSG } from './okr27Rules.js'
 
 export { planWritable }
 
@@ -442,6 +443,8 @@ async function loadObjective(objectiveId, db = prisma) {
   if (!/^\d+$/.test(String(objectiveId))) throw notFound('O 不存在')
   const o = await db.okrObjective.findUnique({ where: { id: BigInt(objectiveId) }, include: { cycle: true, keyResults: true } })
   if (!o) throw notFound('O 不存在')
+  // 0.8.9: 年 / 季 / 月目标(OKR 2.0, 挂 period)不走周 OKR 的进展 / 完成 / 评分接口
+  if (o.cycleId == null) throw new Okr27Error('GOAL_KR_NOT_WEEKLY', '这是年 / 季 / 月目标，进展不走周 OKR 接口；请在「OKR 目标」页修改')
   o.cycle = await syncStatus(o.cycle)
   return o
 }
@@ -529,6 +532,11 @@ function autoContent(kr, before, after) {
 const proxyOf = (ownerId, userId) => (ownerId != null && String(ownerId) !== String(userId) ? userId : null)
 
 export async function appendUpdate({ objectiveId, userId, ownerId, content, krId, valueAfter, status, kind = 'MIDWEEK', source = 'MANUAL', sourceQuote, agentProfileId, now = new Date() }) {
+  // 0.8.9 OKR-05: 想借进展接口改自动类型 KR 的数值, 同样 400 AUTO_KR_READONLY
+  if (krId != null && /^\d+$/.test(String(krId)) && valueAfter !== undefined && valueAfter !== null && valueAfter !== '') {
+    const k = await prisma.okrKeyResult.findUnique({ where: { id: BigInt(krId) }, select: { metricType: true } })
+    if (k && isAutoMetric(k.metricType)) throw new Okr27Error('AUTO_KR_READONLY', AUTO_KR_READONLY_MSG)
+  }
   const o = await loadObjective(objectiveId)
   const operatorId = proxyOf(ownerId, userId)
   assertOwner(o, ownerId ?? userId, operatorId ? '这个 O 不属于目标员工' : '只能给自己的 OKR 追加进展')
@@ -567,6 +575,8 @@ export async function patchKr({ krId, userId, ownerId, currentValue, status, not
   if (!/^\d+$/.test(String(krId))) throw notFound('KR 不存在')
   const kr = await prisma.okrKeyResult.findUnique({ where: { id: BigInt(krId) } })
   if (!kr) throw notFound('KR 不存在')
+  // 0.8.9 OKR-05: 自动类型 KR 的当前值只能由系统写(页面 / 助手 MCP 同一条路, 都在这里拒)
+  if (isAutoMetric(kr.metricType)) throw new Okr27Error('AUTO_KR_READONLY', AUTO_KR_READONLY_MSG)
   const o = await loadObjective(kr.objectiveId)
   const operatorId = proxyOf(ownerId, userId)
   assertOwner(o, ownerId ?? userId, operatorId ? '这条 KR 不属于目标员工' : '只能改自己的 KR')
@@ -590,6 +600,7 @@ export async function completeKr({ krId, userId, ownerId, done, note, source = '
   if (!/^\d+$/.test(String(krId))) throw notFound('KR 不存在')
   const kr = await prisma.okrKeyResult.findUnique({ where: { id: BigInt(krId) } })
   if (!kr) throw notFound('KR 不存在')
+  if (isAutoMetric(kr.metricType)) throw new Okr27Error('AUTO_KR_READONLY', AUTO_KR_READONLY_MSG)
   const o = await loadObjective(kr.objectiveId)
   const operatorId = proxyOf(ownerId, userId)
   assertOwner(o, ownerId ?? userId, operatorId ? '这条 KR 不属于目标员工' : '只能改自己的 KR')

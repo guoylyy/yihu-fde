@@ -52,6 +52,7 @@ const routes = [
       // (后端按 ADMIN 全部 / 其他人本团队过滤, 主管评分只给本人与 ADMIN)
       { path: 'okr', name: 'AdminOkr', component: () => import('@/views/okr/MyOkr.vue') },
       { path: 'okr/history', name: 'AdminOkrHistory', component: () => import('@/views/okr/OkrHistory.vue') },
+      { path: 'okr/goals', name: 'AdminOkrGoals', component: () => import('@/views/okr/OkrGoals.vue') },
       { path: 'okr/team', name: 'AdminOkrTeam', component: () => import('@/views/okr/TeamOkr.vue') },
       { path: 'okr/person/:userId(\\d+)', name: 'AdminOkrPerson', component: () => import('@/views/okr/OkrPerson.vue') },
       // 精简第二轮: 项目 OKR / 每日总结 / 决策记录 / 负载 / 承诺 vs 交付 已下线(页面一并删除)。

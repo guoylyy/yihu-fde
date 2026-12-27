@@ -83,6 +83,10 @@
 
       <!-- OKR: 计划上限(0.6.5) + 免提交名单(仅 ADMIN; 后端 PUT 也只认 ADMIN) -->
       <el-tab-pane v-if="isAdmin" :label="$t('okr.v3.exempt_tab')" name="okr" lazy>
+        <!-- 0.8.9 OKR 2.0「OKR 设置 → 周期」: 年 / 季 / 月 / 周 + 生成下一年 -->
+        <el-card shadow="never" class="block-card">
+          <Okr27PeriodSettings />
+        </el-card>
         <el-card shadow="never" class="block-card">
           <OkrLimitSettings />
         </el-card>
@@ -108,6 +112,7 @@ import { fde } from '@/api/index.js'
 import LlmConfigs from './LlmConfigs.vue'
 import OkrLimitSettings from '@/components/okr/OkrLimitSettings.vue'
 import OkrExemptSettings from '@/components/okr/OkrExemptSettings.vue'
+import Okr27PeriodSettings from '@/components/okr/Okr27PeriodSettings.vue'
 import { currentUser } from '@/views/okr/okrPeople.js'
 
 const isAdmin = currentUser().role === 'ADMIN'

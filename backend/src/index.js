@@ -65,6 +65,7 @@ import cardsRouter from './routes/fde/cards.js'
 import devlogRouter from './routes/fde/devlog.js'
 // 周 OKR(公司管理级, 与项目管理独立)
 import okrRouter from './routes/okr.js'
+import okr27Router from './routes/okr27.js'
 import { loadSettings } from './lib/settings.js'
 import { APP_VERSION } from './lib/version.js'
 import { usageMiddleware } from './lib/usage.js'
@@ -165,6 +166,8 @@ app.use('/api/fde/llm-configs', llmConfigsRouter)
 app.use('/api/fde/system-settings', systemSettingsRouter)
 app.use('/api/fde/cards', cardsRouter)
 
+// 0.8.9 OKR 2.0(2027): 挂在 /api/okr 之前, 前缀更长的先匹配
+app.use('/api/okr/v27', okr27Router)
 app.use('/api/okr', okrRouter)
 
 // 路由内各自带鉴权(上报认 API Key, 其余认登录), 路径见 routes/fde/devlog.js 文件头

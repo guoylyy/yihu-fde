@@ -79,6 +79,7 @@ import { createDecision, listDecisions, getDecision, patchDecision, supersedeDec
 import { getWeekPlan, saveWeekPlan, canWriteWeekPlan, CONTENT_MAX_BYTES as WEEK_PLAN_MAX_BYTES } from '../services/okrWeekPlan.js'
 import { confirmInfo, confirmOwner, confirmManager, createChange, listChanges, approveChange, rejectChange, cancelChange } from '../services/okrPlanConfirm.js'
 import { listAudit } from '../services/okrPlanAudit.js'
+import { resolvePeriod, createGoalChange } from '../services/okr27Goals.js'
 
 const router = express.Router()
 router.use(internalAuth)
@@ -86,7 +87,8 @@ router.use(internalAuth)
 const ok = (res, data) => res.json({ code: 0, data })
 
 function fail(res, e, scope) {
-  if (e instanceof OkrRuleError) return res.status(e.status).json({ code: e.code, message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) })
+  // 0.8.9: okr27 的错误另带 error 名(YEAR_REQUIRED / AUTO_KR_READONLY ...)
+  if (e instanceof OkrRuleError) return res.status(e.status).json({ code: e.code, ...(e.errName ? { error: e.errName } : {}), message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) })
   console.error(`[okr ${scope}]`, e)
   res.status(500).json({ code: 9001, message: e.message })
 }
@@ -424,8 +426,17 @@ router.get('/plan/confirm-status', async (req, res) => {
 })
 
 // 变更申请: { week, targetUserId?, reason*, objectives? }(objectives 省略 = 用当前计划)
+// 0.8.9: 带 period(如 2027)= 已锁定的年度目标的变更申请, objectives 与 POST /api/okr/v27/goals 同形; 审批 / 驳回 / 撤回 / 列表共用下面的接口
 router.post('/plan/changes', humanOnly('提交 OKR 变更申请'), async (req, res) => {
   try {
+    const rawPeriod = req.body?.period ?? req.query.period
+    if (rawPeriod != null && rawPeriod !== '') {
+      const t = await targetOf(req)
+      const period = await resolvePeriod('YEAR', rawPeriod)
+      const c = await createGoalChange({ period, ownerId: t.ownerId, requestedBy: req.user.id, reason: req.body?.reason, objectives: req.body?.objectives })
+      await logInternalAction(req, 'okr.plan.change-request', { resourceType: 'okr_plan_change', resourceId: c.id, details: { period: c.period, ownerId: t.ownerId, diffCount: c.diffCount } })
+      return ok(res, { ...c, onBehalfOf: onBehalfOf(t) })
+    }
     const week = weekOf(req, res)
     if (!week) return
     const t = await targetOf(req)
@@ -438,19 +449,22 @@ router.post('/plan/changes', humanOnly('提交 OKR 变更申请'), async (req, r
 router.get('/plan/changes', async (req, res) => {
   try {
     let cycle
+    let period
     if (req.query.week != null && req.query.week !== '') {
       const week = weekOf(req, res)
       if (!week) return
       cycle = await getCycle(week)
+    } else if (req.query.period != null && req.query.period !== '') {
+      period = await resolvePeriod('YEAR', req.query.period)
     }
-    ok(res, await listChanges({ viewerId: req.user.id, scope: await decideScope(req), cycle, status: req.query.status, ownerId: req.query.userId }))
+    ok(res, await listChanges({ viewerId: req.user.id, scope: await decideScope(req), cycle, period, status: req.query.status, ownerId: req.query.userId }))
   } catch (e) { fail(res, e, 'plan/changes') }
 })
 
 router.post('/plan/changes/:id/approve', humanOnly('审批 OKR 变更申请'), async (req, res) => {
   try {
     const c = await approveChange({ id: req.params.id, actorId: req.user.id, scope: await decideScope(req), note: req.body?.note, isAdmin: isBoss(req) })
-    await logInternalAction(req, 'okr.plan.change-approve', { resourceType: 'okr_plan_change', resourceId: c.id, details: { week: c.week, ownerId: c.owner?.id, diffCount: c.diffCount, ...(c.selfDecide ? { selfDecide: true } : {}) } })
+    await logInternalAction(req, 'okr.plan.change-approve', { resourceType: 'okr_plan_change', resourceId: c.id, details: { week: c.week, ...(c.period ? { period: c.period } : {}), ownerId: c.owner?.id, diffCount: c.diffCount, ...(c.selfDecide ? { selfDecide: true } : {}) } })
     ok(res, c)
   } catch (e) { fail(res, e, 'plan/changes approve') }
 })

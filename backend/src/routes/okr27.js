@@ -1,0 +1,192 @@
+// OKR 2.0(2027, 代号 okr27) —— /api/okr/v27, 错误码 8400–8449(见 services/okr27Rules.js ERR)
+//
+// 0.8.9(P0-a 第一半): 周期生成(OKR-01)、年 / 季 / 月目标录入与校验(OKR-02 / 03 / 04)、两种自动 KR 类型(OKR-05)。
+// 周时间规划 / 我的本周 / 自动计算 / 树视图 / 团队向下看 / 新旧切换留给 0.8.10 及以后; 现有周 OKR(/api/okr)不动。
+//
+//   GET  /periods?year=&type=            周期列表(登录可读; 页面只给 ADMIN)
+//   POST /periods/generate { year }      生成某年周期(ADMIN; 唯一键幂等, 重复生成 0 新增)
+//   GET  /goals?level=&period=&userId=   某人某期目标(本人 / ADMIN / 本团队主管 / 代管, 其余 403)
+//   POST /goals { level, period, objectives, reason?, targetUserId? }   保存(年度 = 草稿; 季 / 月 = 生效)
+//   POST /goals/submit { period, objectives?, targetUserId? }          提交年度目标
+//   POST /goals/confirm { period, userId }                             主管确认(主管评分范围; 非 ADMIN 不能确认自己)
+//   POST /goals/lock { period, userId }                                ADMIN 手动锁定(自动锁定是 P0-b)
+//   GET  /goals/team?period=                                            团队确认列表(主管评分范围)
+//   GET  /goals/audit?level=&period=&userId=                            修改记录(本人 / 主管评分范围)
+// 年度目标锁定后的变更申请走 /api/okr/plan/changes(带 period)。
+// 助手(MCP)只能读, 写接口一律 403(与周 OKR 计划同一原则)。
+import express from 'express'
+import { internalAuth } from '../lib/auth.js'
+import { logInternalAction } from '../lib/audit.js'
+import { OkrRuleError, shanghaiDateKey } from '../services/okrRules.js'
+import { resolveOkrTarget, managerScoreScope, scopeCovers } from '../services/okrAccess.js'
+import { Okr27Error, quarterOfMonth } from '../services/okr27Rules.js'
+import { listPeriods, generatePeriods, assertGeneratableYear, nextGeneratableYear, okr27StartDate } from '../services/okr27Periods.js'
+import {
+  resolvePeriod, goalsView, saveGoals, confirmYear, lockYear, goalTeam, goalAudit, currentPayload, assertCanView
+} from '../services/okr27Goals.js'
+import prisma from '../lib/prisma.js'
+
+const router = express.Router()
+router.use(internalAuth)
+
+const ok = (res, data) => res.json({ code: 0, data })
+
+function fail(res, e, scope) {
+  if (e instanceof OkrRuleError) {
+    return res.status(e.status).json({ code: e.code, ...(e.errName ? { error: e.errName } : {}), message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) })
+  }
+  console.error(`[okr27 ${scope}]`, e)
+  res.status(500).json({ code: 9001, message: e.message })
+}
+
+const viaAssistant = req => req.user?.via === 'mcp'
+const isAdmin = req => req.user?.role === 'ADMIN'
+
+function humanOnly(what) {
+  return (req, res, next) => {
+    if (!viaAssistant(req)) return next()
+    res.status(403).json({ code: 8406, error: 'GOAL_FORBIDDEN', message: `助手不能代${what}，请本人在 OKR 目标页面上操作` })
+  }
+}
+
+/** 没传 period 时的默认: 当年 / 当季 / 当月(早于 okr27.startDate 的用起始日那一期) */
+async function periodParam(level, raw) {
+  if (raw != null && raw !== '') return raw
+  const start = await okr27StartDate()
+  const today = shanghaiDateKey()
+  const d = today < start ? start : today
+  const y = d.slice(0, 4)
+  const m = Number(d.slice(5, 7))
+  if (level === 'QUARTER') return `${y}-Q${quarterOfMonth(m)}`
+  if (level === 'MONTH') return `${y}-${String(m).padStart(2, '0')}`
+  return y
+}
+
+const levelOf = raw => String(raw || 'YEAR').toUpperCase()
+
+/** 被查看 / 被确认的人: query.userId / body.userId, 缺省自己 */
+function subjectOf(req) {
+  const raw = req.body?.userId ?? req.query.userId
+  if (raw == null || raw === '') return String(req.user.id)
+  if (!/^\d+$/.test(String(raw))) throw new Okr27Error('BAD_REQUEST', 'userId 不合法')
+  return String(raw)
+}
+
+const onBehalfOf = t => (t.onBehalf ? { ownerId: t.ownerId, operatorId: t.operatorId } : null)
+
+// ---------------------------------------------------------------- 周期(OKR-01)
+
+router.get('/periods', async (req, res) => {
+  try {
+    const start = await okr27StartDate()
+    const raw = req.query.year
+    const year = raw == null || raw === '' ? Math.max(Number(shanghaiDateKey().slice(0, 4)), Number(start.slice(0, 4))) : Number(raw)
+    if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Okr27Error('BAD_REQUEST', 'year 要是 2000–2999 的整数')
+    const type = req.query.type ? String(req.query.type).toUpperCase() : undefined
+    if (type && !['YEAR', 'QUARTER', 'MONTH', 'WEEK'].includes(type)) throw new Okr27Error('BAD_REQUEST', 'type 只能是 YEAR / QUARTER / MONTH / WEEK')
+    const data = await listPeriods(year, { type })
+    ok(res, { ...data, startDate: start, generatable: { min: 2000, max: nextGeneratableYear(new Date(), start) }, can: { generate: isAdmin(req) && !viaAssistant(req) } })
+  } catch (e) { fail(res, e, 'periods') }
+})
+
+router.post('/periods/generate', humanOnly('生成 OKR 周期'), async (req, res) => {
+  try {
+    if (!isAdmin(req)) throw new Okr27Error('GOAL_FORBIDDEN', '只有管理员能生成 OKR 周期')
+    const year = Number(req.body?.year)
+    assertGeneratableYear(year, new Date(), await okr27StartDate())
+    const r = await generatePeriods(year)
+    await logInternalAction(req, 'okr27.periods.generate', { resourceType: 'okr27_period', details: { year, created: r.created, createdTotal: r.createdTotal, total: r.total } })
+    ok(res, r)
+  } catch (e) { fail(res, e, 'periods/generate') }
+})
+
+// ---------------------------------------------------------------- 目标(OKR-02 / 03 / 04 / 05)
+
+router.get('/goals', async (req, res) => {
+  try {
+    const level = levelOf(req.query.level)
+    const period = await resolvePeriod(level, await periodParam(level, req.query.period))
+    ok(res, await goalsView({ viewer: req.user, viaAssistant: viaAssistant(req), ownerId: subjectOf(req), level, period }))
+  } catch (e) { fail(res, e, 'goals') }
+})
+
+async function write(req, res, { submit }) {
+  const level = submit ? 'YEAR' : levelOf(req.body?.level)
+  const period = await resolvePeriod(level, req.body?.period)
+  const t = await resolveOkrTarget(req.user, req.body?.targetUserId, { viaAssistant: viaAssistant(req) })
+  let objectives = req.body?.objectives
+  if (submit && (objectives === undefined || objectives === null)) objectives = await currentPayload(period, t.ownerId)
+  const r = await saveGoals({ target: t, level, period, objectives, reason: req.body?.reason, submit })
+  if (submit || t.onBehalf || r.reverted || r.diffs.length) {
+    await logInternalAction(req, submit ? 'okr27.goals.submit' : 'okr27.goals.save', {
+      resourceType: 'okr27_period', resourceId: period.id,
+      details: { level, period: req.body?.period, diffCount: r.diffs.length, ...(r.status ? { status: r.status } : {}), ...(r.reverted ? { reverted: true } : {}), ...(t.onBehalf ? { ownerId: t.ownerId, onBehalf: true } : {}) }
+    })
+  }
+  const view = await goalsView({ viewer: req.user, ownerId: t.ownerId, level, period })
+  ok(res, { ...view, saved: { diffCount: r.diffs.length, status: r.status, submitted: r.submitted, reverted: r.reverted }, onBehalfOf: onBehalfOf(t) })
+}
+
+router.post('/goals', humanOnly('保存目标'), async (req, res) => {
+  try { await write(req, res, { submit: false }) } catch (e) { fail(res, e, 'goals post') }
+})
+
+router.post('/goals/submit', humanOnly('提交年度目标'), async (req, res) => {
+  try { await write(req, res, { submit: true }) } catch (e) { fail(res, e, 'goals/submit') }
+})
+
+/** 主管确认 / 锁定的对象: body.userId 必填 */
+function targetUserOf(req) {
+  const raw = req.body?.userId
+  if (raw == null || raw === '' || !/^\d+$/.test(String(raw))) throw new Okr27Error('BAD_REQUEST', 'userId 必填(要处理谁的年度目标)')
+  return String(raw)
+}
+
+router.post('/goals/confirm', humanOnly('确认年度目标'), async (req, res) => {
+  try {
+    const period = await resolvePeriod('YEAR', req.body?.period)
+    const ownerId = targetUserOf(req)
+    const self = ownerId === String(req.user.id)
+    const scope = await managerScoreScope(req.user)
+    if ((self && !isAdmin(req)) || !scopeCovers(scope, ownerId)) {
+      throw new Okr27Error('GOAL_FORBIDDEN', '只有管理员或本团队主管能确认年度目标(主管不能确认自己的)')
+    }
+    await confirmYear({ period, ownerId, actorId: req.user.id })
+    await logInternalAction(req, 'okr27.goals.confirm', { resourceType: 'okr27_period', resourceId: period.id, details: { period: req.body?.period, ownerId, ...(self ? { selfConfirm: true } : {}) } })
+    ok(res, await goalsView({ viewer: req.user, ownerId, level: 'YEAR', period }))
+  } catch (e) { fail(res, e, 'goals/confirm') }
+})
+
+router.post('/goals/lock', humanOnly('锁定年度目标'), async (req, res) => {
+  try {
+    if (!isAdmin(req)) throw new Okr27Error('GOAL_FORBIDDEN', '只有管理员能手动锁定年度目标')
+    const period = await resolvePeriod('YEAR', req.body?.period)
+    const ownerId = targetUserOf(req)
+    await lockYear({ period, ownerId, actorId: req.user.id })
+    await logInternalAction(req, 'okr27.goals.lock', { resourceType: 'okr27_period', resourceId: period.id, details: { period: req.body?.period, ownerId } })
+    ok(res, await goalsView({ viewer: req.user, ownerId, level: 'YEAR', period }))
+  } catch (e) { fail(res, e, 'goals/lock') }
+})
+
+router.get('/goals/team', async (req, res) => {
+  try {
+    const period = await resolvePeriod('YEAR', await periodParam('YEAR', req.query.period))
+    ok(res, await goalTeam({ viewer: req.user, period }))
+  } catch (e) { fail(res, e, 'goals/team') }
+})
+
+router.get('/goals/audit', async (req, res) => {
+  try {
+    const level = levelOf(req.query.level)
+    const period = await resolvePeriod(level, await periodParam(level, req.query.period))
+    const ownerId = subjectOf(req)
+    if (ownerId !== String(req.user.id) && !scopeCovers(await managerScoreScope(req.user), ownerId)) {
+      throw new Okr27Error('GOAL_FORBIDDEN', '只能看自己的修改记录；主管看本团队，管理员看全部')
+    }
+    const owner = await prisma.user.findUnique({ where: { id: BigInt(ownerId) }, select: { id: true, role: true } })
+    if (owner) await assertCanView(req.user, owner)
+    ok(res, { ownerId, ...(await goalAudit(period, ownerId, { limit: req.query.limit })) })
+  } catch (e) { fail(res, e, 'goals/audit') }
+})
+
+export default router

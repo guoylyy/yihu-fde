@@ -10,6 +10,7 @@
 项目交付
   ├ 创意中心                     /admin/ideas              idea.view
   ├ 周 OKR                       /admin/okr                仅 ADMIN，且 okr 模块开着
+  ├ OKR 目标（0.8.9）            /admin/okr/goals          okr 模块开着就全员可见（年 / 季 / 月目标 + 团队确认）
   ├ 需求文档                     /admin/requirement-docs   project.view
   ├ 项目管理                     /admin/projects           project.view
   ├ 功能                         /admin/tasks              project.view（工程师兜底可见）

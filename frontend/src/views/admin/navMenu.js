@@ -2,7 +2,7 @@
 // 纯函数: 传入权限判断, 返回过滤后的分组, 方便单测; 图标用名字, 由 AdminLayout 映射成组件。
 //
 // 0.7.0 P2-b 导航最终形态(需求第八节, 写进 docs/UI-MAP.md, nav-menu.test.js 断言菜单项集合):
-//   我的工作台 / 项目交付(创意中心 · 周 OKR · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批(0.8.5) · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
+//   我的工作台 / 项目交付(创意中心 · 周 OKR · OKR 目标(0.8.9) · 需求文档 · 项目管理 · 功能 · 工时 · 工时审批(0.8.5) · 客户 · 知识库 · 开发上手) / 文档中心(0.8.0 需求文档规范) / 设置
 // 只摘入口, 路由全部保留:
 //   - 下线模块(资产 / 技能 / 派工 / 通知)直连落提示页「已并入 XX」, 见 retired/retiredModules.js
 //   - 工时: 0.7.1 放回菜单(功能之后), 大家要在里面看自己的报工; 功能详情里的「实际工时」照旧, 两个入口并存
@@ -34,6 +34,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
       items: [
         { path: '/admin/ideas', title: 'common.ideas', icon: 'Opportunity', show: can('idea.view') },
         { path: '/admin/okr', title: 'okr.menu', icon: 'Aim', show: isAdmin && moduleEnabled('okr') },
+        // 0.8.9 OKR 2.0 年 / 季 / 月目标: 人人都要填年度目标(员工改自己的, 主管确认), 所以 okr 模块开着就全员可见
+        { path: '/admin/okr/goals', title: 'okr27.menu', icon: 'Flag', show: moduleEnabled('okr') },
         // 0.7.0 P1-b1 需求文档接替里程碑做交付节点; 任务菜单显示名改「功能」(路由 / 权限键不动)
         { path: '/admin/requirement-docs', title: 'nav.requirement_docs', icon: 'Document', show: can('project.view') },
         { path: '/admin/projects', title: 'common.projects', icon: 'Document', show: can('projects') },
@@ -79,6 +81,8 @@ export function buildNav({ can, moduleEnabled = () => true, role } = {}) {
 export function activeMenuPath(path) {
   const p = String(path || '')
   const prefixes = ['/admin/projects', '/admin/requirement-docs', '/admin/knowledge', '/admin/okr', '/admin/ideas', '/admin/team/members', '/admin/conversations', '/admin/assets']
+  // 0.8.9 OKR 目标是独立菜单项, 先于 /admin/okr 前缀匹配
+  if (p === '/admin/okr/goals' || p.startsWith('/admin/okr/goals/')) return '/admin/okr/goals'
   for (const pre of prefixes) {
     if (p.startsWith(pre + '/')) return pre
   }

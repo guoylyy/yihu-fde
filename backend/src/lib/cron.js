@@ -9,6 +9,7 @@ import { runDailyDigest } from './notificationDigest.js'
 import { okrTick, okrMondayReminder } from '../services/okr.js'
 import { okrBlockerTick } from '../services/okrBlockers.js'
 import { okrRiskReminder } from '../services/okrRisk.js'
+import { okr27PeriodTick } from '../services/okr27Periods.js'
 
 let started = false
 
@@ -46,6 +47,10 @@ export function startCronJobs() {
   const okrHourly = () => okrTick().then(t => okrMondayReminder().then(r => ({ ...t, remind: r })))
   setTimeout(() => runWithCatch('okrTick', okrHourly), 20 * 1000)
   setInterval(() => runWithCatch('okrTick', okrHourly), 60 * 60 * 1000)
+
+  // 0.8.9 OKR 2.0 周期: 每小时一次, 当年缺了补上、12 月起生成下一年(唯一键幂等, 已生成的 0 新增)
+  setTimeout(() => runWithCatch('okr27PeriodTick', () => okr27PeriodTick()), 25 * 1000)
+  setInterval(() => runWithCatch('okr27PeriodTick', () => okr27PeriodTick()), 60 * 60 * 1000)
 
   // OKR 6.0 卡点到期提醒: 启动 10 分钟后一次, 之后每 24 小时。扫依赖截止日 ≤ 今天且 O 未完成的, 通知负责人与卡点人;
   // 按通知表去重(同一 O 同一天每人最多一条), 重启不重发。顺带把阶段逾期的阶段型 KR 推成 AT_RISK

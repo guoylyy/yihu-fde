@@ -60,7 +60,7 @@ export function loadPlanRows(db, cycleId, ownerId) {
   })
 }
 
-const METRIC_LABEL = { BINARY: '是否型', PERCENT: '百分比', NUMBER: '数值型', MILESTONE: '阶段型' }
+const METRIC_LABEL = { BINARY: '是否型', PERCENT: '百分比', NUMBER: '数值型', MILESTONE: '阶段型', AUTO_HOURS: '按工时自动算', AUTO_FEATURES: '按验收功能数自动算' }
 const RISK_LABEL = { LOW: '低', MEDIUM: '中', HIGH: '高' }
 
 const num = v => (v == null || v === '' ? null : Number(v))
@@ -239,7 +239,9 @@ export const ACTION_LABELS = {
   CHANGE_REQUEST: '提交变更申请', CHANGE_APPROVE: '批准变更', CHANGE_REJECT: '驳回变更', CHANGE_CANCEL: '撤回变更申请',
   OBJECTIVE_ADD: '新增 O', OBJECTIVE_DEL: '删除 O', OBJECTIVE_EDIT: '修改 O',
   KR_ADD: '新增 KR', KR_DEL: '删除 KR', KR_EDIT: '修改 KR', TARGET_EDIT: '修改目标值', WEIGHT_EDIT: '修改权重',
-  MILESTONE_EDIT: '修改阶段明细', BLOCKER_EDIT: '修改卡点'
+  MILESTONE_EDIT: '修改阶段明细', BLOCKER_EDIT: '修改卡点',
+  // 0.8.9 okr27 年度目标状态
+  GOAL_SUBMIT: '提交年度目标', GOAL_UNCONFIRM: '改后回到待确认', GOAL_LOCK: '锁定年度目标'
 }
 
 /** 按时间倒序列这人这周的修改记录。cycle 为 null(这周没有周期)→ 空 */

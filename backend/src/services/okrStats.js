@@ -107,7 +107,8 @@ export async function personOverview(userId, { now = new Date(), trendWeeks = 8 
   }
 
   // 此人参与过的所有周期(有 O 的周), 用来做按年聚合; 量是"人 × 周", 一年最多 53 行
-  const owned = await prisma.okrObjective.findMany({ where: { ownerId: BigInt(userId) }, select: { cycleId: true }, distinct: ['cycleId'] })
+  // 0.8.9: 年 / 季 / 月目标(cycleId 为空)不算周
+  const owned = await prisma.okrObjective.findMany({ where: { ownerId: BigInt(userId), cycleId: { not: null } }, select: { cycleId: true }, distinct: ['cycleId'] })
   const trendCycles = await prisma.okrCycle.findMany({ where: { OR: keys.map(k => ({ year: k.year, weekNo: k.weekNo })) } })
   const cycleIds = [...new Set([...owned.map(o => String(o.cycleId)), ...trendCycles.map(c => String(c.id))])].map(BigInt)
   const cycles = cycleIds.length ? await prisma.okrCycle.findMany({ where: { id: { in: cycleIds } } }) : []

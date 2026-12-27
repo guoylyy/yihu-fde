@@ -296,7 +296,7 @@ async function loadChange(id) {
 }
 
 /** 审批范围由路由给 scope(managerScoreScope 结果); 这里校验「不能批自己的 / 不能批自己提的」(ADMIN 不受这两条限制) */
-function assertCanDecide(c, actorId, scope, { isAdmin = false } = {}) {
+export function assertCanDecide(c, actorId, scope, { isAdmin = false } = {}) {
   const covered = scope === null || (scope instanceof Set && scope.has(String(c.ownerId)))
   if (!covered) throw denied('只有管理员或本团队主管能审批这条变更申请')
   if (isAdmin) return
@@ -305,7 +305,7 @@ function assertCanDecide(c, actorId, scope, { isAdmin = false } = {}) {
 }
 
 /** 管理员审批自己计划上的 / 自己提的申请 */
-const isSelfDecide = (c, actorId, isAdmin) => !!isAdmin && (String(c.ownerId) === String(actorId) || String(c.requestedBy) === String(actorId))
+export const isSelfDecide = (c, actorId, isAdmin) => !!isAdmin && (String(c.ownerId) === String(actorId) || String(c.requestedBy) === String(actorId))
 export const SELF_DECIDE_MARK = '管理员自审批'
 
 async function cycleForDecision(c) {
@@ -315,8 +315,12 @@ async function cycleForDecision(c) {
   return cycle
 }
 
+/** 0.8.9: periodId 非空的是年度目标的变更申请, 交给 okr27Goals(动态 import, 避免循环依赖) */
+const goals27 = () => import('./okr27Goals.js')
+
 export async function approveChange({ id, actorId, scope, note, isAdmin = false, now = new Date() }) {
   const c = await loadChange(id)
+  if (c.periodId != null) return (await goals27()).approveGoalChange({ c, actorId, scope, note, isAdmin, now })
   assertCanDecide(c, actorId, scope, { isAdmin })
   const selfDecide = isSelfDecide(c, actorId, isAdmin)
   if (c.status !== 'PENDING') throw bad(`这条申请已经是 ${c.status}, 不能再审批`, 8205)
@@ -354,6 +358,7 @@ export async function approveChange({ id, actorId, scope, note, isAdmin = false,
 
 export async function rejectChange({ id, actorId, scope, note, isAdmin = false, now = new Date() }) {
   const c = await loadChange(id)
+  if (c.periodId != null) return (await goals27()).rejectGoalChange({ c, actorId, scope, note, isAdmin, now })
   assertCanDecide(c, actorId, scope, { isAdmin })
   const selfDecide = isSelfDecide(c, actorId, isAdmin)
   const text = String(note ?? '').trim()
@@ -380,6 +385,7 @@ export async function rejectChange({ id, actorId, scope, note, isAdmin = false, 
 
 export async function cancelChange({ id, actorId, now = new Date() }) {
   const c = await loadChange(id)
+  if (c.periodId != null) return (await goals27()).cancelGoalChange({ c, actorId, now })
   if (String(c.requestedBy) !== String(actorId)) throw denied('只有申请人能撤回这条变更申请')
   if (c.status !== 'PENDING') throw bad(`这条申请已经是 ${c.status}, 不能撤回`, 8205)
   const updated = await prisma.$transaction(async (tx) => {
@@ -411,12 +417,14 @@ async function notifyDecision(cycle, c, actorId, approved, note) {
  * 列表。可见: 自己是负责人或申请人的 + 审批范围(scope: null = 全部, Set = 这些人)里的人的。
  * 过滤: cycle(week)、status、ownerId(要在可见范围里, 否则 403)。待审批的带改动预演(diffs)
  */
-export async function listChanges({ viewerId, scope, cycle = undefined, status, ownerId }) {
+export async function listChanges({ viewerId, scope, cycle = undefined, period = undefined, status, ownerId }) {
   if (status != null && status !== '' && !CHANGE_STATUSES.includes(String(status))) throw bad(`status 只能是 ${CHANGE_STATUSES.join(' / ')}`, 8205)
   if (cycle === null) return []
   const me = String(viewerId)
   const where = {}
   if (cycle) where.cycleId = cycle.id
+  // 0.8.9: ?period= 只看某期年度目标的申请; 不带 week / period 时周计划和年度目标的都列
+  if (period) where.periodId = period.id
   if (status) where.status = String(status)
   if (ownerId != null && ownerId !== '') {
     if (!/^\d+$/.test(String(ownerId))) throw bad('userId 不合法', 8205)
@@ -432,6 +440,14 @@ export async function listChanges({ viewerId, scope, cycle = undefined, status, 
   for (const c of rows) {
     let preview = null
     let previewError = null
+    if (c.periodId != null) {
+      const g = await goals27()
+      if (c.status === 'PENDING') {
+        try { preview = await g.previewGoalChange(c) } catch (e) { if (!(e instanceof OkrRuleError)) throw e; previewError = e.message }
+      }
+      out.push(await g.goalChangeView(c, { preview, previewError }))
+      continue
+    }
     if (c.status === 'PENDING') {
       try { preview = await previewOf(await cycleForDecision(c), c) } catch (e) { if (!(e instanceof OkrRuleError)) throw e; previewError = e.message }
     }

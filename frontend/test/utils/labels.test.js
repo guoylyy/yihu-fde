@@ -52,8 +52,8 @@ test('术语 key 中英都有', () => {
 
 // ---------------- 术语清理: locales 里不再有字面「任务 / 子任务 / 里程碑」(task / milestone), 一律走 term.* ----------------
 const flat = (o, pre = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${pre}${k}.`) : [[`${pre}${k}`, v]]))
-// 允许: OKR 的「里程碑型 KR」是另一个概念; 「已并入需求文档」提示本身要提旧名字
-const ALLOW = /^(okr\.|term\.|projectDetail\.ms_merged_)/
+// 允许: OKR 的「里程碑型 KR」是另一个概念(0.8.9 okr27 同一类型下拉); 「已并入需求文档」提示本身要提旧名字
+const ALLOW = /^(okr\.|okr27\.|term\.|projectDetail\.ms_merged_)/
 
 test('术语: zh 没有字面「任务 / 子任务 / 里程碑」, en 没有 task / subtask / milestone(okr 与并入提示除外)', () => {
   const zhLeft = flat(load('zh-CN.json')).filter(([k, v]) => !ALLOW.test(k) && /任务|里程碑/.test(v))
