@@ -1,3 +1,34 @@
+## 0.8.15
+
+### OKR 2.0（P1-b）：风险提醒 + 对齐视图 + 导出
+- **起因**：`docs/需求-OKR-2027-v2.md` 的 OKR-20、OKR-21、OKR-22。OKR-23~25 不在本版（0.8.16 / P2）。新增 migration `20270102000000_okr27_risk_align`：`okr_objectives` 加 `level`（PERSONAL / DEPT / COMPANY，默认 PERSONAL）和 `team_id`，新表 `okr27_alignments`、`okr27_risk_pushes`。
+- **风险提醒（OKR-20）**：
+  - 每天 09:00 扫描（cron 每 10 分钟看一次，当天 09:00 后第一次跑）。4 条规则：
+    ① 月度 KR 落后：当月第 2 周起，KR 达成 < 时间进度 − 20 个百分点（红）；
+    ② 本周时间规划未提交：周一 18:00 起（红）；
+    ③ 上周计划外工时 > 实际工时 30%（黄；已结算取快照）；
+    ④ 当月没有月度 KR：每月 1 日起（黄）。
+  - 命中推本人（`OKR27_RISK`），并给主管推一条汇总（`OKR27_RISK_SUMMARY`）；同一人同一规则每天最多一次（`okr27_risk_pushes` 唯一键）。处理掉后下次扫描不再出现。免提交名单的人不扫不推。
+  - `GET /risk?asOf=` 我的风险；`GET /team/risk?team=&asOf=` 团队风险，按规则分组（主管 = 评分范围，ADMIN 全部）；`POST /admin/risk-tick` 手动扫一次（ADMIN）。
+  - 页面：「我的本周」顶部红 / 黄条 +「去处理」（跳 OKR 树 / 对应周 / 月度目标）；「团队」页周选择器旁「风险 N」，点开抽屉按规则分组，点人进他的本周；主管汇总通知链接带 `?risk=1` 自动打开。
+  - 性能：500 人扫描 0.48 s；扫描 + 推送 3.21 s（推 592 条 + 汇总 2 条）；同日重跑 1.06 s、推 0 条。
+- **对齐视图（OKR-21）**：
+  - ADMIN 建公司 O，部门负责人（teams.leaderId）建部门 O（可挂到公司 O）：`GET/POST /align-goals`、`PUT/DELETE /align-goals/:id`（有下级对齐时删除返回 409）。
+  - 员工在「OKR 目标 → 年度」每个 O 卡片里选「对齐到」，没选时提示「不对齐的 O 不出现在对齐视图里」：`PUT /goals/:id/alignment`，只能指向当年的公司 / 部门 O，否则 422（8441）。
+  - `GET /align?year=`：公司 → 部门 → 个人树，每个节点达成 % 和投入工时。个人 = 他这个年度 O 的系统达成 + 挂在这个 O（含季 / 月 KR）上的工时（每条工时只算一次）；部门 / 公司工时 = 子节点之和，达成 = 子节点简单平均。看不了的人（0.8.13 团队权限）只显示「1 人」，不能点，但数字仍计入上级。
+  - 新页面「OKR → 对齐」（菜单 + 我的本周 / 树 / 团队页链接）。
+- **导出（OKR-22）**：
+  - `GET /export?scope=personal-year|team-month|week-plan&format=xlsx|docx`，权限同团队页；文件名如「OKR2027-张三-年度-20270131.xlsx」。
+  - 个人年度：年度达成 / 目标与 KR / 每周计划 vs 实际 / 每周条目明细；超过 5000 行按月拆成多个工作表（响应头 `X-Okr-Export-Split`，页面提示）。团队月度：人员汇总 / 人 × 月度 KR。周规划明细：汇总 / 条目 / 计划外。
+  - 没权限导出别人返回 403「无权导出该成员」（8445）。
+  - 页面：「我的本周」（周规划明细 / 个人年度）、「我的 OKR」（个人年度）、「团队」（团队月度）右上「导出」。
+  - 性能：50 人团队月度导出 xlsx 0.09 s、docx 0.06 s。
+- **修复**：项目编号生成按字符串取最大序号，同一年过 9999 后一直生成已存在的 `PRJ-年-10000`，建项目报 1004「项目编号已存在」。改为按数字取最大。
+- 新错误码：8441 ALIGN_INVALID、8442 ALIGN_FORBIDDEN、8443 ALIGN_GOAL_INVALID、8444 ALIGN_IN_USE、8445 EXPORT_FORBIDDEN、8446 EXPORT_INVALID。新通知类型（必看）：OKR27_RISK / OKR27_RISK_SUMMARY。
+- 测试：
+  - 后端：集成测试 okr27-risk（7）、okr27-align（5）、okr27-export（6）；lib okr27-p1b（12）、project-code（2）；性能脚本 `test/bench/okr27-p1b.bench.mjs`（手动跑）。
+  - 前端：okr27-p1b（21），nav-menu +1。
+
 ## 0.8.14
 
 ### OKR 2.0（P1-a）：KR 备注 / 主管复核 + 规划修改留痕 + 周结算卡
