@@ -104,6 +104,9 @@ describe('0.8.7 验收清单纯逻辑', () => {
     assert.ok(html.includes('&lt;b&gt;项目&lt;/b&gt;'))
     assert.ok(html.includes('第一行<br>第二行'))
     for (const h of CHECKLIST_HEADERS) assert.ok(html.includes(`<th>${h}</th>`), h)
+    // 0.8.20 手机: 表格包在横向滚动框里(只在屏幕 ≤767 生效), 打印照旧整张表
+    assert.match(html, /<div class="tbl">\n<table>/)
+    assert.match(html, /@media screen and \(max-width: 767px\) \{[^@]*\.tbl \{ overflow-x: auto;[^@]*\.tbl table \{ min-width: 900px; \}/)
     const empty = renderChecklistHtml(buildChecklist({ doc: DOC, project: { name: 'x' }, tasks: [] }))
     assert.ok(empty.includes(EMPTY_FUNCTIONS))
     assert.ok(empty.includes('甲方（客户）签字'))

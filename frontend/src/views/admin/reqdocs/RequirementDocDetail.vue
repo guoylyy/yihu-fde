@@ -232,7 +232,8 @@
                 <el-table-column :label="$t('reqdoc.f_no')" width="50">
                   <template #default="{ row }"><span class="rd-mono">{{ row.itemNo || '—' }}</span></template>
                 </el-table-column>
-                <el-table-column :label="$t('reqdoc.f_name')" min-width="88">
+                <!-- 0.8.20 手机上名称列放宽到 132: 标题一行、「评论 / 打开功能」一行, 各自 44px 高还能并排 -->
+                <el-table-column :label="$t('reqdoc.f_name')" :min-width="isMobile ? 132 : 88" class-name="rdd-fn-name-col">
                   <template #default="{ row }">
                     <!-- 0.7.6 点标题 = 就地弹功能详情(URL 不变、不跳页、不丢滚动); 草稿行还没落成功能, 只显示文字 -->
                     <button
@@ -1569,6 +1570,15 @@ onBeforeUnmount(() => {
   .rdd-timeline { margin-top: 16px; }
   .rdd-tl-edit.el-button { min-height: 44px; margin-top: -8px; margin-bottom: -8px; padding: 0 6px; }
   .rdd-actions .el-button { height: 44px; padding: 0 16px; }
+  /* 0.8.20 功能清单点按区: 命中区高 ≥ 44px、相邻 ≥ 8px(只在手机, 桌面不变; 不改配色) */
+  .rdd-backfill .el-button { height: 44px; }
+  .rdd-fn-move { gap: 8px; }
+  .rdd-fn-mv { height: 44px; }
+  .rdd-fn-table :deep(.rdd-fn-name-col .cell:has(.rdd-fn-name-btn)) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  .rdd-fn-name-btn { display: flex; align-items: center; flex: 1 0 100%; min-height: 44px; margin-bottom: 8px; }
+  .rdd-fn-cmt.el-button { height: 44px; min-width: 28px; padding: 0 6px; margin-left: 0; }
+  .rdd-fn-open { display: inline-flex; align-items: center; min-height: 44px; margin-left: 0; }
+  .rdd-plan { min-height: 44px; padding: 0 10px; }
 }
 </style>
 
@@ -1590,6 +1600,13 @@ onBeforeUnmount(() => {
 .rdd-md h1:hover .rdd-h-cmt, .rdd-md h2:hover .rdd-h-cmt, .rdd-md h3:hover .rdd-h-cmt, .rdd-h-cmt:focus-visible { opacity: .75; }
 .rdd-h-cmt:hover { opacity: 1 !important; background: #f3efe8; }
 @media (hover: none) { .rdd-h-cmt { opacity: .6; } }
+/* 0.8.20 手机「评论本节」命中区 44×44; 负外边距抵掉多出来的高度(标题行高不变), 图标位置不动 */
+@media (max-width: 767px) {
+  .rdd-h-cmt { width: 44px; height: 44px; margin: -11px 0 -11px -3px; }
+  .rdd-h-cmt::before { line-height: 44px; }
+  /* 标题紧挨标题(如「二、目标」下面直接「2.1」)时拉开到 30px, 两个 44px 命中区之间留 ≥ 8px */
+  .rdd-md :is(h1, h2, h3) + :is(h1, h2, h3) { margin-top: 30px; }
+}
 .rdd-flash { animation: rdd-flash 2s ease-out; }
 .rdd-md .rdd-flash { border-radius: 4px; }
 @keyframes rdd-flash { 0%, 35% { background-color: #ffe7a8; box-shadow: 0 0 0 4px #ffe7a8; } 100% { background-color: transparent; box-shadow: 0 0 0 4px transparent; } }

@@ -651,6 +651,8 @@ function onCommand(cmd) {
   .header-left { flex: 1; min-width: 0; }
   .breadcrumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .user-name .el-avatar { flex-shrink: 0; }
+  /* 0.8.20 菜单 / 铃铛命中区 44px 高(文字按钮无底色, 看着不变; 顶栏本身 60px 不变) */
+  .collapse-btn, .bell-btn { height: 44px; }
 }
 /* 手机: AI 入口只留图标, 点击区 44×44 */
 @media (max-width: 640px) {

@@ -146,6 +146,8 @@ input, textarea {
 /* 手机上弹层宽度不撑出屏幕 */
 @media (max-width: 767px) {
   .el-message-box { max-width: calc(100vw - 32px) !important; }
+  /* 0.8.20 确认框按钮(如「标记验收通过」二次确认)点按区 44px 高 */
+  .el-message-box__btns .el-button { height: 44px; }
 }
 /* 固定宽度弹窗/卡片在手机上收进屏幕 */
 @media (max-width: 767px) {

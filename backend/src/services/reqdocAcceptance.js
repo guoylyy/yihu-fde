@@ -294,6 +294,14 @@ tr { page-break-inside: avoid; break-inside: avoid; }
 .signs .nb { white-space: nowrap; }
 .brand { margin-top: 4px; color: #8a847a; font-size: 11px; }
 col.seq { width: 4.5%; } col.no { width: 7%; } col.name { width: 11.5%; } col.wide { width: 19%; } col.res { width: 12%; } col.rmk { width: 8%; }
+/* 0.8.20 手机(屏幕 ≤767): 表格放进横向滚动框, 按 A4 横向的比例排(功能编号等不再一字一行); 打印不受影响, 仍是整张 8 列表格 */
+@media screen and (max-width: 767px) {
+  body { padding: 8px; }
+  .sheet { padding: 16px 12px; }
+  .tbl { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tbl table { min-width: 900px; }
+  .toolbar button { flex: none; min-height: 44px; }
+}
 @media print {
   body { padding: 0; background: #fff; }
   .sheet { max-width: none; padding: 0; box-shadow: none; }
@@ -306,6 +314,7 @@ col.seq { width: 4.5%; } col.no { width: 7%; } col.name { width: 11.5%; } col.wi
 <div class="sheet">
 <h1>${escapeHtml(d.title)}</h1>
 <ul class="info">${lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
+<div class="tbl">
 <table>
 <colgroup><col class="seq"><col class="no"><col class="name"><col class="wide"><col class="wide"><col class="wide"><col class="res"><col class="rmk"></colgroup>
 <thead><tr>${CHECKLIST_HEADERS.map(h => `<th>${h}</th>`).join('')}</tr></thead>
@@ -313,6 +322,7 @@ col.seq { width: 4.5%; } col.no { width: 7%; } col.name { width: 11.5%; } col.wi
 ${body}
 </tbody>
 </table>
+</div>
 <div class="conclusion">${escapeHtml(CONCLUSION_LINE)}</div>
 <div class="issues">${escapeHtml(ISSUES_LABEL)}</div>
 <div class="signs"><div>${signHtml(SIGN_A)}</div><div>${signHtml(SIGN_B)}${d.brandName ? `<div class="brand">乙方：${escapeHtml(d.brandName)}</div>` : ''}</div></div>
