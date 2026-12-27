@@ -19,6 +19,7 @@
 //   确认: 主管评分范围覆盖此人; 非 ADMIN 不能确认自己的(与 0.6.5 周计划主管确认同口径)
 // 每次落库把计划层差异写进 okr_plan_audit(period_id 非空), 状态变化(提交 / 确认 / 锁定 / 退回待确认)也各记一条。
 import prisma from '../lib/prisma.js'
+import { deleteKeyResultsById } from '../lib/okrKrDelete.js'
 import { pushNotification } from '../lib/notify.js'
 import { getDataScope } from '../lib/auth.js'
 import { OkrRuleError, shanghaiDateKey, krProgress, objectiveProgress, personProgress, parseMilestones } from './okrRules.js'
@@ -378,7 +379,7 @@ async function writeGoalSet(tx, { level, period, owner, operator, plan, existing
     for (const k of byId.get(o.id).keyResults) if (!keepKr.has(String(k.id))) removedKrs.push(k)
   }
   await assertDeletable(tx, level, removedObjs, removedKrs)
-  if (removedKrs.length) await tx.okrKeyResult.deleteMany({ where: { id: { in: removedKrs.map(k => k.id) } } })
+  await deleteKeyResultsById(tx, removedKrs.map(k => k.id))
   if (removedObjs.length) await tx.okrObjective.deleteMany({ where: { id: { in: removedObjs.map(o => o.id) } } })
 
   for (const o of plan) {

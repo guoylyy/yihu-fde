@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, uniqName, BASE } from './helpers.js'
+import { createTestUser, api, uniqName, BASE, deleteKrsOfObjectives } from './helpers.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { keyToDate, addDays, dbDateKey } from '../../src/services/okr27Rules.js'
 import { export27, personalYearData } from '../../src/services/okr27Export.js'
@@ -36,7 +36,7 @@ async function dropYear(year, userIds) {
   await prisma.okr27KrSnapshot.deleteMany({ where: { periodId: { in: pids } } })
   await prisma.okr27PlanSuggestion.deleteMany({ where: { periodId: { in: pids } } })
   const oids = (await prisma.okrObjective.findMany({ where: { periodId: { in: pids } }, select: { id: true } })).map(o => o.id)
-  await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+  await deleteKrsOfObjectives(oids)
   await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   await prisma.okrPlanAudit.deleteMany({ where: { periodId: { in: pids } } })
   await prisma.okr27GoalState.deleteMany({ where: { periodId: { in: pids } } })

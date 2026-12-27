@@ -4,6 +4,7 @@
 //   本周 / 上周规划各 3 条、1–3 月 40 条工时(上周 8 条, 一半计划外)。全部人在团队「bench 全员」(负责人 BM),
 //   前 TEAM 个人另在团队「bench 50」(负责人 B50)。「现在」= 3 月第 3 周周一 19:00(四条规则都在生效)。
 import prisma from '../../src/lib/prisma.js'
+import { deleteKeyResultsById } from '../../src/lib/okrKrDelete.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { addDays, dbDateKey, keyToDate } from '../../src/services/okr27Rules.js'
 import { shanghaiAt } from '../../src/services/okr27CalcRules.js'
@@ -24,7 +25,7 @@ async function cleanup() {
     await prisma.okr27TimePlanItem.deleteMany({ where: { planId: { in: plans } } })
     await prisma.okr27TimePlan.deleteMany({ where: { id: { in: plans } } })
     const oids = (await prisma.okrObjective.findMany({ where: { periodId: { in: pids } }, select: { id: true } })).map(o => o.id)
-    await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+    await deleteKeyResultsById(prisma, (await prisma.okrKeyResult.findMany({ where: { objectiveId: { in: oids } }, select: { id: true } })).map(k => k.id))
     await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
     await prisma.okr27GoalState.deleteMany({ where: { periodId: { in: pids } } })
     await prisma.okr27Period.deleteMany({ where: { id: { in: pids } } })

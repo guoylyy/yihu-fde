@@ -3,6 +3,7 @@
 // 造数(年份 2896, 跑完全部删掉): N 个工程师(日费率 600–1500, 每 10 人一个没有费率), 每人 = 年 O + 季 O + 3 个月 O(AUTO_HOURS 关联功能),
 //   全年 60 条工时分在 3 个项目上(甲 / 乙有预算, 丙没有), 每人 3 个功能验收。逐个口径 A / B / C 跑 recomputeYear, 再测 50 人团队列。
 import prisma from '../../src/lib/prisma.js'
+import { deleteKeyResultsById } from '../../src/lib/okrKrDelete.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { addDays, dbDateKey, keyToDate } from '../../src/services/okr27Rules.js'
 import { recomputeYear, teamValue, periodByKey } from '../../src/services/okr27Value.js'
@@ -18,7 +19,7 @@ async function cleanup() {
   const uids = created.users.map(BigInt)
   if (pids.length) {
     const oids = (await prisma.okrObjective.findMany({ where: { periodId: { in: pids } }, select: { id: true } })).map(o => o.id)
-    await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+    await deleteKeyResultsById(prisma, (await prisma.okrKeyResult.findMany({ where: { objectiveId: { in: oids } }, select: { id: true } })).map(k => k.id))
     await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
     await prisma.okr27Period.deleteMany({ where: { id: { in: pids } } })
   }

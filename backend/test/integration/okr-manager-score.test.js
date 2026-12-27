@@ -8,7 +8,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, uniqName, sleep, dropPlanTrail } from './helpers.js'
+import { createTestUser, api, uniqName, sleep, dropPlanTrail, deleteKrsOfObjectives } from './helpers.js'
 import { weekRange, weekKey } from '../../src/services/okrRules.js'
 
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1))
@@ -23,7 +23,7 @@ async function dropCycle(week) {
   await prisma.okrUpdate.deleteMany({ where: { OR: [where, { objectiveId: { in: oids } }] } })
   await prisma.okrScore.deleteMany({ where: { OR: [where, { objectiveId: { in: oids } }] } })
   await prisma.okrMiss.deleteMany({ where: { objectiveId: { in: oids } } })
-  await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+  await deleteKrsOfObjectives(oids)
   await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   await dropPlanTrail([c.id])
   await prisma.okrCycle.delete({ where: { id: c.id } })
@@ -125,7 +125,7 @@ describe('0.5.8 主管评分开放给部门主管 /api/okr/manager-score', () =>
       const r = await m.post('/api/okr/manager-score', { objectiveId: ob.id, score: 60 })
       assert.equal(r.status, 403)
       assert.equal(r.code, 8117)
-      await prisma.okrKeyResult.deleteMany({ where: { objectiveId: BigInt(ob.id) } })
+      await deleteKrsOfObjectives(ob.id)
       await prisma.okrObjective.delete({ where: { id: BigInt(ob.id) } })
     } finally {
       await prisma.teamMembership.delete({ where: { id: t.id } })

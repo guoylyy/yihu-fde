@@ -13,7 +13,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, uniqName, acquireTestLock } from './helpers.js'
+import { createTestUser, api, uniqName, acquireTestLock, deleteKrsOfObjectives } from './helpers.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { addDays, dbDateKey, keyToDate } from '../../src/services/okr27Rules.js'
 import { timeProgress, shanghaiAt } from '../../src/services/okr27CalcRules.js'
@@ -43,7 +43,7 @@ async function dropYear(year, userIds) {
   await prisma.okr27KrSnapshot.deleteMany({ where: { periodId: { in: pids } } })
   const oids = (await prisma.okrObjective.findMany({ where: { periodId: { in: pids } }, select: { id: true } })).map(o => o.id)
   await prisma.okr27Alignment.deleteMany({ where: { objectiveId: { in: oids } } })
-  await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+  await deleteKrsOfObjectives(oids)
   await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   await prisma.okrPlanAudit.deleteMany({ where: { periodId: { in: pids } } })
   await prisma.okr27GoalState.deleteMany({ where: { periodId: { in: pids } } })
@@ -256,7 +256,8 @@ describe('0.8.15 OKR-20 风险提醒', () => {
       const r = await okr27RiskTick(shanghaiAt(addDays(monday(2), 2), 9), { userIds: ids() })
       assert.equal(r.scanned, NAMES.length - 2)
       assert.equal(await prisma.notification.count({ where: { userId: BigInt(U.E4.id), type: RISK_TYPE } }), before, 'E4 进名单后不再推')
-      assert.equal(await prisma.notification.count({ where: { userId: BigInt(U.E12.id) } }), 0)
+      // 只数风险提醒自己的两种通知: 全量并发跑时别的文件的群发提醒(按全体在职用户发)也可能落到 E12 头上(0.8.17 / 0.8.18 各撞到一次)
+      assert.equal(await prisma.notification.count({ where: { userId: BigInt(U.E12.id), type: { in: [RISK_TYPE, RISK_SUMMARY_TYPE] } } }), 0)
       const mine = await api(U.E4.token).get(`${v27}/risk?asOf=${encodeURIComponent(iso(AT))}`)
       assert.equal(mine.data.exempt, true)
       assert.equal(mine.data.items.length, 0)

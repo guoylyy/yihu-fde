@@ -25,7 +25,7 @@
 import prisma from '../lib/prisma.js'
 import { pushNotification } from '../lib/notify.js'
 import { OkrRuleError, weekKey, parseMilestones, isLate, normalizePlan, shanghaiDateKey } from './okrRules.js'
-import { getCycle, canWritePlan, writePlan, previewPlan, READ_ONLY_MSG } from './okr.js'
+import { getCycle, canWritePlan, writePlan, previewPlan, READ_ONLY_MSG, PLAN_TX } from './okr.js'
 import { okrLimits } from './okrLimits.js'
 import { lockStatusOf, confirmRow, lockConfirmRow, writeAudit, loadPlanRows, ACTION_LABELS } from './okrPlanAudit.js'
 
@@ -350,7 +350,7 @@ export async function approveChange({ id, actorId, scope, note, isAdmin = false,
       reason: c.reason, source: 'CHANGE_APPLY', now
     })
     return { updated, diffs: w.diffs }
-  }, { timeout: 20000 })
+  }, PLAN_TX)   // 0.8.18: 套用变更走 writePlan, 与 savePlan 同用 READ COMMITTED(原因见 okr.js PLAN_TX)
 
   await notifyDecision(cycle, c, actorId, true, text)
   return { ...(await changeView(r.updated, { preview: r.diffs })), ...(selfDecide ? { selfDecide: true } : {}) }

@@ -1,6 +1,7 @@
 // 周 OKR 的数据操作。路由、MCP(经路由)、定时任务都走这里。
 // 与任务 / 工时完全独立: 不读写 Task / Timesheet。5.0 起 O 可挂项目(okr_objective_projects, 只读 Project 校验存在与取名称)。
 import prisma from '../lib/prisma.js'
+import { deleteKeyResultsById } from '../lib/okrKrDelete.js'
 import { pushNotification } from '../lib/notify.js'
 import { exemptIds } from './okrExempt.js'
 import { okrLimits } from './okrLimits.js'
@@ -240,8 +241,18 @@ export async function personWeek(cycle, ownerId, { detail = true, updatesPerObje
 export async function savePlan({ ownerId, operatorId = null, week, objectives, submit = false, change = null, now = new Date() }) {
   const cycle = await getCycle(week, { create: true, now })
   if (!(await canWritePlan(cycle, BigInt(ownerId)))) throw forbidden(READ_ONLY_MSG)
-  return prisma.$transaction(tx => writePlan(tx, { cycle, ownerId, operatorId, objectives, submit, change, now }), { timeout: 20000 })
+  return prisma.$transaction(tx => writePlan(tx, { cycle, ownerId, operatorId, objectives, submit, change, now }), PLAN_TX)
 }
+
+/**
+ * writePlan 的事务一律 READ COMMITTED(0.8.18)。
+ * replaceObjectiveProjects 是「先按 objective_id 删关联, 再插新关联」。REPEATABLE READ 下, 删一个还没有关联的 O(新建的 O 总在
+ * 唯一索引尾部)会在索引尾部(supremum)加 X 间隙锁; 间隙锁彼此兼容, 两个人同时保存周计划就各持一把, 再各自往这个间隙插入,
+ * 互等 → InnoDB 回滚其中一个(P2034) → 500。全量测试里 okr-v5 保存计划偶发 500 就是它, 用两个连接可以稳定复现。
+ * READ COMMITTED 下普通删除不加间隙锁, 两边都只锁自己的行; 同一个 O 的并发保存仍由先更新 O 行拿到的行锁串行
+ * (后者的 DELETE 是当前读, 会删掉前者刚提交的关联, 最终只留后提交的那份)。变更申请的预演 / 批准两条路同样用这个配置
+ */
+export const PLAN_TX = Object.freeze({ timeout: 20000, isolationLevel: 'ReadCommitted' })
 
 const DRY_RUN = Symbol('okr-plan-dry-run')
 
@@ -256,7 +267,7 @@ export async function previewPlan({ cycle, ownerId, operatorId = null, objective
       const r = await writePlan(tx, { cycle, ownerId, operatorId, objectives, submit, change: { actorId: operatorId ?? ownerId, reason: null }, dryRun: true, now })
       diffs = r.diffs
       throw DRY_RUN
-    }, { timeout: 20000 })
+    }, PLAN_TX)
   } catch (e) {
     if (e !== DRY_RUN) throw e
   }
@@ -299,7 +310,7 @@ export async function writePlan(tx, { cycle, ownerId, operatorId = null, objecti
       if (c.updates || c.scores || c.misses) {
         throw conflict(`「${old.title}」已有进展或评分记录, 不能删除; 不做了可以把它的状态改成 DROPPED`)
       }
-      await tx.okrKeyResult.deleteMany({ where: { objectiveId: old.id } })
+      await deleteKeyResultsById(tx, old.keyResults.map(k => k.id))
       await deleteObjectiveProjects(tx, old.id)
       // 9.0: 挂在这个 O 上的决策保留(objectiveId 置空 + detail 加「[原 O 已删除]」), 不级联删除
       await detachDecisions(tx, old)

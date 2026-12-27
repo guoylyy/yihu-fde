@@ -163,10 +163,16 @@ describe('0.7.8 需求文档可见性: 自己提交的必见 + scope + 空态计
     assert.equal(e.debug.visibleProjects, await prisma.projectMember.count({ where: { userId: BigInt(ENG.id), project: { deletedAt: null } } }))
     assert.equal(e.debug.docsByOwnership, 1, '只有被移出项目里自己那份')
     assert.equal(e.debug.docsInScope + e.debug.docsByOwnership, e.requirementDocs.length)
+    // 全库项目数是共享状态: 全量并发跑时别的文件随时在建 / 删项目(0.8.18 出现过 200 !== 199)。
+    // 前后各数一次把接口那一刻夹住, 不拿接口返回后才数的单个值硬比
+    const live = { where: { deletedAt: null } }
+    const countBefore = await prisma.project.count(live)
     const b = await filters(BOSS)
+    const countAfter = await prisma.project.count(live)
     assert.equal(b.debug.scope, 'ALL')
     assert.equal(b.debug.docsByOwnership, 0)
-    assert.equal(b.debug.visibleProjects, await prisma.project.count({ where: { deletedAt: null } }))
+    assert.ok(b.debug.visibleProjects >= Math.min(countBefore, countAfter) && b.debug.visibleProjects <= Math.max(countBefore, countAfter),
+      `ADMIN 可见项目数 ${b.debug.visibleProjects} 应在调用前后的全库项目数 ${countBefore}..${countAfter} 之间`)
     const m = await filters(PM, `projectId=${P.one.id}`)
     assert.equal(m.debug.scope, 'OWN_PROJECTS')
     assert.equal(m.debug.docsInScope, 2)

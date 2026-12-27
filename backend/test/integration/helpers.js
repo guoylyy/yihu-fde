@@ -9,6 +9,7 @@ import { readFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import prisma from '../../src/lib/prisma.js'
+import { deleteKeyResultsById } from '../../src/lib/okrKrDelete.js'
 
 function portFromDotenv() {
   try {
@@ -220,4 +221,16 @@ export async function dropPlanTrail(cycleIds) {
   await prisma.okrPlanAudit.deleteMany({ where })
   await prisma.okrPlanChange.deleteMany({ where })
   await prisma.okrPlanConfirm.deleteMany({ where })
+}
+
+/**
+ * 0.8.18: 清理时删这些 O 下的 KR —— 先查出 id 再按主键逐条删。
+ * 别写 okrKeyResult.deleteMany({ where: { objectiveId: { in } } }): 全量测试并发跑时它会走全表扫描、
+ * 锁住别的文件正在 complete 的 KR, 与 completeKr 事务死锁(P2034 → 500)。原因见 src/lib/okrKrDelete.js
+ */
+export async function deleteKrsOfObjectives(objectiveIds) {
+  const oids = [].concat(objectiveIds ?? []).filter(v => v != null).map(v => BigInt(String(v)))
+  if (!oids.length) return 0
+  const krs = await prisma.okrKeyResult.findMany({ where: { objectiveId: { in: oids } }, select: { id: true } })
+  return deleteKeyResultsById(prisma, krs.map(k => k.id))
 }

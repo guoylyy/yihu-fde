@@ -9,7 +9,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, dropPlanTrail } from './helpers.js'
+import { createTestUser, api, dropPlanTrail, deleteKrsOfObjectives } from './helpers.js'
 import { signToken } from '../../src/lib/auth.js'
 import { weekRange, isLate } from '../../src/services/okrRules.js'
 import { switchConfig } from '../../src/services/okr27Switch.js'
@@ -55,7 +55,7 @@ describe('0.8.10 OKR-16 周 OKR 新旧切换', () => {
       await prisma.okrUpdate.deleteMany({ where: { objectiveId: { in: oids } } }).catch(() => {})
       await prisma.okrScore.deleteMany({ where: { objectiveId: { in: oids } } }).catch(() => {})
       await prisma.okrMiss.deleteMany({ where: { objectiveId: { in: oids } } }).catch(() => {})
-      await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } }).catch(() => {})
+      await deleteKrsOfObjectives(oids).catch(() => {})
       await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } }).catch(() => {})
       if (w53Created) {
         await dropPlanTrail([w53.id]).catch(() => {})
@@ -70,7 +70,7 @@ describe('0.8.10 OKR-16 周 OKR 新旧切换', () => {
     if (obj) {
       await prisma.okrUpdate.deleteMany({ where: { objectiveId: obj.id } }).catch(() => {})
       await prisma.okrScore.deleteMany({ where: { objectiveId: obj.id } }).catch(() => {})
-      await prisma.okrKeyResult.deleteMany({ where: { objectiveId: obj.id } }).catch(() => {})
+      await deleteKrsOfObjectives(obj.id).catch(() => {})
       await prisma.okrObjective.delete({ where: { id: obj.id } }).catch(() => {})
     }
     if (createdCycle && cycle && !(await prisma.okrObjective.count({ where: { cycleId: cycle.id } }))) await prisma.okrCycle.delete({ where: { id: cycle.id } }).catch(() => {})

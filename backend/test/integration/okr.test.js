@@ -5,7 +5,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, BASE, dropPlanTrail, lockOkrLimits } from './helpers.js'
+import { createTestUser, api, BASE, dropPlanTrail, lockOkrLimits, deleteKrsOfObjectives } from './helpers.js'
 import { weekRange, weekKey, shiftWeek, isoWeekOf } from '../../src/services/okrRules.js'
 import { okrTick, okrMondayReminder, REMIND_TYPE, REMIND_SUMMARY_TYPE } from '../../src/services/okr.js'
 
@@ -36,7 +36,7 @@ async function dropCycles(ids) {
   await prisma.okrUpdate.deleteMany({ where: { OR: [where, { objectiveId: { in: oids } }] } })
   await prisma.okrScore.deleteMany({ where: { OR: [where, { objectiveId: { in: oids } }] } })
   await prisma.okrMiss.deleteMany({ where: { objectiveId: { in: oids } } })
-  await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+  await deleteKrsOfObjectives(oids)
   await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   await dropPlanTrail(ids)
   await prisma.okrCycle.deleteMany({ where: { id: { in: ids } } })
@@ -263,7 +263,7 @@ describe('周 OKR /api/okr', () => {
         assert.match(r.message, /还没提交/)
       } finally {
         const objs = await prisma.okrObjective.findMany({ where: { ownerId: BigInt(C.id) } })
-        await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: objs.map(o => o.id) } } })
+        await deleteKrsOfObjectives(objs.map(o => o.id))
         await prisma.okrObjective.deleteMany({ where: { ownerId: BigInt(C.id) } })
         await C.cleanup()
       }

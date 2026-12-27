@@ -7,7 +7,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, dropPlanTrail } from './helpers.js'
+import { createTestUser, api, dropPlanTrail, deleteKrsOfObjectives } from './helpers.js'
 import { weekRange, weekKey, shiftWeek, isoWeekOf } from '../../src/services/okrRules.js'
 import { getCycle, savePlan, personWeek } from '../../src/services/okr.js'
 
@@ -33,7 +33,7 @@ async function cleanup() {
     await prisma.okrUpdate.deleteMany({ where: { objectiveId: { in: oids } } })
     await prisma.okrScore.deleteMany({ where: { objectiveId: { in: oids } } })
     await prisma.okrMiss.deleteMany({ where: { objectiveId: { in: oids } } })
-    await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+    await deleteKrsOfObjectives(oids)
     await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   }
   for (const id of createdCycles) {

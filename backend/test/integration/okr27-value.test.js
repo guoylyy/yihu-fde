@@ -15,7 +15,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import prisma from '../../src/lib/prisma.js'
-import { createTestUser, api, uniqName, acquireTestLock } from './helpers.js'
+import { createTestUser, api, uniqName, acquireTestLock, deleteKrsOfObjectives } from './helpers.js'
 import { generatePeriods } from '../../src/services/okr27Periods.js'
 import { keyToDate, addDays, dbDateKey } from '../../src/services/okr27Rules.js'
 import { personValue, teamValue, periodByKey, recomputeYear } from '../../src/services/okr27Value.js'
@@ -32,7 +32,7 @@ async function dropYear(year, userIds) {
   if (!pids.length) return
   await prisma.okr27KrSnapshot.deleteMany({ where: { periodId: { in: pids } } })
   const oids = (await prisma.okrObjective.findMany({ where: { periodId: { in: pids } }, select: { id: true } })).map(o => o.id)
-  await prisma.okrKeyResult.deleteMany({ where: { objectiveId: { in: oids } } })
+  await deleteKrsOfObjectives(oids)
   await prisma.okrObjective.deleteMany({ where: { id: { in: oids } } })
   await prisma.okr27GoalState.deleteMany({ where: { periodId: { in: pids } } })
   await prisma.okr27Period.deleteMany({ where: { id: { in: pids } } })
